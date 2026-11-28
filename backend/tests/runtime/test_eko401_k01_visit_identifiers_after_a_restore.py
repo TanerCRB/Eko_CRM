@@ -3,7 +3,9 @@
 the database is restored from the set into an empty server, visits are planned there through the
 application's own store (`app.data.visits.VisitStore`), and none of their identifiers is one issued
 after the set, nor before it. The restored schema holds no sequence and no identifier default on the
-visit table, so no database state can hand an identifier out again. Every value is synthetic.
+visit table, so no database state can hand an identifier out again: the only defaulted visit columns
+are revision 0011's boolean `moved` and `cancelled`, each defaulting to `false`, and no visit column
+is an identity. Every value is synthetic.
 """
 
 import uuid
@@ -63,16 +65,19 @@ def test_k01_no_visit_identifier_is_issued_twice_after_a_restore(backup_lab: Bac
             "SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = 'public' AND c.relkind = 'S'",
         ) == [["app_session_id_seq"]], "only revision 0003's session identity has a sequence"
-        assert (
-            restore_psql(
-                container,
-                "eko",
-                "SELECT column_name FROM information_schema.columns "
-                "WHERE table_schema = 'public' AND table_name = 'visit' "
-                "AND (column_default IS NOT NULL OR is_identity = 'YES')",
-            )
-            == []
-        )
+        # EKO-4-02: revision 0011 adds the only defaults (PD-C4); any other one, on `id` or any new
+        # column, or an identity, is an extra or changed row here.
+        assert restore_psql(
+            container,
+            "eko",
+            "SELECT column_name, data_type, column_default, is_identity "
+            "FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND table_name = 'visit' "
+            "AND (column_default IS NOT NULL OR is_identity = 'YES') ORDER BY column_name",
+        ) == [
+            ["cancelled", "boolean", "false", "NO"],
+            ["moved", "boolean", "false", "NO"],
+        ], "a visit column other than moved and cancelled has a default, or one is an identity"
         _, database = store_on(port, password)
         try:
             store = VisitStore(database)
