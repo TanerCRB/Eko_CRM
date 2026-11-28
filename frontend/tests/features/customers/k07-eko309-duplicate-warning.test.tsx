@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionInfo } from "../../../src/api/auth";
@@ -118,7 +118,12 @@ const posts = (calls: readonly RecordedCall[]) => requests(calls, "POST", CUSTOM
 const puts = (calls: readonly RecordedCall[]) => requests(calls, "PUT", SAVED_URL);
 
 async function fillNewCustomer(user: UserEvent) {
-  await screen.findByRole("heading", { level: 1, name: "Nowy klient" });
+  const heading = await screen.findByRole("heading", { level: 1, name: "Nowy klient" });
+  // The heading takes focus in an effect that may run after it appears; typing before that
+  // lands the paste on the heading and leaves the name empty.
+  await waitFor(() => {
+    expect(heading).toHaveFocus();
+  });
   await user.click(screen.getByLabelText(/^Nazwa klienta/));
   await user.paste(NAME);
 }

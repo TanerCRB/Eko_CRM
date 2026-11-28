@@ -15,9 +15,18 @@ interface Created {
 // The lazy customers destination: list, new customer, and one customer by its opaque id.
 export default function Customers() {
   const path = useLocationPath();
-  // In memory only, gone with this screen: the record the last create answered and its warning
-  // (EKO-3-09), never router state, the location or storage (ADR-0005).
+  // In memory only: the record the last create answered and its warning (EKO-3-09), never router
+  // state, the location or storage (ADR-0005). Used once, on the screen the create opens.
   const [created, setCreated] = useState<Created | null>(null);
+  const [shownPath, setShownPath] = useState(path);
+  // Leaving that screen drops the answer, so a later visit reads the customer by id and an edit
+  // never starts from values a later edit replaced (EKO-3-09 R-01).
+  if (path !== shownPath) {
+    setShownPath(path);
+    if (created !== null && shownPath === customerPath(created.customer.id)) {
+      setCreated(null);
+    }
+  }
 
   if (path === CUSTOMERS_PATH || path === `${CUSTOMERS_PATH}/`) {
     return <CustomerList />;
