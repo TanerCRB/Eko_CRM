@@ -66,6 +66,7 @@ def test_adr0004_c26_advisory_lock_shared(lab: Lab) -> None:
         "0008",
         "0009",
         "0010",
+        "0011",
         "t_next",
     }
     assert lab.comparison_dump() != before

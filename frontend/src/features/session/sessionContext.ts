@@ -12,3 +12,7 @@ export function useSession(): SessionInfo | null {
 export function holdsManager(session: SessionInfo | null): boolean {
   return session?.roles.includes("manager") ?? false;
 }
+
+export function holdsRep(session: SessionInfo | null): boolean {
+  return session?.roles.includes("rep") ?? false;
+}

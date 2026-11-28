@@ -16,6 +16,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    false,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -172,7 +173,9 @@ class VisitRow(Base):
 
     `id` is a UUIDv4 the application generates: no sequence, identity or default, so a restore
     cannot make an identifier be issued twice (ADR-0006 *Visit identifiers are never reused*).
-    No column holds a state: Planned and Held are derived from `ends_at` at read time.
+    No column holds Planned or Held: they are derived from `ends_at` at read time. Revision 0011
+    (EKO-4-02) adds the stored Moved flag and Cancelled fact, each `false` for a row an `INSERT`
+    does not name them in.
     """
 
     __tablename__ = "visit"
@@ -192,6 +195,10 @@ class VisitRow(Base):
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # The visit's own address (PD-C2), trimmed NFC; NULL shows the customer's (G-8 A).
     own_address: Mapped[str | None] = mapped_column(Text)
+    # Set by the first change of the start instant and never cleared (glossary "Moved"); PD-C4.
+    moved: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    # Final once set (G-3 A); it outranks the clock when the state is derived. PD-C4.
+    cancelled: Mapped[bool] = mapped_column(Boolean, server_default=false())
 
 
 __all__ = [

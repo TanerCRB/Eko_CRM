@@ -1,11 +1,14 @@
-"""Visits as the brief defines them (VIS-1 app side, VIS-3 location rule, glossary *Visit* and
-*Visit states*) and the rules gate 1 of EKO-4-01 fixed (G-1 A to G-4 A, G-8 A; A-1 A, A-3 A, A-4 A).
+"""Visits as the brief defines them (VIS-1 app side, VIS-3 location rule, VIS-9, VIS-10, VIS-13,
+glossary *Visit*, *Visit states* and *Moved*) and the rules gate 1 of EKO-4-01 fixed (G-1 A to
+G-4 A, G-8 A; A-1 A, A-3 A, A-4 A) and of EKO-4-02 (G-1 A, G-3 A, Q-1 A, Q-4 A).
 
-A visit has exactly one customer and one owner, the rep that planned it. Its start and end are
-instants, resolved from Europe/Warsaw wall times by `app.domain.warsaw`. Its state is derived from
-the end instant and "now", never stored: Planned until the end, Held from the end on (P2
-`stateOf`: `end <= now`). Its own address, when given, is shown instead of the customer's; it
-holds no copy of a customer value, so the customer's current address shows through (G-8 A).
+A visit has exactly one customer and one owner, the rep that planned it, for life. Its start and
+end are instants, resolved from Europe/Warsaw wall times by `app.domain.warsaw`. Cancelled is a
+stored fact, final, and outranks the clock; otherwise the state is derived from the end instant
+and "now", never stored: Planned until the end, Held from the end on (P2 `stateOf`: `end <= now`).
+Moved is a stored flag, set by the first change of the start instant and never cleared. Its own
+address, when given, is shown instead of the customer's; it holds no copy of a customer value, so
+the customer's current address shows through (G-8 A).
 """
 
 from dataclasses import dataclass
@@ -22,21 +25,43 @@ END_NOT_AFTER_START = "the end is not after the start"
 
 
 class VisitState(StrEnum):
-    """The states this task reaches; Cancelled, Moved and Awaiting decision are EKO-4-02's and
-    EKO-5's."""
+    """The states the application reaches; Awaiting decision is EKO-5's."""
 
     PLANNED = "planned"
     HELD = "held"
+    CANCELLED = "cancelled"
 
 
-def state_at(ends_at: datetime, now: datetime) -> VisitState:
-    """Held from the end instant itself on, Planned before it, a visit in progress included."""
+def state_at(ends_at: datetime, now: datetime, cancelled: bool = False) -> VisitState:
+    """Cancelled whatever the clock; else Held from the end instant itself on, Planned before it,
+    a visit in progress included."""
+    if cancelled:
+        return VisitState.CANCELLED
     return VisitState.HELD if ends_at <= now else VisitState.PLANNED
 
 
 class VisitNotFound(Exception):
     """No visit with this identifier is visible to the caller: missing and not visible are the
     same answer (ADR-0003 addendum of EKO-3-01, section 3; ADR-0003-C42)."""
+
+
+class VisitHeld(Exception):
+    """The caller's own visit has ended: it can only be cancelled (G-1 A). HTTP 409."""
+
+
+class VisitCancelled(Exception):
+    """The caller's own visit is cancelled, which is final (G-3 A). HTTP 409."""
+
+
+class NotChanged(Enum):
+    """Why a change wrote nothing once its body passed, judged in this order on the row the
+    own-records statement selected: outside the scope or nowhere, cancelled, Held, or its
+    customer archived (scope before state; Q-4 A)."""
+
+    MISSING = "missing"
+    CANCELLED = "cancelled"
+    HELD = "held"
+    ARCHIVED = "archived"
 
 
 class NotPlanned(Enum):
@@ -81,6 +106,28 @@ class VisitDraft:
 
 
 @dataclass(frozen=True)
+class VisitTimes:
+    """A visit's new start and end, both judged instants, the end after the start."""
+
+    starts_at: datetime
+    ends_at: datetime
+
+    def __post_init__(self) -> None:
+        if self.starts_at.utcoffset() is None or self.ends_at.utcoffset() is None:
+            raise ValueError("an instant needs its offset")
+        check_end_after_start(self.starts_at, self.ends_at)
+
+
+@dataclass(frozen=True)
+class VisitChange:
+    """The whole visit as an edit states it (A-5 A): its times and its own address, `None` when
+    not given (Q-3 A). Never its identifier, customer or owner."""
+
+    times: VisitTimes
+    own_address: str | None
+
+
+@dataclass(frozen=True)
 class VisitCustomer:
     """The customer values a visit is shown with (ADR-0003-C42: identifier, name and current
     address), read under the visit's scope (A-3 A)."""
@@ -97,6 +144,8 @@ class Visit:
     starts_at: datetime
     ends_at: datetime
     own_address: str | None
+    moved: bool
+    cancelled: bool
 
 
 @dataclass(frozen=True)
@@ -108,4 +157,4 @@ class ShownVisit:
 
 
 def shown(visit: Visit, now: datetime) -> ShownVisit:
-    return ShownVisit(visit, state_at(visit.ends_at, now))
+    return ShownVisit(visit, state_at(visit.ends_at, now, visit.cancelled))

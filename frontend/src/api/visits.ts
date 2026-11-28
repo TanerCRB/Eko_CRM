@@ -2,8 +2,8 @@ import { isCalendarDate, isInstant } from "../time/warsaw";
 import { apiRequest } from "./client";
 import { isCustomerId } from "./customers";
 
-// Shapes of backend/app/api/visits.py (WallTimeIn, VisitCreate, VisitCustomerOut, VisitOut,
-// VisitList, the period query), written by hand and checked against the OpenAPI document by the
+// Shapes of backend/app/api/visits.py (WallTimeIn, VisitCreate, VisitChange, VisitTimes,
+// VisitCustomerOut, VisitOut, VisitList, the period query), written by hand and checked against the OpenAPI document by the
 // backend's contract check (EKO-1-35). A wall time crosses exactly as typed, a Europe/Warsaw date
 // `YYYY-MM-DD` and a time `HH:MM` with no offset (ADR-0001 Constraint 3): this client never turns
 // it into an instant. Answers are read as unknown until each item passes `parseVisit`. The 422 is
@@ -23,6 +23,20 @@ export interface VisitInput {
   own_address?: string | null;
 }
 
+// The edit states the whole visit (EKO-4-02 A-5 A): an own address left out, `null` or blank is
+// none (Q-3 A), so an edit that keeps it sends it again.
+export interface VisitChangeInput {
+  start: WallTimeInput;
+  end: WallTimeInput;
+  own_address?: string | null;
+}
+
+// The delete prompt's reschedule: the new times only; the stored own address stays (A-6).
+export interface VisitTimesInput {
+  start: WallTimeInput;
+  end: WallTimeInput;
+}
+
 // The customer's current address (G-8 A), shown when the visit has no own address.
 export interface VisitCustomer {
   id: string;
@@ -35,14 +49,16 @@ export interface VisitCustomer {
 }
 
 // `starts_at`/`ends_at` are RFC 3339 instants, shown only through `time/warsaw.ts`; `state` is the
-// server's, derived from its clock (K-05), never recomputed here.
+// server's, `cancelled` a stored fact and the others derived from its clock, never recomputed
+// here. `moved`: the start was changed at least once (glossary "Moved").
 export interface Visit {
   id: string;
   customer: VisitCustomer;
   starts_at: string;
   ends_at: string;
   own_address: string | null;
-  state: "planned" | "held";
+  state: "planned" | "held" | "cancelled";
+  moved: boolean;
 }
 
 export interface VisitList {
@@ -69,6 +85,17 @@ type PlanRejection =
   | { field: "ownAddress" }
   | { field: "request" };
 
+// What an edit, a reschedule or a cancel answered; `refused` is any 403, told apart by the screen.
+type ChangeResult =
+  | { kind: "changed"; visit: Visit }
+  | { kind: "rejected"; fields: PlanRejection[] }
+  | { kind: "notFound" }
+  | { kind: "held" }
+  | { kind: "cancelled" }
+  | { kind: "restoreFirst" }
+  | { kind: "refused" }
+  | { kind: "failed" };
+
 type PlanResult =
   | { kind: "planned"; visit: Visit }
   | { kind: "rejected"; fields: PlanRejection[] }
@@ -81,6 +108,9 @@ type PlanResult =
 const NONEXISTENT_TYPE = "nonexistent_local_time";
 const AMBIGUOUS_TYPE = "ambiguous_local_time";
 const RESTORE_FIRST_DETAIL = "restore it first";
+const HELD_DETAIL = "visit held";
+const CANCELLED_DETAIL = "visit cancelled";
+const STATES: readonly Visit["state"][] = ["planned", "held", "cancelled"];
 const ADDRESS_PARTS = ["street", "postal_code", "town", "voivodeship", "county"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -93,6 +123,10 @@ function isText(value: unknown): value is string {
 
 function isOptionalText(value: unknown): value is string | null {
   return value === null || typeof value === "string";
+}
+
+function isState(value: unknown): value is Visit["state"] {
+  return STATES.some((state) => state === value);
 }
 
 function parseCustomer(value: unknown): VisitCustomer | null {
@@ -123,7 +157,7 @@ function parseVisit(value: unknown): Visit | null {
   if (!isRecord(value)) {
     return null;
   }
-  const { id, starts_at, ends_at, own_address, state } = value;
+  const { id, starts_at, ends_at, own_address, state, moved } = value;
   const customer = parseCustomer(value["customer"]);
   if (!isText(id) || !isCustomerId(id) || customer === null) {
     return null;
@@ -131,10 +165,15 @@ function parseVisit(value: unknown): Visit | null {
   if (!isText(starts_at) || !isInstant(starts_at) || !isText(ends_at) || !isInstant(ends_at)) {
     return null;
   }
-  if (!isOptionalText(own_address) || (state !== "planned" && state !== "held")) {
+  if (!isOptionalText(own_address) || !isState(state)) {
     return null;
   }
-  return { id, customer, starts_at, ends_at, own_address, state };
+  // Absent only from a backend before EKO-4-02, which moves nothing (A-F02); any other value that
+  // is not a boolean is outside the contract.
+  if (moved !== undefined && typeof moved !== "boolean") {
+    return null;
+  }
+  return { id, customer, starts_at, ends_at, own_address, state, moved: moved ?? false };
 }
 
 function parseVisitList(value: unknown): Visit[] | null {
@@ -242,4 +281,67 @@ export async function planVisit(input: VisitInput): Promise<PlanResult> {
       : { kind: "failed" };
   }
   return { kind: "failed" };
+}
+
+// The three 409 texts of a change, compared byte for byte; any other is a failure.
+function conflict(body: unknown): ChangeResult {
+  const detail = isRecord(body) ? body["detail"] : undefined;
+  if (detail === HELD_DETAIL) {
+    return { kind: "held" };
+  }
+  if (detail === CANCELLED_DETAIL) {
+    return { kind: "cancelled" };
+  }
+  return detail === RESTORE_FIRST_DETAIL ? { kind: "restoreFirst" } : { kind: "failed" };
+}
+
+async function change(
+  path: `/api/${string}`,
+  method: "POST" | "PUT",
+  body?: VisitChangeInput | VisitTimesInput,
+): Promise<ChangeResult> {
+  const response = await apiRequest(path, body === undefined ? { method } : { method, body });
+  if (response.kind === "ok") {
+    const visit = parseVisit(response.body);
+    return visit === null ? { kind: "failed" } : { kind: "changed", visit };
+  }
+  if (response.kind !== "failed") {
+    return { kind: "failed" };
+  }
+  switch (response.status) {
+    case 422:
+      return { kind: "rejected", fields: parseRejection(response.body) };
+    case 404:
+      return { kind: "notFound" };
+    case 403:
+      return { kind: "refused" };
+    case 409:
+      return conflict(response.body);
+    default:
+      return { kind: "failed" };
+  }
+}
+
+// A move or an edit; whether it sets Moved is the server's to decide (VIS-9), never this client's.
+export function editVisit(id: string, input: VisitChangeInput): Promise<ChangeResult> {
+  if (!isCustomerId(id)) {
+    return Promise.resolve({ kind: "notFound" });
+  }
+  return change(`/api/visits/${id}`, "PUT", input);
+}
+
+export function rescheduleVisit(id: string, input: VisitTimesInput): Promise<ChangeResult> {
+  if (!isCustomerId(id)) {
+    return Promise.resolve({ kind: "notFound" });
+  }
+  return change(`/api/visits/${id}/reschedule`, "POST", input);
+}
+
+// Cancelled (VIS-10), also "did not happen" on a Held visit (VIS-13); a repeat answers the visit
+// unchanged (A-7 A), so a retry after a lost answer changes nothing.
+export function cancelVisit(id: string): Promise<ChangeResult> {
+  if (!isCustomerId(id)) {
+    return Promise.resolve({ kind: "notFound" });
+  }
+  return change(`/api/visits/${id}/cancel`, "POST");
 }

@@ -133,6 +133,9 @@ def test_eko135_k01_checked_set_is_g_c() -> None:
         (VISITS, "Visit", "VisitOut"),
         (VISITS, "VisitList", "VisitList"),
         (VISITS, "VisitPeriodQuery", "GET /api/visits/period query"),
+        # EKO-4-02 (Issue #279, A-5 A, A-6): the edit and reschedule bodies.
+        (VISITS, "VisitChangeInput", "VisitChange"),
+        (VISITS, "VisitTimesInput", "VisitTimes"),
     }
 
 

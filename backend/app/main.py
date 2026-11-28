@@ -50,7 +50,7 @@ from app.data.database import Database
 from app.data.sessions import SessionStore, StorageUnavailable
 from app.domain.customers import CustomerArchived, CustomerNotFound, NipTaken
 from app.domain.ownership import NotPermitted
-from app.domain.visits import VisitNotFound
+from app.domain.visits import VisitCancelled, VisitHeld, VisitNotFound
 
 logger = logging.getLogger(__name__)
 
@@ -294,6 +294,16 @@ async def _restore_first(request: Request, exc: Exception) -> Response:
     return _problem(409, "restore it first")
 
 
+async def _visit_held(request: Request, exc: Exception) -> Response:
+    # Only the caller's own visit reaches this (ADR-0003-C43): it can only be cancelled (G-1 A).
+    return _problem(409, "visit held")
+
+
+async def _visit_cancelled(request: Request, exc: Exception) -> Response:
+    # Only the caller's own visit reaches this (ADR-0003-C43): Cancelled is final (G-3 A).
+    return _problem(409, "visit cancelled")
+
+
 async def _nip_taken(request: Request, exc: Exception) -> Response:
     # The reference is set only by the service, for an all-records caller (ADR-0003-C38).
     existing = exc.existing if isinstance(exc, NipTaken) else None
@@ -417,6 +427,8 @@ def create_app() -> FastAPI:
         app.add_exception_handler(CustomerNotFound, _not_found)
         app.add_exception_handler(VisitNotFound, _not_found)
         app.add_exception_handler(CustomerArchived, _restore_first)
+        app.add_exception_handler(VisitHeld, _visit_held)
+        app.add_exception_handler(VisitCancelled, _visit_cancelled)
         app.add_exception_handler(NipTaken, _nip_taken)
         install_request_handling(app)
         return app

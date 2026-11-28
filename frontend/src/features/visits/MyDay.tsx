@@ -18,7 +18,8 @@ import { LoadFailed } from "./LoadFailed";
 import { VISITS_PATH } from "./paths";
 import { PlanLink } from "./PlanLink";
 import { useVisits } from "./useVisits";
-import { shownAddress, timeRange, VisitItem } from "./VisitItem";
+import { VisitActions } from "./VisitActions";
+import { shownAddress, timeRange, VisitFlags, VisitItem } from "./VisitItem";
 
 const STRIP_DAYS = 5;
 
@@ -31,7 +32,7 @@ function dayLabel(date: string): string {
   return messages.visit.dayLabel(formatWeekday(date), formatDate(date));
 }
 
-function NextVisit({ visit }: { visit: Visit }) {
+function NextVisit({ visit, onChanged }: { visit: Visit; onChanged: () => void }) {
   const labelId = useId();
   return (
     <article className="next-visit" aria-labelledby={labelId}>
@@ -41,6 +42,8 @@ function NextVisit({ visit }: { visit: Visit }) {
       <h3>{visit.customer.name}</h3>
       <p className="next-time">{timeRange(visit)}</p>
       <p className="address">{shownAddress(visit)}</p>
+      <VisitFlags visit={visit} />
+      <VisitActions visit={visit} onChanged={onChanged} />
     </article>
   );
 }
@@ -60,9 +63,13 @@ export function MyDay({ planned }: MyDayProps) {
   const day = useVisits({ first: selected, last: selected });
   const sectionId = useId();
 
+  // G-5 A: a Cancelled visit stays in the agenda but is not counted in the strip.
   const counts = new Map<string, number>();
   if (strip.state.kind === "listed") {
     for (const visit of strip.state.visits) {
+      if (visit.state === "cancelled") {
+        continue;
+      }
       const date = warsawDateOf(visit.starts_at);
       counts.set(date, (counts.get(date) ?? 0) + 1);
     }
@@ -72,6 +79,11 @@ export function MyDay({ planned }: MyDayProps) {
   const visits = day.state.kind === "listed" ? day.state.visits : [];
   const next = isToday ? visits.find((visit) => visit.state === "planned") : undefined;
   const agenda = visits.filter((visit) => visit !== next);
+  // A change can move a visit to another day or out of the count: both reads are taken again.
+  const reread = () => {
+    day.retry();
+    strip.retry();
+  };
 
   return (
     <>
@@ -108,12 +120,7 @@ export function MyDay({ planned }: MyDayProps) {
         <h2 id={sectionId}>{isToday ? messages.visit.todayVisits : messages.visit.dayVisits}</h2>
         {day.state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
         {day.state.kind === "failed" ? (
-          <LoadFailed
-            onRetry={() => {
-              day.retry();
-              strip.retry();
-            }}
-          />
+          <LoadFailed onRetry={reread} />
         ) : null}
         {day.state.kind === "listed" && visits.length === 0 ? (
           <EmptyState
@@ -122,11 +129,11 @@ export function MyDay({ planned }: MyDayProps) {
             action={<PlanLink />}
           />
         ) : null}
-        {next === undefined ? null : <NextVisit visit={next} />}
+        {next === undefined ? null : <NextVisit visit={next} onChanged={reread} />}
         {agenda.length === 0 ? null : (
           <ol className="agenda" aria-label={messages.visit.agenda}>
             {agenda.map((visit) => (
-              <VisitItem key={visit.id} visit={visit} />
+              <VisitItem key={visit.id} visit={visit} onChanged={reread} />
             ))}
           </ol>
         )}

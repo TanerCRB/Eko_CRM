@@ -10,9 +10,9 @@ import { followLink } from "../../routing/location";
 import { today } from "../../time/warsaw";
 import { NEW_CUSTOMER_PATH } from "../customers/paths";
 import { MY_DAY_PATH } from "./paths";
+import { fieldErrors, type Rejection } from "./wallTimeErrors";
 
 type PlanResult = Awaited<ReturnType<typeof planVisit>>;
-type Rejection = Extract<PlanResult, { kind: "rejected" }>["fields"][number];
 type CustomersState = { kind: "loading" } | ListResult;
 
 // What the form says after a refused or failed create; the typed values stay as they are.
@@ -20,60 +20,6 @@ type Outcome =
   | { kind: "none" }
   | { kind: "rejected"; fields: Rejection[] }
   | { kind: "message"; text: string };
-
-type FieldName =
-  | "customer"
-  | "startDate"
-  | "startTime"
-  | "endDate"
-  | "endTime"
-  | "ownAddress";
-
-// Where each rejection is shown, and with which message. The two DST reasons of ADR-0002-C15 are
-// shown at the time of their side, each with its own text.
-function placed(rejection: Rejection): { field: FieldName; text: string } | null {
-  if (rejection.field === "customer") {
-    return { field: "customer", text: messages.visit.customerInvalid };
-  }
-  if (rejection.field === "ownAddress") {
-    return { field: "ownAddress", text: messages.visit.ownAddressInvalid };
-  }
-  if (rejection.field === "request") {
-    return null;
-  }
-  const side = rejection.field;
-  const date: FieldName = side === "start" ? "startDate" : "endDate";
-  const time: FieldName = side === "start" ? "startTime" : "endTime";
-  if ("part" in rejection) {
-    return rejection.part === "date"
-      ? { field: date, text: messages.visit.dateInvalid }
-      : { field: time, text: messages.visit.timeInvalid };
-  }
-  switch (rejection.reason) {
-    case "nonexistent":
-      return { field: time, text: messages.visit.nonexistentTime };
-    case "ambiguous":
-      return { field: time, text: messages.visit.ambiguousTime };
-    case "notAfterStart":
-      return { field: time, text: messages.visit.endNotAfterStart };
-    case "invalid":
-      return { field: date, text: messages.visit.wallTimeInvalid };
-  }
-}
-
-function fieldErrors(outcome: Outcome): Partial<Record<FieldName, string>> {
-  const errors: Partial<Record<FieldName, string>> = {};
-  if (outcome.kind !== "rejected") {
-    return errors;
-  }
-  for (const rejection of outcome.fields) {
-    const place = placed(rejection);
-    if (place !== null && errors[place.field] === undefined) {
-      errors[place.field] = place.text;
-    }
-  }
-  return errors;
-}
 
 function failureText(result: Exclude<PlanResult, { kind: "planned" } | { kind: "rejected" }>) {
   switch (result.kind) {
@@ -132,7 +78,7 @@ export function PlanVisit({ onPlanned }: PlanVisitProps) {
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
 
-  const errors = fieldErrors(outcome);
+  const errors = fieldErrors(outcome.kind === "rejected" ? outcome.fields : []);
 
   async function submit() {
     if (inFlight.current) {

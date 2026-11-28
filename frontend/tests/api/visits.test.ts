@@ -157,7 +157,7 @@ describe("K-06: periods are Warsaw dates in the query; lists are read through th
   });
 
   it.each([
-    ["a state the contract does not name", { state: "cancelled" }],
+    ["a state the contract does not name", { state: "decision" }],
     ["an instant without an offset", { starts_at: "2026-10-25T01:30:00" }],
     ["a missing customer", { customer: null }],
     ["an identifier that is not a UUID", { id: "../customers" }],

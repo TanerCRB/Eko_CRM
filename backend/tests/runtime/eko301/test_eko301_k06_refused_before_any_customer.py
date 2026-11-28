@@ -42,6 +42,15 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
         "start": {"date": "2026-11-30", "time": "10:00"},
         "end": {"date": "2026-11-30", "time": "11:00"},
     },
+    # EKO-4-02: a valid edit and reschedule body; no refused caller reaches the visit.
+    ("PUT", "/api/visits/{visit_id}"): {
+        "start": {"date": "2026-11-30", "time": "12:00"},
+        "end": {"date": "2026-11-30", "time": "13:00"},
+    },
+    ("POST", "/api/visits/{visit_id}/reschedule"): {
+        "start": {"date": "2026-11-30", "time": "12:00"},
+        "end": {"date": "2026-11-30", "time": "13:00"},
+    },
 }
 BODIES: dict[str, dict[str, Any]] = {
     "not-json": {

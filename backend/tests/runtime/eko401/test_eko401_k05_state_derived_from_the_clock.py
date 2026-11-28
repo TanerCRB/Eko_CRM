@@ -83,7 +83,8 @@ def test_k05_edge_a_visit_planned_after_its_end_is_held_in_the_create_answer(
     later = customer(rep_a, "Gospodarstwo K05 po")
     created = planned(rep_a, visit_body(later, ("2026-12-01", "10:00"), ("2026-12-01", "11:00")))
     assert created["state"] == "held"
-    assert "moved" not in created
+    # EKO-4-02 K-01: the Moved flag is answered, and a create never sets it.
+    assert created["moved"] is False
 
 
 def test_k05_edge_a_new_visit_answers_exactly_the_documented_fields(
@@ -91,7 +92,15 @@ def test_k05_edge_a_new_visit_answers_exactly_the_documented_fields(
 ) -> None:
     _, rep_a, _, visit_id = scene
     shown = read_visit(rep_a, visit_id).json()
-    assert sorted(shown) == ["customer", "ends_at", "id", "own_address", "starts_at", "state"]
+    # EKO-4-02 adds the Moved flag (gate 1 A-4b A).
+    assert sorted(shown) == [
+        "customer", "ends_at", "id", "moved", "own_address", "starts_at", "state",
+    ]  # fmt: skip
+
+
+def state_columns(columns: list[str]) -> list[str]:
+    """The columns whose name could hold Planned or Held."""
+    return [c for c in columns if any(w in c for w in ("state", "status", "held", "planned"))]
 
 
 def test_k05_no_column_of_the_visit_table_holds_a_state(crm: Crm) -> None:
@@ -103,5 +112,10 @@ def test_k05_no_column_of_the_visit_table_holds_a_state(crm: Crm) -> None:
         )
     ]
     assert columns, "no visit table: the check would pass vacuously"
+    # EKO-4-02 (revision 0011) adds the stored Moved flag and Cancelled fact, and nothing else.
     assert tuple(columns) == VISIT_COLUMNS
-    assert [c for c in columns if any(w in c for w in ("state", "status", "held", "planned"))] == []
+    assert state_columns(columns) == []
+    # Contrast (EKO-4-02 K-06): a planted Planned or Held column is still found, while the new
+    # Cancelled fact and Moved flag alone pass.
+    for planted in ("state", "status", "held", "planned", "is_held", "planned_state"):
+        assert state_columns([*columns, planted]) == [planted]

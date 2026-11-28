@@ -1,5 +1,6 @@
 """Visits: plan, read by identifier, list all or a period (EKO-4-01; VIS-1 app side, VIS-3 location
-rule, ACC-4, ACC-5, ACC-7, PRH-4; the accepted addendum's ADR-0003-C42).
+rule, ACC-4, ACC-5, ACC-7, PRH-4; the accepted addendum's ADR-0003-C42); edit, reschedule and
+cancel one (EKO-4-02; VIS-9, VIS-10, VIS-13, ACC-5; the accepted draft's ADR-0003-C43).
 
 The handlers pass the caller value inward and decide nothing about ownership. A wall time crosses
 as a Europe/Warsaw local date `YYYY-MM-DD` and a local time `HH:MM`, with no offset and no zone
@@ -14,6 +15,13 @@ found`; so is a customer outside the caller's own records, but for an all-record
 read it (403 `not permitted`, gate 1 A-2 A). An own archived customer is 409 `restore it first`.
 No answer names a visit's owner. Every response here carries `Cache-Control: no-store`, set for
 all of `/api/` in `main.py` (ADR-0005-C12).
+
+A change names the visit by identifier and states the whole visit, never its customer or owner
+(A-5 A); there is no delete (A-6): the SPA's delete prompt sends the reschedule or the cancel, and
+the cancel also serves "did not happen". Only the visit's owner changes it: a caller without `rep`
+is 403, another rep's visit the missing one's 404, and for an all-records caller another owner's
+visit 403 `not permitted`; then an own cancelled visit is 409 `visit cancelled`, an own Held one
+409 `visit held`, and one of an archived customer 409 `restore it first`, except for the cancel.
 """
 
 import re
@@ -97,6 +105,47 @@ class WallTimeIn(RequestModel):
         return self._instant
 
 
+def _after_the_start(end: WallTimeIn, info: ValidationInfo) -> WallTimeIn:
+    # Without a valid start the request is already refused for it; the end is not compared.
+    start = info.data.get("start")
+    if isinstance(start, WallTimeIn):
+        rules.check_end_after_start(start.instant, end.instant)
+    return end
+
+
+class VisitTimes(RequestModel):
+    """A visit's new start and end, the reschedule's whole body: an own address or any other key
+    is a 422 unknown field, so the reschedule keeps the stored own address (A-6)."""
+
+    start: WallTimeIn
+    # Declared after `start`: a validator sees only the fields before it.
+    end: WallTimeIn
+
+    @field_validator("end")
+    @classmethod
+    def _end_after_the_start(cls, end: WallTimeIn, info: ValidationInfo) -> WallTimeIn:
+        return _after_the_start(end, info)
+
+    def times(self) -> rules.VisitTimes:
+        return rules.VisitTimes(self.start.instant, self.end.instant)
+
+
+class VisitChange(VisitTimes):
+    """The whole visit as an edit states it (A-5 A): its start, its end and its own address,
+    which, omitted, `null`, `""` or whitespace only, is none (Q-3 A). A customer, an owner or an
+    identifier is a 422 unknown field."""
+
+    own_address: Annotated[StrictStr, Field(max_length=rules.OWN_ADDRESS_RAW_LIMIT)] | None = None
+
+    @field_validator("own_address")
+    @classmethod
+    def _own_address(cls, value: str | None) -> str | None:
+        return rules.own_address(value)
+
+    def change(self) -> rules.VisitChange:
+        return rules.VisitChange(self.times(), self.own_address)
+
+
 class VisitCreate(RequestModel):
     """A visit to plan. The owner is never part of the request: an unknown field is a 422. The
     own address is optional; omitted, `null`, `""` or whitespace only is not given (K-03)."""
@@ -156,7 +205,9 @@ class VisitCustomerOut(BaseModel):
 class VisitOut(BaseModel):
     """A visit as stored, with its state at the moment of the answer. `own_address` is the
     visit's own address, shown instead of the customer's when it is not `null` (VIS-3, G-8 A).
-    `state` is derived from `ends_at` and the server's clock, never stored."""
+    `state` is `cancelled` once the visit is cancelled, whatever the clock; otherwise it is
+    derived from `ends_at` and the server's clock, never stored. `moved` is set by the first
+    change of the start and never cleared (glossary "Moved")."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -165,7 +216,8 @@ class VisitOut(BaseModel):
     starts_at: AwareDatetime
     ends_at: AwareDatetime
     own_address: str | None
-    state: Literal["planned", "held"]
+    state: Literal["planned", "held", "cancelled"]
+    moved: bool
 
     @classmethod
     def of(cls, shown: ShownVisit) -> "VisitOut":
@@ -186,6 +238,7 @@ class VisitOut(BaseModel):
             ends_at=visit.ends_at,
             own_address=visit.own_address,
             state=shown.state.value,
+            moved=visit.moved,
         )
 
 
@@ -324,3 +377,45 @@ def read_visit(
     visit_id: UUID, caller: CurrentCaller, store: Store, clock: CurrentClock
 ) -> VisitOut:
     return VisitOut.of(service.read_visit(store, caller, visit_id, clock))
+
+
+@router.put(
+    "/{visit_id}",
+    operation_id="visit_edit",
+    response_model=VisitOut,
+    # 404: not the caller's own visit or none; 403 also for an all-records caller naming a visit it
+    # does not own; 409 `visit cancelled`, `visit held` or `restore it first` for an own visit.
+    responses={**_REFUSALS, 404: {"model": Problem}, 409: {"model": Problem}},
+)
+def edit_visit(
+    visit_id: UUID, body: VisitChange, caller: CurrentCaller, store: Store, clock: CurrentClock
+) -> VisitOut:
+    """The whole visit as the body states it: a new start sets Moved (VIS-9)."""
+    return VisitOut.of(service.edit_visit(store, caller, visit_id, body.change(), clock))
+
+
+@router.post(
+    "/{visit_id}/reschedule",
+    operation_id="visit_reschedule",
+    response_model=VisitOut,
+    responses={**_REFUSALS, 404: {"model": Problem}, 409: {"model": Problem}},
+)
+def reschedule_visit(
+    visit_id: UUID, body: VisitTimes, caller: CurrentCaller, store: Store, clock: CurrentClock
+) -> VisitOut:
+    """The delete prompt's reschedule: new times, and Moved whatever the start (VIS-10, Q-1 A)."""
+    return VisitOut.of(service.reschedule_visit(store, caller, visit_id, body.times(), clock))
+
+
+@router.post(
+    "/{visit_id}/cancel",
+    operation_id="visit_cancel",
+    response_model=VisitOut,
+    responses={**_REFUSALS, 404: {"model": Problem}},
+)
+def cancel_visit(
+    visit_id: UUID, caller: CurrentCaller, store: Store, clock: CurrentClock
+) -> VisitOut:
+    """Cancelled (VIS-10), also "did not happen" on a Held visit (VIS-13); a repeat answers the
+    visit unchanged (A-7 A)."""
+    return VisitOut.of(service.cancel_visit(store, caller, visit_id, clock))

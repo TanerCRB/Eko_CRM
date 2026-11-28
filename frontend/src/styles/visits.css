@@ -29,6 +29,11 @@
 .week-column h3 { padding-bottom: var(--space-4); font-size: var(--text-sm); text-align: center; }
 .week-column .agenda-row { grid-template-columns: 1fr; padding: var(--space-3); }
 .day-group { margin-bottom: var(--space-5); }
+/* EKO-4-02: the Moved flag beside the state, the visit's actions and their dialogs. */
+.visit-flags { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.visit-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.visit-dialog .dialog-body { white-space: normal; }
+.dialog-subtitle { margin: var(--space-2) 0 0; color: var(--color-muted); overflow-wrap: anywhere; }
 @media (max-width: 700px) {
   .week-strip { gap: 3px; padding: 5px; }
   .day-button { display: block; padding: 9px 0; font-size: 11px; text-align: center; }
