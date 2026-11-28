@@ -5,6 +5,7 @@ import {
   readCustomer,
   restoreCustomer,
   type CustomerRecord,
+  type LikelyDuplicate,
   type ReadResult,
 } from "../../api/customers";
 import { Button } from "../../components/Button";
@@ -13,6 +14,7 @@ import { CustomerSheet, type SheetDetail } from "../../components/CustomerSheet"
 import { messages } from "../../i18n/pl";
 import { followLink } from "../../routing/location";
 import type { CustomerDraft } from "./CustomerForm";
+import { DuplicateWarning } from "./DuplicateWarning";
 import { draftOf, EditCustomer } from "./EditCustomer";
 import { CUSTOMERS_PATH } from "./paths";
 
@@ -28,6 +30,8 @@ interface CustomerDetailProps {
   // The create answer for this id, so the screen after saving shows the server's record without a
   // second request; null means read it.
   created: CustomerRecord | null;
+  // That create answer's warning (EKO-3-09 G-10 A); null when it carried none.
+  createdDuplicates: LikelyDuplicate[] | null;
 }
 
 // The stored address and tax ID as the server returned them; voivodeship and county exist only
@@ -54,7 +58,7 @@ function addressDetails(customer: CustomerRecord): SheetDetail[] {
 }
 
 // Mounted with `key={id}`, so another customer starts from a fresh state.
-export function CustomerDetail({ id, created }: CustomerDetailProps) {
+export function CustomerDetail({ id, created, createdDuplicates }: CustomerDetailProps) {
   const [state, setState] = useState<DetailState>(() =>
     created === null ? { kind: "loading" } : { kind: "found", customer: created },
   );
@@ -62,6 +66,8 @@ export function CustomerDetail({ id, created }: CustomerDetailProps) {
   // The values the edit form started from, held while it is open; null when it is not.
   const [editing, setEditing] = useState<CustomerDraft | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  // The last save's warning, in page memory only: a reload or another customer loses it.
+  const [duplicates, setDuplicates] = useState<LikelyDuplicate[] | null>(createdDuplicates);
   const [confirmingArchive, setConfirmingArchive] = useState(false);
   const [pending, setPending] = useState<Change | null>(null);
   const changeInFlight = useRef(false);
@@ -111,8 +117,9 @@ export function CustomerDetail({ id, created }: CustomerDetailProps) {
       <EditCustomer
         customer={state.customer}
         draft={editing}
-        onSaved={(customer) => {
+        onSaved={(customer, likelyDuplicates) => {
           setState({ kind: "found", customer });
+          setDuplicates(likelyDuplicates);
           setEditing(null);
           setNotice({ kind: "status", text: messages.customer.saved });
         }}
@@ -148,6 +155,7 @@ export function CustomerDetail({ id, created }: CustomerDetailProps) {
             status={state.customer.archived ? messages.customer.archived : messages.customer.active}
           />
           {notice === null ? null : <p role={notice.kind}>{notice.text}</p>}
+          {duplicates === null ? null : <DuplicateWarning entries={duplicates} />}
           <div className="form-actions">
             {draft === null ? null : (
               <Button

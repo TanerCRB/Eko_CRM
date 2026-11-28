@@ -1,11 +1,16 @@
 import { DEFAULT_COUNTRY } from "../../api/countries";
-import { createCustomer, type CustomerInput, type CustomerRecord } from "../../api/customers";
+import {
+  createCustomer,
+  type CustomerInput,
+  type CustomerRecord,
+  type LikelyDuplicate,
+} from "../../api/customers";
 import { messages } from "../../i18n/pl";
 import { CustomerForm, emptyAddress, type CustomerDraft, type FormResult } from "./CustomerForm";
 import { CUSTOMERS_PATH } from "./paths";
 
 interface NewCustomerProps {
-  onCreated: (customer: CustomerRecord) => void;
+  onCreated: (customer: CustomerRecord, likelyDuplicates: LikelyDuplicate[] | null) => void;
 }
 
 const emptyDraft: CustomerDraft = {
@@ -18,7 +23,7 @@ const emptyDraft: CustomerDraft = {
 
 async function create(input: CustomerInput): Promise<FormResult> {
   const result = await createCustomer(input);
-  return result.kind === "created" ? { kind: "saved", customer: result.customer } : result;
+  return result.kind === "created" ? { ...result, kind: "saved" } : result;
 }
 
 export function NewCustomer({ onCreated }: NewCustomerProps) {
