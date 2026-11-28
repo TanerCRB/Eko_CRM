@@ -15,8 +15,7 @@ Every value is synthetic (ADR-0005).
 import re
 import uuid
 
-from sqlalchemy.dialects import postgresql
-from sqlalchemy.engine import Dialect
+from sqlalchemy import create_engine
 from sqlalchemy.sql import ClauseElement
 
 from app.data import customers as data
@@ -39,9 +38,12 @@ def saved() -> Customer:
     return Customer(uuid.uuid4(), NAME, "PL", contacts, Address(town=TOWN), archived=False)
 
 
+# The application's driver dialect; creating the engine opens no connection.
+DIALECT = create_engine("postgresql+psycopg://").dialect
+
+
 def compiled(statement: ClauseElement) -> str:
-    dialect: Dialect = postgresql.psycopg.dialect()  # type: ignore[no-untyped-call]
-    return str(statement.compile(dialect=dialect))
+    return str(statement.compile(dialect=DIALECT))
 
 
 def folded_on_both_sides(sql: str, column: str) -> bool:
