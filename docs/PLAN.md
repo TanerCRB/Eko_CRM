@@ -1236,6 +1236,17 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   registry for personal data, and real data blocked on the ADR-0005 impact assessment; lost updates
   between two tabs or users (the edit `PUT` carries no version) predate this task. Follow-up: #277.
 
+- [ ] **EKO-3-12** — Keep personal data out of SQLAlchemy DEBUG result-row log records (#277).
+  *Done when:* a runtime test with every logger at DEBUG, `sqlalchemy.engine` included, runs a customer
+  create, edit, read and list and finds no marker value in any record's message, arguments or `vars`; a
+  contrast shows the capture is live; the protection covers every row read through the application
+  engine; the EKO-3-09 K-06 test captures `sqlalchemy.engine` at DEBUG and still passes; the released line
+  form, the log levels and every stored row are unchanged, and the text `sqlalchemy` stays under
+  `backend/app/data/`.
+  **Out of scope (explicit):** the EKO-3-09 warning itself; PostgreSQL's log; other libraries' DEBUG
+  records (until a capture shows a value); changes to `LineFormatter`, the logging configuration or the
+  released log levels. After EKO-3-09.
+
 ## EKO-4 — Visits, notes and actions
 
 - [x] **EKO-4-01** — Let a rep plan visits and see their agenda (#268).
