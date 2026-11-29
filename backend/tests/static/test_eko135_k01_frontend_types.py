@@ -126,6 +126,9 @@ def test_eko135_k01_checked_set_is_g_c() -> None:
         (REPS, "RepEntry", "RepEntry"),
         # EKO-3-03 (Issue #252, design point 6): the NIP-taken refusal.
         (CUSTOMERS, "NipTakenProblem", "POST /api/customers 409"),
+        # EKO-3-09 (Issue #254, A-5 A): the success of a create or an edit, warned.
+        (CUSTOMERS, "CustomerSaved", "CustomerSaved"),
+        (CUSTOMERS, "LikelyDuplicate", "LikelyDuplicate"),
         # EKO-4-01 (Issue #268, K-06): the visits client.
         (VISITS, "WallTimeInput", "WallTimeIn"),
         (VISITS, "VisitInput", "VisitCreate"),

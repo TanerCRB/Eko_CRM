@@ -216,6 +216,18 @@ export const messages = {
     nipTaken: "Klient z tym numerem NIP już istnieje — skontaktuj się z kierownikiem.",
     nipTakenWithReference: "Klient z tym numerem NIP już istnieje.",
     openExistingCustomer: "Otwórz istniejącego klienta",
+    // EKO-3-09 G-6: fixed at gate 1, one sentence for a rep's scope and one for the company's.
+    duplicateWarningRep:
+      "Uwaga: masz już klienta z tym samym telefonem, e-mailem albo nazwą w tej miejscowości. Klient został zapisany.",
+    duplicateWarningManager:
+      "Uwaga: w firmie jest już klient z tym samym telefonem, e-mailem albo nazwą w tej miejscowości. Klient został zapisany.",
+    samePhone: "ten sam telefon",
+    sameEmail: "ten sam e-mail",
+    sameNameAndTown: "ta sama nazwa w tej miejscowości",
+    openDuplicate: (position: number, rules: readonly string[]) =>
+      rules.length === 0
+        ? `Otwórz klienta ${String(position)}`
+        : `Otwórz klienta ${String(position)}: ${rules.join(", ")}`,
     regionHidden: "Województwo lub powiat wymaga poprawy. Te pola dotyczą tylko klientów z Polski.",
     notGiven: "Nie podano",
     contactsTitle: "Kontakty",

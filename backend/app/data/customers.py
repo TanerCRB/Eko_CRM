@@ -18,6 +18,14 @@ A taken NIP is decided by the database's unique constraint on `nip`, never by a 
 insert or the update (ADR-0002 *NIP uniqueness*; gate 1 of EKO-3-03; ADR-0003-C40): its
 violation, told apart by the constraint's name, becomes `NipTaken`, which carries no value. The
 driver's message names the NIP, so it is never read or written anywhere.
+
+The likely duplicates of a saved customer (EKO-3-09, CUS-7) are read after its save committed,
+in a transaction of their own, under the caller's visibility scope, and only their identifiers
+and the rules they matched are returned. Equality is decided in that one statement on the stored
+values (ADR-0002 addendum draft of EKO-3-09, A-4 B): a phone byte-wise on its E.164 form; an
+e-mail, a name and a town folded on both sides as the search folds them. Every value is a bind
+parameter. Whether an edited customer already held a value is judged by the edit's own scoped
+statements, before the values are replaced, by the same rule (G-5 A, G-12 A).
 """
 
 import logging
@@ -30,13 +38,18 @@ import psycopg
 from sqlalchemy import (
     ColumnElement,
     Connection,
+    Select,
     SQLColumnExpression,
     Text,
+    and_,
     bindparam,
     delete,
     exists,
+    false,
     func,
     insert,
+    literal,
+    literal_column,
     or_,
     select,
     true,
@@ -56,6 +69,10 @@ from app.domain.customers import (
     CustomerDraft,
     CustomerSearch,
     CustomerSummary,
+    Edited,
+    HeldValues,
+    LikelyDuplicate,
+    MatchRule,
     NipTaken,
     StateFilter,
     TaxId,
@@ -97,6 +114,116 @@ def like_pattern(term: str) -> str:
     for special in (LIKE_ESCAPE, "%", "_"):
         term = term.replace(special, LIKE_ESCAPE + special)
     return f"%{term}%"
+
+
+# PostgreSQL 18's `RETURNING old.…`: the edited row's values as they were before its `UPDATE`.
+HELD_NAME = literal_column("old.name", Text)
+HELD_TOWN = literal_column("old.town", Text)
+# The order of the rule columns after the identifier in a likely-duplicates row.
+MATCH_RULES = (MatchRule.PHONE, MatchRule.EMAIL, MatchRule.NAME_AND_TOWN)
+# Phones are compared byte-wise; e-mails ignoring case (EKO-3-09 G-2 A).
+CONTACT_FOLDING = {ContactKind.PHONE: False, ContactKind.EMAIL: True}
+
+
+def _key(value: SQLColumnExpression[str], fold: bool) -> SQLColumnExpression[str]:
+    return _folded(value) if fold else value
+
+
+def _same_contact(
+    value: SQLColumnExpression[str], kind: SQLColumnExpression[str], contact: Contact
+) -> ColumnElement[bool]:
+    """A stored contact equal to `contact` by the CUS-7 rule of its kind: the one rule both the
+    match and the "already held" judgement use (G-12 A)."""
+    fold = CONTACT_FOLDING[contact.kind]
+    return and_(
+        kind == contact.kind.value, _key(value, fold) == _key(literal(contact.value, Text), fold)
+    )
+
+
+def _same_place(
+    name: SQLColumnExpression[str | None],
+    town: SQLColumnExpression[str | None],
+    sent_name: str,
+    sent_town: str,
+) -> ColumnElement[bool]:
+    """A stored name and town equal to the sent ones once folded; NULL, so no match, for a
+    stored customer without a town."""
+    return and_(
+        _folded(name) == _folded(literal(sent_name, Text)),
+        _folded(town) == _folded(literal(sent_town, Text)),
+    )
+
+
+def _held_place(draft: CustomerDraft) -> ColumnElement[bool]:
+    """In an edit's `RETURNING`: whether the row held the draft's name and town before it (G-5
+    A); NULL, read as not held, when either town is absent."""
+    if draft.address.town is None:
+        return false()
+    return _same_place(HELD_NAME, HELD_TOWN, draft.name, draft.address.town)
+
+
+def _held_contacts(
+    scope: VisibilityScope, customer_id: uuid.UUID, contacts: Sequence[Contact]
+) -> Select[tuple[bool, ...]]:
+    """One boolean per contact: whether the customer, as it is before its contacts are replaced,
+    holds it. Booleans only, so no stored value is read out (G-5 A)."""
+    return select(
+        *(
+            exists().where(
+                CustomerContactRow.customer_id == CustomerRow.id,
+                CustomerRow.id == customer_id,
+                _visible(scope),
+                _same_contact(CustomerContactRow.value, CustomerContactRow.kind, contact),
+            )
+            for contact in contacts
+        )
+    )
+
+
+def _likely_duplicates(
+    scope: VisibilityScope, saved: Customer, held: HeldValues | None
+) -> Select[tuple[uuid.UUID, bool, bool, bool]] | None:
+    """One statement: every other customer in the scope matching `saved` on a rule, archived
+    ones included (G-1 A), with one boolean per rule; a value `held` marks as already held is
+    left out (G-5 A). None when no rule can match."""
+    kept = (False,) * len(saved.contacts) if held is None else held.contacts
+    new = [contact for contact, was in zip(saved.contacts, kept, strict=True) if not was]
+    contact_rules: list[ColumnElement[bool]] = []
+    for kind in CONTACT_FOLDING:
+        sent = [contact for contact in new if contact.kind is kind]
+        contact_rules.append(
+            exists().where(
+                CustomerContactRow.customer_id == CustomerRow.id,
+                or_(
+                    *(
+                        _same_contact(CustomerContactRow.value, CustomerContactRow.kind, c)
+                        for c in sent
+                    )
+                ),
+            )
+            if sent
+            else false()
+        )
+    town = saved.address.town
+    place_held = held is not None and held.name_and_town
+    if (town is None or place_held) and not new:
+        return None
+    phone, email = contact_rules
+    named = (
+        false()
+        if town is None or place_held
+        else _same_place(CustomerRow.name, CustomerRow.town, saved.name, town)
+    )
+    return (
+        select(
+            CustomerRow.id,
+            phone.label(MatchRule.PHONE.value),
+            email.label(MatchRule.EMAIL.value),
+            named.label(MatchRule.NAME_AND_TOWN.value),
+        )
+        .where(_visible(scope), CustomerRow.id != saved.id, or_(phone, email, named))
+        .order_by(CustomerRow.id)
+    )
 
 
 def _visible(scope: VisibilityScope) -> ColumnElement[bool]:
@@ -315,11 +442,16 @@ class CustomerStore:
 
     def edit(
         self, scope: VisibilityScope, customer_id: uuid.UUID, draft: CustomerDraft
-    ) -> Customer | Unchanged:
+    ) -> Edited | Unchanged:
         """The whole customer as `draft` states it, its contacts replaced in the order given, in
         one transaction (G-5 A, G-6 A); only an active customer is edited (G-4 A). The owner is
         the stored one: the `UPDATE` does not name it. A NIP another customer holds is refused
-        by the constraint on that `UPDATE`, as on create (C40); the target keeps its own."""
+        by the constraint on that `UPDATE`, as on create (C40); the target keeps its own.
+
+        Which of the draft's values the customer already held is judged in this transaction,
+        under the scope, before they are replaced: by that `UPDATE`'s own `RETURNING` for the
+        name and town, and by one read before its contacts are deleted. Only booleans come back,
+        never a stored value (EKO-3-09 G-5 A)."""
         with self._connection() as connection:
             try:
                 written = connection.execute(
@@ -330,8 +462,8 @@ class CustomerStore:
                         CustomerRow.archived_at.is_(None),
                     )
                     .values(**_draft_columns(draft))
-                    .returning(CustomerRow.id)
-                ).scalar_one_or_none()
+                    .returning(CustomerRow.id, _held_place(draft))
+                ).one_or_none()
             except IntegrityError as error:
                 # Reached only by a row the scope and the state let through (ADR-0003-C40);
                 # leaving the block rolls the edit back, its contacts untouched.
@@ -340,18 +472,41 @@ class CustomerStore:
                 raise
             if written is None:
                 return _unchanged(connection, scope, customer_id)
+            written_id, place_held = written
+            held_contacts: tuple[bool, ...] = ()
+            if draft.contacts:
+                statement = _held_contacts(scope, written_id, draft.contacts)
+                held_contacts = tuple(connection.execute(statement).one())
             connection.execute(
-                delete(CustomerContactRow).where(CustomerContactRow.customer_id == written)
+                delete(CustomerContactRow).where(CustomerContactRow.customer_id == written_id)
             )
             if draft.contacts:
-                rows = _contact_rows(written, draft.contacts)
+                rows = _contact_rows(written_id, draft.contacts)
                 connection.execute(insert(CustomerContactRow), rows)
-            found = _find(connection, scope, written)
+            found = _find(connection, scope, written_id)
             connection.commit()
         if found is None:
             # The row the scoped UPDATE wrote, read back under the same scope and transaction.
             raise RuntimeError("an edited customer could not be read back")
-        return found
+        return Edited(found, HeldValues(place_held is True, held_contacts))
+
+    def likely_duplicates(
+        self, scope: VisibilityScope, saved: Customer, held: HeldValues | None
+    ) -> tuple[LikelyDuplicate, ...]:
+        """The other customers in the scope that `saved` probably duplicates (CUS-7): each one's
+        identifier once, with the rules it matched, and nothing else of it. Read after the save
+        committed, in a transaction of its own, so a refusal of this statement cannot reach the
+        save; it writes nothing. `held` is an edited customer's values before its edit."""
+        statement = _likely_duplicates(scope, saved, held)
+        if statement is None:
+            return ()
+        with self._connection() as connection:
+            rows = connection.execute(statement).all()
+        found = []
+        for found_id, *hits in rows:
+            matched = tuple(rule for rule, hit in zip(MATCH_RULES, hits, strict=True) if hit)
+            found.append(LikelyDuplicate(found_id, matched))
+        return tuple(found)
 
     def archive(
         self, scope: VisibilityScope, customer_id: uuid.UUID, at: datetime

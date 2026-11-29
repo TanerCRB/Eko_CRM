@@ -3,6 +3,7 @@ import type { Problem } from "../../src/api/auth";
 import type {
   CustomerList,
   CustomerRecord,
+  CustomerSaved,
   CustomerSummary,
   NipTakenProblem,
   ValidationProblem,
@@ -18,6 +19,8 @@ export interface OlderCustomerList {
 // Bodies are typed by the contracts layer, so a contract change breaks the stubs at compile time.
 export type CustomerReply =
   | { status: 200 | 201; body: CustomerRecord }
+  // A create's or an edit's answer, which may carry `likely_duplicates` (EKO-3-09).
+  | { status: 200 | 201; body: CustomerSaved }
   | { status: 200; body: CustomerList }
   // Named apart from `body`, so a current-contract stub cannot silently lose `archived`.
   | { status: 200; older: OlderCustomerRecord | OlderCustomerList }
@@ -26,7 +29,7 @@ export type CustomerReply =
   | { status: 403 | 404 | 409 | 500 | 503; body: Problem }
   | { status: 409; body: NipTakenProblem }
   // A body outside the contract, written as text so no contracts-layer type vouches for it.
-  | { status: 200 | 409; raw: string };
+  | { status: 200 | 201 | 409; raw: string };
 
 export interface RecordedCall {
   method: string;

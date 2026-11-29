@@ -7,12 +7,19 @@ owner (ADR-0003 addendum of EKO-3-01, section 2). A change takes the visibility 
 creation scope (EKO-3-05 Q-3 A, ADR-0003-C41): the manager changes any customer, a rep its own.
 A create or an edit refused for a taken NIP (EKO-3-03; ADR-0003-C40) names the stored customer
 only to a caller that rule gives a reference.
+
+A create or an edit that succeeds is then looked up for likely duplicates (EKO-3-09, CUS-7): last,
+after its commit, under the caller's visibility scope (A-2 A), never the creation or the
+reference scope. A refusal never reaches the lookup. A failure of the lookup alone answers the
+save without it (G-4 A).
 """
 
+import logging
 from uuid import UUID
 
 from app.core.clock import Clock
 from app.data.customers import CustomerStore
+from app.data.sessions import StorageUnavailable
 from app.domain.caller import Caller
 from app.domain.customers import (
     Customer,
@@ -21,21 +28,26 @@ from app.domain.customers import (
     CustomerNotFound,
     CustomerSearch,
     CustomerSummary,
+    HeldValues,
     NipTaken,
+    Saved,
     Unchanged,
 )
 from app.domain.ownership import creation_scope, reference_scope, visibility_scope
 
+logger = logging.getLogger(__name__)
 
-def create_customer(store: CustomerStore, caller: Caller, draft: CustomerDraft) -> Customer:
+
+def create_customer(store: CustomerStore, caller: Caller, draft: CustomerDraft) -> Saved:
     """`creation_scope` decides first, so a caller without `rep` is refused before any NIP is
     judged. A taken NIP is refused by the insert; the stored customer is then read under the
     reference scope, never under the caller's own (ADR-0003-C38)."""
     scope = creation_scope(caller)
     try:
-        return store.create(scope, draft)
+        created = store.create(scope, draft)
     except NipTaken:
         raise _with_reference(store, caller, draft) from None
+    return _warned(store, caller, created, None)
 
 
 def read_customer(store: CustomerStore, caller: Caller, customer_id: UUID) -> Customer:
@@ -44,11 +56,12 @@ def read_customer(store: CustomerStore, caller: Caller, customer_id: UUID) -> Cu
 
 def edit_customer(
     store: CustomerStore, caller: Caller, customer_id: UUID, draft: CustomerDraft
-) -> Customer:
+) -> Saved:
     """The whole customer replaced by `draft`; an archived one is refused, but only once the
     scope selected it, so another rep's customer is missing whatever its state (G-4 A). A NIP
     another customer holds is refused only for a target inside the scope and active, by the
-    scoped `UPDATE` itself, and answered exactly as create's (ADR-0003-C40)."""
+    scoped `UPDATE` itself, and answered exactly as create's (ADR-0003-C40). A value the
+    customer already held does not warn again (EKO-3-09 G-5 A)."""
     try:
         edited = store.edit(visibility_scope(caller), customer_id, draft)
     except NipTaken:
@@ -58,7 +71,20 @@ def edit_customer(
         raise CustomerNotFound
     if edited is Unchanged.ARCHIVED:
         raise CustomerArchived
-    return edited
+    return _warned(store, caller, edited.customer, edited.held)
+
+
+def _warned(
+    store: CustomerStore, caller: Caller, saved: Customer, held: HeldValues | None
+) -> Saved:
+    """The committed save with its likely duplicates in the caller's visibility scope; without
+    them when the lookup fails, whose error type the store has already logged (G-4 A)."""
+    try:
+        found = store.likely_duplicates(visibility_scope(caller), saved, held)
+    except StorageUnavailable:
+        logger.warning("likely-duplicate lookup failed; the save is answered without it")
+        found = ()
+    return Saved(saved, found)
 
 
 def archive_customer(

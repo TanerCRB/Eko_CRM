@@ -66,6 +66,37 @@ export interface CustomerRecord {
   archived: boolean;
 }
 
+// Not exported, as `AddressPart`: the rules a likely duplicate matched (EKO-3-09).
+type MatchRule = "phone" | "email" | "name_and_town";
+
+// Another customer in the caller's scope that the saved one probably duplicates: its identifier
+// and the rules it matched, never a value of it (EKO-3-09 A-6 A).
+export interface LikelyDuplicate {
+  customer_id: string;
+  matched: MatchRule[];
+}
+
+// Not exported: `CustomerSaved`'s contacts under their own name, so the contract check's tests,
+// which plant a drift in `CustomerRecord` by one exact line, find that line only once.
+type SavedContacts = ContactRecord[];
+
+// A create's or an edit's answer: `CustomerRecord`'s fields written out again, since the contract
+// check reads no `extends` or intersection, plus `likely_duplicates`, absent when nothing matches.
+export interface CustomerSaved {
+  id: string;
+  name: string;
+  country: string;
+  contacts: SavedContacts;
+  street: string | null;
+  postal_code: string | null;
+  town: string | null;
+  voivodeship: string | null;
+  county: string | null;
+  tax_id: string | null;
+  archived: boolean;
+  likely_duplicates?: LikelyDuplicate[];
+}
+
 // `archived` is each item's stored state, never the `state` the list was asked for.
 export interface CustomerSummary {
   id: string;
@@ -101,9 +132,10 @@ export interface NipTakenProblem {
 }
 
 // "nipTaken": `existingCustomerId` is the answer's reference when it is a customer id, else null;
-// the answer alone decides it, never the session's roles.
+// the answer alone decides it, never the session's roles. "created": `likelyDuplicates` is null
+// when the answer carries no readable warning, and holds only the entries it could read otherwise.
 export type CreateResult =
-  | { kind: "created"; customer: CustomerRecord }
+  | { kind: "created"; customer: CustomerRecord; likelyDuplicates: LikelyDuplicate[] | null }
   | { kind: "rejected"; fields: RejectedField[] }
   | { kind: "nipTaken"; existingCustomerId: string | null }
   | { kind: "refused" }
@@ -114,7 +146,7 @@ export type CreateResult =
 // the customer is archived and must be restored before its data can change (EKO-3-05 S-2 A);
 // "nipTaken": another customer holds the NIP (D-6 X-4 A), with the answer's reference if any.
 type EditResult =
-  | { kind: "saved"; customer: CustomerRecord }
+  | { kind: "saved"; customer: CustomerRecord; likelyDuplicates: LikelyDuplicate[] | null }
   | { kind: "rejected"; fields: RejectedField[] }
   | { kind: "refused" }
   | { kind: "notFound" }
@@ -223,6 +255,39 @@ export function parseCustomer(value: unknown): CustomerRecord | null {
   return { ...summary, ...address, contacts };
 }
 
+const MATCH_RULES: readonly MatchRule[] = ["phone", "email", "name_and_town"];
+
+function isMatchRule(value: unknown): value is MatchRule {
+  return MATCH_RULES.some((rule) => rule === value);
+}
+
+// A save's warning, read apart from the record so it can never fail the save: null when the
+// field is absent or not a non-empty list. An entry without a customer id is left out, so a link
+// is built only from an opaque identifier (ADR-0005-C13); a rule this SPA does not know is dropped.
+function parseLikelyDuplicates(body: unknown): LikelyDuplicate[] | null {
+  const field = isRecord(body) ? body["likely_duplicates"] : undefined;
+  if (!Array.isArray(field) || field.length === 0) {
+    return null;
+  }
+  const seen = new Set<string>();
+  const entries: LikelyDuplicate[] = [];
+  for (const entry of field) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const { customer_id: customerId, matched } = entry;
+    if (typeof customerId !== "string" || !isCustomerId(customerId) || !Array.isArray(matched)) {
+      continue;
+    }
+    if (seen.has(customerId)) {
+      continue;
+    }
+    seen.add(customerId);
+    entries.push({ customer_id: customerId, matched: matched.filter(isMatchRule) });
+  }
+  return entries;
+}
+
 export function parseCustomerList(value: unknown): CustomerSummary[] | null {
   if (!isRecord(value) || !Array.isArray(value["items"])) {
     return null;
@@ -278,7 +343,10 @@ export async function createCustomer(input: CustomerInput): Promise<CreateResult
   const response = await apiRequest("/api/customers", { method: "POST", body: input });
   if (response.kind === "ok") {
     const customer = parseCustomer(response.body);
-    return customer === null ? { kind: "failed" } : { kind: "created", customer };
+    if (customer === null) {
+      return { kind: "failed" };
+    }
+    return { kind: "created", customer, likelyDuplicates: parseLikelyDuplicates(response.body) };
   }
   if (response.kind === "failed" && response.status === 422) {
     return { kind: "rejected", fields: parseRejection(response.body) };
@@ -300,7 +368,10 @@ export async function editCustomer(id: string, input: CustomerInput): Promise<Ed
   const response = await apiRequest(`/api/customers/${id}`, { method: "PUT", body: input });
   if (response.kind === "ok") {
     const customer = parseCustomer(response.body);
-    return customer === null ? { kind: "failed" } : { kind: "saved", customer };
+    if (customer === null) {
+      return { kind: "failed" };
+    }
+    return { kind: "saved", customer, likelyDuplicates: parseLikelyDuplicates(response.body) };
   }
   if (response.kind === "failed" && response.status === 422) {
     return { kind: "rejected", fields: parseRejection(response.body) };

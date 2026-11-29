@@ -398,6 +398,49 @@ class CustomerSummary:
     archived: bool
 
 
+class MatchRule(StrEnum):
+    """Why another customer is a likely duplicate (CUS-7): the same phone, the same e-mail, or
+    the same name in the same town."""
+
+    PHONE = "phone"
+    EMAIL = "email"
+    NAME_AND_TOWN = "name_and_town"
+
+
+@dataclass(frozen=True)
+class HeldValues:
+    """Which of an edited customer's saved values it already held before its edit, so they do
+    not warn again (EKO-3-09 G-5 A, G-12 A): its name in its town, and each contact in the order
+    saved. Judged by the edit's own scoped statements with the rule the match uses."""
+
+    name_and_town: bool
+    contacts: tuple[bool, ...]
+
+
+@dataclass(frozen=True)
+class Edited:
+    customer: Customer
+    held: HeldValues
+
+
+@dataclass(frozen=True)
+class LikelyDuplicate:
+    """Another customer inside the caller's visibility scope that a saved customer matches: its
+    identifier and the rules it matched, never a value of it (EKO-3-09 A-6 A)."""
+
+    customer_id: UUID
+    rules: tuple[MatchRule, ...]
+
+
+@dataclass(frozen=True)
+class Saved:
+    """A create or an edit that succeeded, with the likely duplicates found after its commit;
+    empty when none was found or the lookup failed (G-4 A)."""
+
+    customer: Customer
+    likely_duplicates: tuple[LikelyDuplicate, ...]
+
+
 # The composition of create's rules, held once here and used by `CustomerCreate` and the operator
 # seed alike (EKO-3-06, gate 1 A-5 A). The fields in the order their rules judge them: a
 # country-dependent rule sees only the fields before it that passed their own rules.
