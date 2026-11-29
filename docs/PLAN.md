@@ -1369,3 +1369,16 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   no release at `0010` exists; during a rollback a Cancelled visit reads as Planned or Held), and the
   lab and image runtime tests touched by the head bump, which were edited mechanically and run only in
   CI.
+- [ ] **EKO-4-07** — Add the test owed for EKO-4-02 assumption A-06 and rename the visit-change control from ADR-0003-C43 to C44 (#285, #287).
+  *Done when:* a deterministic test (stubbed or interleaved read, no timing race) proves that a move or
+  reschedule refused for an archived customer, with the customer restored between the refused scoped
+  UPDATE and the reason read, is answered 409 `restore it first` with the visit row byte-equal, with a
+  contrast with the customer still archived, and fails when the reason order is mutated (QA records a
+  mutation killed by it); every reference to the visit-change control in `backend/app/`, `backend/tests/`,
+  `frontend/src/` and the EKO-4-02 draft says ADR-0003-C44 while the EKO-3-09 references still say C43,
+  the renamed static test passes, the weakening and leftovers checks are clean, and the ADR-0003
+  numbering note is removed; no behavior of the visit API changes.
+  **Out of scope (explicit):** any behavior change of the visit API (a minimal fix only if the new test
+  shows the code does not behave as accepted); R-01/R-02 follow-ups #283 and #284; changing the
+  restore-first answer; the EKO-3-09 C43 text and references.
+  After EKO-4-02.
