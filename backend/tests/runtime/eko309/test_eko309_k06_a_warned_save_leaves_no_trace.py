@@ -4,7 +4,7 @@ and no value of the saved or the matched customer in any log line.
 
 The carrier is capability row 74's: PostgreSQL started with the released `compose.yaml`
 `postgres` command, the backend in-process with every logger at DEBUG (root, `app`, `uvicorn`,
-`fastapi`, `starlette`, `sqlalchemy`, `psycopg`) but `sqlalchemy.engine`, at INFO (#254 S-1 B).
+`fastapi`, `starlette`, `sqlalchemy`, `psycopg`), `sqlalchemy.engine` and its children included.
 The captured saves are the rep's and the manager's warned create and edit, and the K-05 (d)
 fault path in both its forms.
 
@@ -41,6 +41,7 @@ from tests.runtime.eko309.conftest import (
     entries_by_id,
     phone,
 )
+from tests.runtime.lab import SHIPPED_HEAD
 from tests.support import log_lines as ll
 from tests.support import oidc_stub
 from tests.support.pg_instance import Postgres, postgres
@@ -99,14 +100,12 @@ def contrast_pg() -> Iterator[Postgres]:
 
 
 def every_logger_captured(caplog: pytest.LogCaptureFixture) -> None:
-    """Every listed logger at DEBUG but `sqlalchemy.engine`, at INFO: its statements, their
-    parameters hidden by `hide_parameters`, without the result rows DEBUG adds (#254 S-1 B; the
-    rows of the edit's EKO-3-05 read-back are #277)."""
+    """Every listed logger at DEBUG, `sqlalchemy.engine` included: its statements, their
+    parameters hidden by `hide_parameters`, and its result-row records."""
     caplog.set_level(logging.DEBUG)
     for name in [*logging.root.manager.loggerDict, *LOGGERS]:
         if name.split(".")[0] in LOGGERS:
-            level = logging.INFO if name.startswith(ENGINE_LOGGER) else logging.DEBUG
-            caplog.set_level(level, logger=name)
+            caplog.set_level(logging.DEBUG, logger=name)
     caplog.clear()
 
 
@@ -218,7 +217,6 @@ def captured(
     statements = [r.getMessage() for r in records if r.name.startswith(ENGINE_LOGGER)]
     # The lookup's own SQL text is captured, so a value interpolated into it would be seen.
     assert any(" AS name_and_town" in s for s in statements), "the lookup was not captured"
-    assert not any(r.levelno < logging.INFO for r in records if r.name.startswith(ENGINE_LOGGER))
     postgres_log = window.text()
     assert "connection authorized" in postgres_log, "the window holds no line at all"
     return records, postgres_log
@@ -277,7 +275,7 @@ def columns(pg: Postgres, table: str) -> list[str]:
 
 
 def test_k06_no_revision_table_column_index_or_extension_is_added(crm: Crm) -> None:
-    assert crm.pg.rows("SELECT version_num FROM alembic_version") == [("0010",)]
+    assert crm.pg.rows("SELECT version_num FROM alembic_version") == [(SHIPPED_HEAD,)]
     assert columns(crm.pg, "customer") == CUSTOMER_COLUMNS
     assert columns(crm.pg, "customer_contact") == CONTACT_COLUMNS
     assert (
