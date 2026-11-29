@@ -277,7 +277,8 @@ def columns(pg: Postgres, table: str) -> list[str]:
 
 
 def test_k06_no_revision_table_column_index_or_extension_is_added(crm: Crm) -> None:
-    assert crm.pg.rows("SELECT version_num FROM alembic_version") == [("0010",)]
+    # Main's head, not EKO-3-09's: a later task's revision bumps it; EKO-3-09 adds none (#286).
+    assert crm.pg.rows("SELECT version_num FROM alembic_version") == [("0011",)]
     assert columns(crm.pg, "customer") == CUSTOMER_COLUMNS
     assert columns(crm.pg, "customer_contact") == CONTACT_COLUMNS
     assert (
