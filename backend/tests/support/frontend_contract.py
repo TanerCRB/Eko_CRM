@@ -70,6 +70,9 @@ CHECKED: tuple[Pair, ...] = (
     Pair(CUSTOMERS, "ValidationProblem", "POST /api/customers 422", RESPONSE),
     # EKO-3-03 (Issue #252): the create's refusal for a NIP another customer holds.
     Pair(CUSTOMERS, "NipTakenProblem", "POST /api/customers 409", RESPONSE),
+    # EKO-3-09 (Issue #254, A-5 A): a create's or an edit's success with its likely duplicates.
+    Pair(CUSTOMERS, "CustomerSaved", "CustomerSaved", RESPONSE),
+    Pair(CUSTOMERS, "LikelyDuplicate", "LikelyDuplicate", RESPONSE),
     # EKO-3-02 (Issue #161): the voivodeship reference client.
     Pair(REFERENCE, "VoivodeshipList", "VoivodeshipList", RESPONSE),
     Pair(REFERENCE, "VoivodeshipEntry", "VoivodeshipOut", RESPONSE),

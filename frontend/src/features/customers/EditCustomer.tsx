@@ -3,6 +3,7 @@ import {
   editCustomer,
   restoreCustomer,
   type CustomerRecord,
+  type LikelyDuplicate,
 } from "../../api/customers";
 import type { ContactDraft } from "../../components/ContactEditor";
 import { messages } from "../../i18n/pl";
@@ -32,7 +33,7 @@ export function draftOf(customer: CustomerRecord): CustomerDraft | null {
 interface EditCustomerProps {
   customer: CustomerRecord;
   draft: CustomerDraft;
-  onSaved: (customer: CustomerRecord) => void;
+  onSaved: (customer: CustomerRecord, likelyDuplicates: LikelyDuplicate[] | null) => void;
   // The restore offered after a restore-first answer: the screen keeps the server's new record.
   onRestored: (customer: CustomerRecord) => void;
   onCancel: () => void;

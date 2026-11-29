@@ -4,6 +4,7 @@ import {
   ADDRESS_PARTS,
   type CustomerInput,
   type CustomerRecord,
+  type LikelyDuplicate,
   type RejectedField,
 } from "../../api/customers";
 import { Button } from "../../components/Button";
@@ -32,7 +33,7 @@ export interface CustomerDraft {
 
 // How create and edit answer a save, as the form shows it.
 export type FormResult =
-  | { kind: "saved"; customer: CustomerRecord }
+  | { kind: "saved"; customer: CustomerRecord; likelyDuplicates: LikelyDuplicate[] | null }
   | { kind: "rejected"; fields: RejectedField[] }
   | { kind: "refused" }
   | { kind: "notFound" }
@@ -138,7 +139,8 @@ interface CustomerFormProps {
   refusedMessage: string;
   initial: CustomerDraft;
   submit: (input: CustomerInput) => Promise<FormResult>;
-  onSaved: (customer: CustomerRecord) => void;
+  // `likelyDuplicates` is the answer's warning (EKO-3-09), null when it carries none.
+  onSaved: (customer: CustomerRecord, likelyDuplicates: LikelyDuplicate[] | null) => void;
   cancel: { kind: "link"; href: string } | { kind: "action"; onCancel: () => void };
   // Offered when a save answers restore-first; true once the server says the customer is active.
   restore?: () => Promise<boolean>;
@@ -246,7 +248,7 @@ export function CustomerForm({
       })),
     });
     if (result.kind === "saved") {
-      onSaved(result.customer);
+      onSaved(result.customer, result.likelyDuplicates);
       return;
     }
     inFlight.current = false;

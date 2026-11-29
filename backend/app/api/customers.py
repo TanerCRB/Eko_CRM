@@ -51,6 +51,7 @@ from app.domain.customers import (
     CustomerDraft,
     CustomerSearch,
     CustomerSummary,
+    Saved,
     StateFilter,
 )
 from app.domain.ownership import owner_filter
@@ -243,6 +244,43 @@ class CustomerOut(BaseModel):
         )
 
 
+MatchedRule = Literal["phone", "email", "name_and_town"]
+
+
+class LikelyDuplicate(BaseModel):
+    """Another customer inside the caller's visibility scope that the saved one probably
+    duplicates (CUS-7): its identifier, which the by-id read opens, and the rules it matched,
+    never a value of it (EKO-3-09 A-6 A, G-3 A, G-8 A)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    customer_id: UUID
+    matched: Annotated[list[MatchedRule], Field(min_length=1)]
+
+
+class CustomerSaved(CustomerOut):
+    """A created or edited customer as stored, plus `likely_duplicates` when another customer in
+    the caller's visibility scope matches it. Without a match the field is absent, never `null`
+    or empty, so the answer is the one `CustomerOut` gives (EKO-3-09 A-5 A). The entries are in
+    no guaranteed order and have no cap (G-11 A)."""
+
+    likely_duplicates: (
+        Annotated[list[LikelyDuplicate], Field(min_length=1)] | SkipJsonSchema[None]
+    ) = None
+
+    @classmethod
+    def saved(cls, saved: Saved) -> "CustomerSaved":
+        stored = CustomerOut.of(saved.customer).model_dump()
+        if not saved.likely_duplicates:
+            # Left unset, so the route's `response_model_exclude_unset` drops it.
+            return cls(**stored)
+        entries = [
+            LikelyDuplicate(customer_id=d.customer_id, matched=[r.value for r in d.rules])
+            for d in saved.likely_duplicates
+        ]
+        return cls(**stored, likely_duplicates=entries)
+
+
 class CustomerItem(BaseModel):
     """A listed customer; `archived` is its stored state, never the state the list asked for."""
 
@@ -391,11 +429,12 @@ Search = Annotated[CustomerSearch, Depends(customer_search)]
     "",
     operation_id="customer_create",
     status_code=201,
-    response_model=CustomerOut,
+    response_model=CustomerSaved,
+    response_model_exclude_unset=True,
     responses={**_REFUSALS, 409: {"model": NipTakenProblem}},
 )
-def create_customer(body: CustomerCreate, caller: CurrentCaller, store: Store) -> CustomerOut:
-    return CustomerOut.of(service.create_customer(store, caller, body.draft()))
+def create_customer(body: CustomerCreate, caller: CurrentCaller, store: Store) -> CustomerSaved:
+    return CustomerSaved.saved(service.create_customer(store, caller, body.draft()))
 
 
 @router.get(
@@ -422,16 +461,17 @@ def read_customer(customer_id: UUID, caller: CurrentCaller, store: Store) -> Cus
 @router.put(
     "/{customer_id}",
     operation_id="customer_edit",
-    response_model=CustomerOut,
+    response_model=CustomerSaved,
+    response_model_exclude_unset=True,
     # 409: archived, `{"detail":"restore it first"}` (G-4 A, D-2 S-2 A), or the NIP taken as on
     # create (ADR-0003-C40); one schema for both, told apart by `detail` (D-6 X-4 A).
     responses={**_REFUSALS, 404: {"model": Problem}, 409: {"model": NipTakenProblem}},
 )
 def edit_customer(
     customer_id: UUID, body: CustomerCreate, caller: CurrentCaller, store: Store
-) -> CustomerOut:
+) -> CustomerSaved:
     """The whole customer as the body states it (G-6 A); its contacts are replaced (G-5 A)."""
-    return CustomerOut.of(service.edit_customer(store, caller, customer_id, body.draft()))
+    return CustomerSaved.saved(service.edit_customer(store, caller, customer_id, body.draft()))
 
 
 @router.post(
