@@ -302,7 +302,7 @@ interface VisitActionsProps {
 
 // What a visit offers by its server state: Planned is moved or deleted, Held can only be marked
 // "did not happen", Cancelled offers nothing. Offered by role only (Q-5 A): a caller without `rep`
-// sees no action; the server still decides every change (ADR-0003-C43).
+// sees no action; the server still decides every change (ADR-0003-C44).
 export function VisitActions({ visit, onChanged }: VisitActionsProps) {
   const [open, setOpen] = useState<Open>(null);
   const session = useSession();

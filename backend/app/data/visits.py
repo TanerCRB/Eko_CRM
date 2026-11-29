@@ -8,10 +8,11 @@ in the transaction that inserts the visit. A visit outside the scope is never lo
 visible" and "missing" are the same `None`. The customer values a visit is shown with are read in
 the visit's statement, under the visit's scope (A-3 A).
 
-A change (EKO-4-02, ADR-0003-C43) takes the own-records scope only, and its `UPDATE` carries that
-scope and the state conditions together, so the state is judged on the row that statement
-selects, in the transaction that writes it; only when it wrote nothing is the reason asked, under
-the same scope, so another owner's visit is missing whatever its state.
+A change (EKO-4-02; the ADR-0003 addendum of 2026-11-28, ADR-0003-C44) takes the own-records
+scope only, and its `UPDATE` carries that scope and the state conditions together, so the state
+is judged on the row that statement selects, in the transaction that writes it; only when it
+wrote nothing is the reason asked, under the same scope, so another owner's visit is missing
+whatever its state.
 
 A period arrives as two instants, already computed from Europe/Warsaw dates by
 `app.domain.warsaw`; no time-zone arithmetic happens in SQL (ADR-0002-C8). Identifiers are UUIDv4

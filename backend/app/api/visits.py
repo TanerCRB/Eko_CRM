@@ -1,6 +1,7 @@
 """Visits: plan, read by identifier, list all or a period (EKO-4-01; VIS-1 app side, VIS-3 location
 rule, ACC-4, ACC-5, ACC-7, PRH-4; the accepted addendum's ADR-0003-C42); edit, reschedule and
-cancel one (EKO-4-02; VIS-9, VIS-10, VIS-13, ACC-5; the accepted draft's ADR-0003-C43).
+cancel one (EKO-4-02; VIS-9, VIS-10, VIS-13, ACC-5; the ADR-0003 addendum of 2026-11-28,
+ADR-0003-C44).
 
 The handlers pass the caller value inward and decide nothing about ownership. A wall time crosses
 as a Europe/Warsaw local date `YYYY-MM-DD` and a local time `HH:MM`, with no offset and no zone

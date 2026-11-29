@@ -295,12 +295,12 @@ async def _restore_first(request: Request, exc: Exception) -> Response:
 
 
 async def _visit_held(request: Request, exc: Exception) -> Response:
-    # Only the caller's own visit reaches this (ADR-0003-C43): it can only be cancelled (G-1 A).
+    # Only the caller's own visit reaches this (ADR-0003-C44): it can only be cancelled (G-1 A).
     return _problem(409, "visit held")
 
 
 async def _visit_cancelled(request: Request, exc: Exception) -> Response:
-    # Only the caller's own visit reaches this (ADR-0003-C43): Cancelled is final (G-3 A).
+    # Only the caller's own visit reaches this (ADR-0003-C44): Cancelled is final (G-3 A).
     return _problem(409, "visit cancelled")
 
 

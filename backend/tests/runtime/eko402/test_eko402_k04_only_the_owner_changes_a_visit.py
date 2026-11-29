@@ -1,4 +1,4 @@
-"""EKO-4-02 K-04 (ACC-5, ACC-4, ACC-8; the accepted draft's control ADR-0003-C43; gate 1 G-4 A,
+"""EKO-4-02 K-04 (ACC-5, ACC-4, ACC-8; the ADR-0003 addendum of 2026-11-28, ADR-0003-C44; G-4 A,
 A-1 A, A-2 A): only the visit's owner changes it, judged on the visit's own `owner_subject`, never
 its customer's; anyone else learns nothing about the visit.
 

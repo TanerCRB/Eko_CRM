@@ -10,7 +10,7 @@ caller a customer it can read but does not own (403), and only then the own cust
 state (409). The state of every visit answered is derived from the injected clock, read once per
 operation, never from the system time (ADR-0002-C13).
 
-A change's answers come in the order ADR-0003-C43 fixes, after the body was judged: the change
+A change's answers come in the order ADR-0003-C44 fixes, after the body was judged: the change
 scope (403 for a caller without `rep`), the visit under the caller's own records (404), for an
 all-records caller a visit it can read but does not own (403), and only then the own visit's
 state, judged by the store on the row its scoped statement selected (409).
@@ -125,7 +125,7 @@ def _changed(
 
 def _missing(store: VisitStore, caller: Caller, visit_id: UUID) -> Exception:
     """A visit outside the caller's own records: 403 `not permitted` only for a caller the
-    ownership rule lets know it exists (ADR-0003-C43), else the missing visit's 404."""
+    ownership rule lets know it exists (ADR-0003-C44), else the missing visit's 404."""
     wider = not_permitted_scope(caller)
     if wider is not None and store.find(wider, visit_id) is not None:
         return NotPermitted()
