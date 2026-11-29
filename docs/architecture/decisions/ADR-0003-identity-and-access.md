@@ -1458,3 +1458,45 @@ because the human accepted A-2 A.
 | Control | Acceptance criterion |
 |---|---|
 | ADR-0003-C42 | With customers and visits of reps A and B stored: a caller holding `rep` without `manager` creates a visit only for a customer it owns, and the stored owner is its subject whatever owner the request names; naming another owner's customer, active or archived, answers equal to naming a well-formed customer identifier that exists nowhere (status, body, headers other than `Eko-Correlation-Id`) and stores nothing; naming its own archived customer answers 409 `{"detail":"restore it first"}` and stores nothing; a caller holding `manager` without `rep` gets 403 and nothing is stored; a caller holding `rep` and `manager` creates visits for its own customers, and naming another owner's customer answers 403 `{"detail":"not permitted"}` and stores nothing; a body failing validation gets its 422 whoever owns the named customer; every visit read and list answers a caller holding `rep` without `manager` exactly the visits whose `owner_subject` is its subject, a visit it owns on a customer another subject owns included, and a caller holding `manager` every visit; another owner's visit by identifier answers equal to a well-formed visit identifier that exists nowhere; archiving a customer changes no visit list; the visit table is an owned table of the ADR-0003-C35 check, and removing the owner condition from the statement of the visit read, the visit list or the customer lookup of the create fails a test. |
+
+### 2026-11-28 — What a successful write may tell its caller about other records; the likely-duplicate warning
+
+**Status:** Accepted 2026-11-28 (gate 1 of EKO-3-09, Issue #254).
+
+**What it adds.** The addenda of 2026-11-24 and 2026-11-26 decide what a refused write may tell
+its caller, not what a write that succeeds may tell it. From this date, for a create or a change
+of an owned record that succeeds:
+
+- its answer may carry, beside the record written, facts about other records only inside the
+  caller's visibility scope of *Where it is enforced*, never the creation scope or the reference
+  scope; they are read by a `data` function that takes that scope as a required parameter,
+  applies it in its statement and returns record identifiers only;
+- for a caller holding `rep` without `manager` the answer is equal, in status, body and headers
+  other than `Eko-Correlation-Id`, whatever records outside its scope hold, the written record's
+  own identifier excepted; it carries no count, flag or other trace of them;
+- when no record inside the scope qualifies, the answer equals the answer the operation gave
+  before this addendum; the added part is absent, not empty;
+- the facts are read after the write committed, in a transaction of their own; a refused write
+  carries none of them and runs no such read; a failure of that read leaves the write as
+  committed and answers it without them.
+
+The first such answer is CUS-7's likely-duplicate warning on `customer_create` and
+`customer_edit`. No function is added to the closed system-read list. **New control
+ADR-0003-C43** (table below).
+
+Every other rule and control of this decision is unchanged; ADR-0003-C38, C40 and C41 and their
+addendum texts are unchanged.
+
+**Why.** CUS-7 warns a rep about its own customers and the manager about every customer. A
+warning read under any scope but the caller's would either tell a rep about another rep's
+customer (PRH-4, ACC-8) or leave the rep unwarned. A trace of out-of-scope records (a count, a
+flag) would be the same disclosure in a smaller form. A read inside the save's transaction that
+PostgreSQL refuses aborts the save, and CUS-7 must never cost a save. Approved by the human at
+gate 1 of EKO-3-09 on 2026-11-28 (Issue #254); the text is that of
+[`EKO-3-09-duplicate-warnings-adr0002-adr0003-addendum-draft-2026-11-28.md`](EKO-3-09-duplicate-warnings-adr0002-adr0003-addendum-draft-2026-11-28.md).
+
+**ADR-0003-C43.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0003-C43 | A test stores customer X for rep A holding phone P, e-mail E, and name N in town T. Rep A's create with P, with E, and with N in T, and rep A's edit of its own Y setting each, answer the unmatched success status with a warning naming X; rep B's same create and edit, while only X holds the value, answer equal to rep B's same request in a world where X holds another value (status, body and headers other than `Eko-Correlation-Id`, the saved customer's own identifier excepted); rep B owning Y' that holds P gets, with and without X also holding P, the same answer naming only Y'; a caller holding `manager` and `rep` creating with P, and a caller holding `manager` without `rep` editing rep B's customer to P, get a warning whose identifiers `GET /api/customers/<id>` resolves under that caller; an answer with no in-scope match equals the answer of EKO-3-01..EKO-3-05 for the same request; a create or edit refused by 401, 403, 413, 422, 404, the state's 409 or the NIP's 409 carries no warning and equals its answer without the match; with the warning's read refused by the database alone the save answers its success status without the warning and the customer and its contacts are stored once; the warning's `data` function takes a visibility scope as a required parameter and `SYSTEM_READS` is unchanged. |

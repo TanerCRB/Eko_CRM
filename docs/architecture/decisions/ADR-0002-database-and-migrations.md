@@ -504,3 +504,41 @@ across owners, which ADR-0003-C35 forbids. The constraint is the only arbiter of
 creates. A data step would need a "which customer wins" rule the brief does not give. Approved by
 the human at gate 1 of EKO-3-03 on 2026-11-24 (Issue #252); the text is that of
 [`EKO-3-03-nip-uniqueness-contract-step-adr0002-adr0003-adr0004-adr0005-addendum-draft-2026-11-24.md`](EKO-3-03-nip-uniqueness-contract-step-adr0002-adr0003-adr0004-adr0005-addendum-draft-2026-11-24.md).
+
+### 2026-11-28 — CUS-7 equality decided in the statement, without a stored comparison key; ADR-0002-C10 restated
+
+**Status:** Accepted 2026-11-28, as a declared deviation (gate 1 of EKO-3-09, Issue #254).
+
+**What it restates.** *Polish text, case-insensitive comparison, NIP uniqueness*, the paragraph
+beginning "Case-insensitive equality does not depend on the ICU collation", reads for CUS-7:
+"Where CUS-7 compares a name and a town, or an e-mail address, ignoring case, both sides are
+folded in the statement with `casefold()` under the builtin-provider collation
+`pg_unicode_fast`, never through ICU or a column's own collation, on the stored values, which
+the domain functions that judge a request have already trimmed and normalised to NFC; a phone is
+compared byte-wise on its stored E.164 form. No comparison key is stored and no index or
+extension is added for it; a later addendum adds one when a measured lookup needs it, and
+decides then how rows written by a release without the key are covered." The `_match_key`
+naming and collation rule stays for any key a later addendum adds. ADR-0002-C10 is restated
+(table below). ADR-0002-C11 is unchanged.
+
+**New control ADR-0002-C18** (table below). Every other rule and control of this decision is
+unchanged.
+
+**Why.** No key exists. A stored key is an expand step on two populated tables with a backfill
+processing personal data in `migrate`, and the published previous release would write rows
+without it during a rollback, leaving them unwarned. The search addendum of 2026-11-20 already
+folds in the statement, proven on the ICU-collated and the `COLLATE "C"` columns
+(ADR-0002-C17), and builtin-provider folding is the same for every column and moves only with a
+major version, which keeps the paragraph's purpose: equality never depends on ICU. Restating an
+accepted rule and control is a declared deviation, following the addenda of 2026-10-28 (C12)
+and 2026-11-19 (C9). Approved by the human at gate 1 of EKO-3-09 on 2026-11-28 (Issue #254); the
+text is that of
+[`EKO-3-09-duplicate-warnings-adr0002-adr0003-addendum-draft-2026-11-28.md`](EKO-3-09-duplicate-warnings-adr0002-adr0003-addendum-draft-2026-11-28.md),
+as revised under S-3 on the same day (synthetic phone and e-mail values in its ADR-0002-C18 row).
+
+**ADR-0002-C10 (restated) and ADR-0002-C18.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0002-C10 (restated) | A test against the pinned PostgreSQL stores a customer named `"  Łukasz Żółć "` in town `"ŁÓDŹ"` and finds that a save of `"łukasz żółć"` in `"Łódź"` matches it under CUS-7, including when `ó` is given decomposed (`o` + U+0301); the same name in another town, and `"Lukasz Zolc"` in `"Lodz"`, do not match. |
+| ADR-0002-C18 | A test against the pinned PostgreSQL finds that, under CUS-7, `(600) 100 200` matches a stored `+48600100200` and `(600) 100 201` does not; `Jan@Example.INVALID` matches a stored `jan@example.invalid` on the `COLLATE "C"` contact value and `Jam@Example.INVALID` does not; `STRASSE` matches `straße` in name and town; after `alembic upgrade head` no column whose name ends in `_match_key`, and no index or extension, has been added for CUS-7. |
