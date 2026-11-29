@@ -42,9 +42,11 @@ interface DayProps {
   heading: string;
   visits: readonly Visit[];
   today: boolean;
+  // A change is followed by a new read of the list the day belongs to.
+  onChanged: () => void;
 }
 
-function Day({ heading, visits, today }: DayProps) {
+function Day({ heading, visits, today, onChanged }: DayProps) {
   const headingId = useId();
   return (
     <section
@@ -58,7 +60,7 @@ function Day({ heading, visits, today }: DayProps) {
       ) : (
         <ol className="agenda">
           {visits.map((visit) => (
-            <VisitItem key={visit.id} visit={visit} level={4} />
+            <VisitItem key={visit.id} visit={visit} level={4} onChanged={onChanged} />
           ))}
         </ol>
       )}
@@ -88,6 +90,7 @@ function Week({ today }: { today: string }) {
                 heading={messages.visit.dayLabel(formatWeekday(date), formatDayMonth(date))}
                 visits={days.get(date) ?? []}
                 today={date === today}
+                onChanged={retry}
               />
             ))}
           </div>
@@ -117,6 +120,7 @@ function AllVisits({ today }: { today: string }) {
                 heading={messages.visit.dayLabel(formatWeekday(date), formatDate(date))}
                 visits={visits}
                 today={date === today}
+                onChanged={retry}
               />
             </div>
           ))

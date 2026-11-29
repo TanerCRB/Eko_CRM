@@ -6,7 +6,7 @@ import type { Visit, VisitCustomer, VisitList } from "../../src/api/visits";
 // Bodies are typed by the contracts layer, so a contract change breaks the stubs at compile time.
 export type VisitReply =
   | { status: 200; body: VisitList }
-  | { status: 201; body: Visit }
+  | { status: 200 | 201; body: Visit }
   | { status: 200; body: CustomerList }
   | { status: 422; body: ValidationProblem }
   | { status: 401 | 403 | 404 | 409 | 500 | 503; body: Problem }
@@ -88,10 +88,11 @@ export function visit(
   state: Visit["state"],
   customer: VisitCustomer = FARM,
   own_address: string | null = null,
+  moved = false,
 ): Visit {
   sequence += 1;
   const id = `0a1b2c3d-0000-4000-8000-${String(sequence).padStart(12, "0")}`;
-  return { id, customer, starts_at, ends_at, own_address, state };
+  return { id, customer, starts_at, ends_at, own_address, state, moved };
 }
 
 export function listed(...items: Visit[]): VisitReply {

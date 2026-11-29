@@ -125,6 +125,12 @@ export function warsawDateOf(instant: number | string): CalendarDate {
   return calendarDateOfUtcDay(Date.UTC(wall.year, wall.month - 1, wall.day));
 }
 
+// The Warsaw wall time of an instant as `HH:MM`, the form a wall-time field sends (data, not copy).
+export function warsawTimeOf(instant: number | string): string {
+  const wall = wallClock(epochOf(instant));
+  return `${String(wall.hour).padStart(2, "0")}:${String(wall.minute).padStart(2, "0")}`;
+}
+
 export function today(at: number = nowInstant()): CalendarDate {
   return warsawDateOf(at);
 }

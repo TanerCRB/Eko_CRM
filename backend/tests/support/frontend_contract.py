@@ -89,6 +89,10 @@ CHECKED: tuple[Pair, ...] = (
     Pair(VISITS, "Visit", "VisitOut", RESPONSE),
     Pair(VISITS, "VisitList", "VisitList", RESPONSE),
     Pair(VISITS, "VisitPeriodQuery", "GET /api/visits/period query", QUERY),
+    # EKO-4-02 (Issue #279, A-5 A, A-6): the edit's whole visit and the reschedule's times. The
+    # cancel has no body; `Visit` above carries the new `moved` and the `cancelled` state.
+    Pair(VISITS, "VisitChangeInput", "VisitChange", REQUEST),
+    Pair(VISITS, "VisitTimesInput", "VisitTimes", REQUEST),
 )
 
 # K-03: exported types with no schema behind them, keyed by file and name. Adding one is an edit

@@ -58,6 +58,19 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/api/customers"): {"json": {"name": "Gospodarstwo Trasa"}},
     ("PUT", "/api/customers/{customer_id}"): {"json": {"name": "Gospodarstwo Trasa"}},
     ("GET", "/api/visits/period"): {"params": {"first": "2026-11-30", "last": "2026-11-30"}},
+    # EKO-4-02: the whole visit for an edit, the times for a reschedule.
+    ("PUT", "/api/visits/{visit_id}"): {
+        "json": {
+            "start": {"date": "2026-11-30", "time": "12:00"},
+            "end": {"date": "2026-11-30", "time": "13:00"},
+        }
+    },
+    ("POST", "/api/visits/{visit_id}/reschedule"): {
+        "json": {
+            "start": {"date": "2026-11-30", "time": "12:00"},
+            "end": {"date": "2026-11-30", "time": "13:00"},
+        }
+    },
 }
 CUSTOMER_PARAMETER = "{customer_id}"
 # EKO-4-01: a visit's identifier in its path, and the create that names an owned customer.

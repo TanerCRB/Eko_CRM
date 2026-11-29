@@ -1,5 +1,6 @@
 """Visit use cases (EKO-4-01): plan a visit, read one by identifier, and list the caller's visits,
-all of them or those of a period of Europe/Warsaw dates.
+all of them or those of a period of Europe/Warsaw dates; since EKO-4-02, edit (move), reschedule
+and cancel one.
 
 Each receives the caller value and takes its scope only from `app.domain.ownership`, so the
 ownership rule is decided there and applied by `app.data.visits`; nothing here compares an owner
@@ -8,6 +9,11 @@ caller without `rep`), the customer under the caller's own records (404), for an
 caller a customer it can read but does not own (403), and only then the own customer's archived
 state (409). The state of every visit answered is derived from the injected clock, read once per
 operation, never from the system time (ADR-0002-C13).
+
+A change's answers come in the order ADR-0003-C43 fixes, after the body was judged: the change
+scope (403 for a caller without `rep`), the visit under the caller's own records (404), for an
+all-records caller a visit it can read but does not own (403), and only then the own visit's
+state, judged by the store on the row its scoped statement selected (409).
 """
 
 from uuid import UUID
@@ -21,9 +27,22 @@ from app.domain.ownership import (
     NotPermitted,
     not_permitted_scope,
     visibility_scope,
+    visit_change_scope,
     visit_creation_scope,
 )
-from app.domain.visits import NotPlanned, ShownVisit, VisitDraft, VisitNotFound, shown
+from app.domain.visits import (
+    NotChanged,
+    NotPlanned,
+    ShownVisit,
+    Visit,
+    VisitCancelled,
+    VisitChange,
+    VisitDraft,
+    VisitHeld,
+    VisitNotFound,
+    VisitTimes,
+    shown,
+)
 from app.domain.warsaw import Period
 
 
@@ -58,3 +77,56 @@ def list_visits(
     found = store.find_all(visibility_scope(caller), period)
     now = clock.now()
     return [shown(visit, now) for visit in found]
+
+
+def edit_visit(
+    store: VisitStore, caller: Caller, visit_id: UUID, change: VisitChange, clock: Clock
+) -> ShownVisit:
+    """The whole visit as `change` states it (A-5 A); Moved when the start instant changes."""
+    scope = visit_change_scope(caller)
+    now = clock.now()
+    return shown(_changed(store, caller, visit_id, store.edit(scope, visit_id, change, now)), now)
+
+
+def reschedule_visit(
+    store: VisitStore, caller: Caller, visit_id: UUID, times: VisitTimes, clock: Clock
+) -> ShownVisit:
+    """The delete prompt's reschedule: new times, Moved whatever the start (Q-1 A)."""
+    scope = visit_change_scope(caller)
+    now = clock.now()
+    return shown(
+        _changed(store, caller, visit_id, store.reschedule(scope, visit_id, times, now)), now
+    )
+
+
+def cancel_visit(store: VisitStore, caller: Caller, visit_id: UUID, clock: Clock) -> ShownVisit:
+    """Cancelled, also as "did not happen" on a Held visit (VIS-13); a repeat answers the visit
+    unchanged (A-7 A)."""
+    scope = visit_change_scope(caller)
+    cancelled = store.cancel(scope, visit_id)
+    if cancelled is None:
+        raise _missing(store, caller, visit_id)
+    return shown(cancelled, clock.now())
+
+
+def _changed(
+    store: VisitStore, caller: Caller, visit_id: UUID, result: Visit | NotChanged
+) -> Visit:
+    if result is NotChanged.MISSING:
+        raise _missing(store, caller, visit_id)
+    if result is NotChanged.CANCELLED:
+        raise VisitCancelled
+    if result is NotChanged.HELD:
+        raise VisitHeld
+    if result is NotChanged.ARCHIVED:
+        raise CustomerArchived
+    return result
+
+
+def _missing(store: VisitStore, caller: Caller, visit_id: UUID) -> Exception:
+    """A visit outside the caller's own records: 403 `not permitted` only for a caller the
+    ownership rule lets know it exists (ADR-0003-C43), else the missing visit's 404."""
+    wider = not_permitted_scope(caller)
+    if wider is not None and store.find(wider, visit_id) is not None:
+        return NotPermitted()
+    return VisitNotFound()

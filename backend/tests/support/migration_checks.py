@@ -20,7 +20,7 @@ TIMEOUTS = {LOCK_TIMEOUT_VARIABLE: "5", STATEMENT_TIMEOUT_VARIABLE: "30"}
 VERSIONS_DIR = "backend/migrations/versions/"
 TESTS_DIR = "backend/tests/"
 SHIPPED_REVISIONS = {
-    "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010",
+    "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011",
 }  # fmt: skip
 VARIANT_DIR = "/app/migrations/versions/"
 TIMEOUT_SETTING = re.compile(r"lock_timeout|statement_timeout|transaction_timeout", re.IGNORECASE)
@@ -193,11 +193,13 @@ def history_edges(history_output: str) -> dict[str, str | None]:
 def shipped_tree_violations(
     edges: Mapping[str, str | None], version_files: Iterable[str]
 ) -> list[str]:
-    """K-07: the tree is exactly {0001, ..., 0010}, each on the one before, and only their ten
-    files ship (0007: EKO-3-03; 0008: EKO-3-06; 0009: EKO-3-05; 0010: EKO-4-01)."""
+    """K-07: the tree is exactly {0001, ..., 0011}, each on the one before, and only their eleven
+    files ship (0007: EKO-3-03; 0008: EKO-3-06; 0009: EKO-3-05; 0010: EKO-4-01; 0011: EKO-4-02)."""
     problems = []
     if set(edges) != SHIPPED_REVISIONS:
         problems.append(f"revisions {sorted(edges)}, not {sorted(SHIPPED_REVISIONS)}")
+    if edges.get("0011") != "0010":
+        problems.append(f"0011's parent is {edges.get('0011')!r}, not '0010'")
     if edges.get("0010") != "0009":
         problems.append(f"0010's parent is {edges.get('0010')!r}, not '0009'")
     if edges.get("0009") != "0008":

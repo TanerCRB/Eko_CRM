@@ -46,6 +46,7 @@ def test_adr0004_c13_migrate_revision_check_b_previous_release_on_a_descendant(l
         "0008",
         "0009",
         "0010",
+        "0011",
         "t_next",
     }
     before = lab.comparison_dump()
@@ -63,6 +64,7 @@ def test_adr0004_c13_migrate_revision_check_b_previous_release_on_a_descendant(l
         "0008",
         "0009",
         "0010",
+        "0011",
         "t_next",
     }
     lab.composition.compose("up", "-d", "--no-deps", "--force-recreate", "backend")
@@ -144,6 +146,7 @@ def test_adr0004_c13_migrate_revision_check_ancestor_is_upgraded_with_its_lineag
         "0008",
         "0009",
         "0010",
+        "0011",
     }
     # The contrast of (d): the comparison sees a change when there is one.
     assert lab.comparison_dump() != before

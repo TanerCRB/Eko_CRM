@@ -35,11 +35,15 @@ NOT_FOUND = (404, {"detail": "not found"})
 NOT_PERMITTED = (403, {"detail": "not permitted"})
 RESTORE_FIRST = (409, {"detail": "restore it first"})
 EMPTY: dict[str, list[Any]] = {"items": []}
-# Every column of the visit table as PostgreSQL holds it.
-VISIT_COLUMNS = ("id", "customer_id", "owner_subject", "starts_at", "ends_at", "own_address")
+# Every column of the visit table as PostgreSQL holds it; EKO-4-02 (revision 0011) adds the stored
+# Moved flag and Cancelled fact.
+VISIT_COLUMNS = (
+    "id", "customer_id", "owner_subject", "starts_at", "ends_at", "own_address", "moved",
+    "cancelled",
+)  # fmt: skip
 VISIT_ROWS = (
-    "SELECT id::text, customer_id::text, owner_subject, starts_at, ends_at, own_address "
-    "FROM visit ORDER BY id"
+    "SELECT id::text, customer_id::text, owner_subject, starts_at, ends_at, own_address, moved, "
+    "cancelled FROM visit ORDER BY id"
 )
 # A customer no login holds: the owner of planted customers in the K-02 scenario.
 ELSEWHERE = "5a1e0401-0000-4000-8000-0000000000e1"

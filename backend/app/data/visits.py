@@ -8,6 +8,11 @@ in the transaction that inserts the visit. A visit outside the scope is never lo
 visible" and "missing" are the same `None`. The customer values a visit is shown with are read in
 the visit's statement, under the visit's scope (A-3 A).
 
+A change (EKO-4-02, ADR-0003-C43) takes the own-records scope only, and its `UPDATE` carries that
+scope and the state conditions together, so the state is judged on the row that statement
+selects, in the transaction that writes it; only when it wrote nothing is the reason asked, under
+the same scope, so another owner's visit is missing whatever its state.
+
 A period arrives as two instants, already computed from Europe/Warsaw dates by
 `app.domain.warsaw`; no time-zone arithmetic happens in SQL (ADR-0002-C8). Identifiers are UUIDv4
 values generated here, never by the database (ADR-0006). Nothing here reads a clock: the state is
@@ -21,7 +26,19 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, Connection, Row, Select, insert, select, true
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Exists,
+    Row,
+    Select,
+    exists,
+    insert,
+    or_,
+    select,
+    true,
+    update,
+)
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.data.database import Database
@@ -29,7 +46,15 @@ from app.data.models import CustomerRow, VisitRow
 from app.data.sessions import StorageUnavailable
 from app.domain.customers import Address
 from app.domain.ownership import AllRecords, OwnedBy, VisibilityScope
-from app.domain.visits import NotPlanned, Visit, VisitCustomer, VisitDraft
+from app.domain.visits import (
+    NotChanged,
+    NotPlanned,
+    Visit,
+    VisitChange,
+    VisitCustomer,
+    VisitDraft,
+    VisitTimes,
+)
 from app.domain.warsaw import Period
 
 logger = logging.getLogger(__name__)
@@ -56,6 +81,8 @@ def _shown(scope: VisibilityScope) -> Select[Any]:
             VisitRow.starts_at,
             VisitRow.ends_at,
             VisitRow.own_address,
+            VisitRow.moved,
+            VisitRow.cancelled,
             CustomerRow.id,
             CustomerRow.name,
             CustomerRow.street,
@@ -74,19 +101,48 @@ def _utc(instant: datetime) -> datetime:
 
 
 def _visit(row: Row[Any]) -> Visit:
-    visit_id, starts_at, ends_at, own_address, customer_id, name, *place = row
+    visit_id, starts_at, ends_at, own_address, moved, cancelled, customer_id, name, *place = row
     return Visit(
         id=visit_id,
         customer=VisitCustomer(customer_id, name, Address(*place)),
         starts_at=_utc(starts_at),
         ends_at=_utc(ends_at),
         own_address=own_address,
+        moved=moved,
+        cancelled=cancelled,
     )
 
 
 def _find(connection: Connection, scope: VisibilityScope, visit_id: uuid.UUID) -> Visit | None:
     row = connection.execute(_shown(scope).where(VisitRow.id == visit_id)).first()
     return None if row is None else _visit(row)
+
+
+# The visit's customer is not archived (Q-4 A), correlated to the visit being written.
+_ACTIVE_CUSTOMER: Exists = exists().where(
+    CustomerRow.id == VisitRow.customer_id, CustomerRow.archived_at.is_(None)
+)
+
+
+def _unchanged(
+    connection: Connection, scope: OwnedBy, visit_id: uuid.UUID, now: datetime
+) -> NotChanged:
+    """Why a scoped change wrote nothing, asked under the same scope in the same transaction: a
+    visit outside it is missing whatever its state (scope before state)."""
+    row = connection.execute(
+        select(VisitRow.cancelled, VisitRow.ends_at <= now).where(
+            VisitRow.id == visit_id, VisitRow.owner_subject == scope.subject
+        )
+    ).first()
+    if row is None:
+        return NotChanged.MISSING
+    cancelled, held = row
+    if cancelled:
+        return NotChanged.CANCELLED
+    if held:
+        return NotChanged.HELD
+    # Inside the scope, neither cancelled nor Held: only the customer's state failed.
+    return NotChanged.ARCHIVED
 
 
 class VisitStore:
@@ -153,3 +209,77 @@ class VisitStore:
             )
         with self._connection() as connection:
             return [_visit(row) for row in connection.execute(statement).all()]
+
+    def edit(
+        self, scope: OwnedBy, visit_id: uuid.UUID, change: VisitChange, now: datetime
+    ) -> Visit | NotChanged:
+        """The visit's times and own address as `change` states them, Moved set when the start
+        instant differs from the stored one and never cleared (glossary "Moved")."""
+        return self._change(
+            scope,
+            visit_id,
+            change.times,
+            now,
+            own_address=change.own_address,
+            moved=or_(VisitRow.moved, VisitRow.starts_at != change.times.starts_at),
+        )
+
+    def reschedule(
+        self, scope: OwnedBy, visit_id: uuid.UUID, times: VisitTimes, now: datetime
+    ) -> Visit | NotChanged:
+        """The visit's times as `times` states them, Moved set whatever the start (Q-1 A); its own
+        address is kept."""
+        return self._change(scope, visit_id, times, now, moved=True)
+
+    def _change(
+        self,
+        scope: OwnedBy,
+        visit_id: uuid.UUID,
+        times: VisitTimes,
+        now: datetime,
+        **values: object,
+    ) -> Visit | NotChanged:
+        """One `UPDATE` selecting the visit by identifier under the owner scope, and only while it
+        is not cancelled, not Held at `now` (`ends_at <= now`) and its customer is active (G-1 A,
+        G-3 A, Q-4 A). The identifier, customer and owner are never written."""
+        if now.utcoffset() is None:
+            raise ValueError("an instant needs its offset")
+        with self._connection() as connection:
+            written = connection.execute(
+                update(VisitRow)
+                .where(
+                    VisitRow.id == visit_id,
+                    VisitRow.owner_subject == scope.subject,
+                    VisitRow.cancelled.is_(False),
+                    VisitRow.ends_at > now,
+                    _ACTIVE_CUSTOMER,
+                )
+                .values(starts_at=times.starts_at, ends_at=times.ends_at, **values)
+                .returning(VisitRow.id)
+            ).scalar_one_or_none()
+            if written is None:
+                return _unchanged(connection, scope, visit_id, now)
+            found = _find(connection, scope, written)
+            connection.commit()
+        if found is None:
+            # The row the scoped UPDATE wrote, read back under the same scope and transaction.
+            raise RuntimeError("a changed visit could not be read back")
+        return found
+
+    def cancel(self, scope: OwnedBy, visit_id: uuid.UUID) -> Visit | None:
+        """The visit cancelled, Planned or Held, its customer archived or not (G-3 A, Q-4 A). One
+        already cancelled keeps its row, so a repeat changes nothing (A-7 A); nothing else of the
+        row is written, its Moved flag included."""
+        with self._connection() as connection:
+            connection.execute(
+                update(VisitRow)
+                .where(
+                    VisitRow.id == visit_id,
+                    VisitRow.owner_subject == scope.subject,
+                    VisitRow.cancelled.is_(False),
+                )
+                .values(cancelled=True)
+            )
+            found = _find(connection, scope, visit_id)
+            connection.commit()
+        return found

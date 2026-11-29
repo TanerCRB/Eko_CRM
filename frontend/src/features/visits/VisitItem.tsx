@@ -2,6 +2,7 @@ import type { Visit } from "../../api/visits";
 import { StatusBadge } from "../../components/StatusBadge";
 import { messages } from "../../i18n/pl";
 import { formatInstantTime } from "../../time/warsaw";
+import { VisitActions } from "./VisitActions";
 import "../../styles/visits.css";
 
 // The visit's own address when it has one, else the customer's current address (VIS-3, G-8 A).
@@ -22,9 +23,26 @@ export function timeRange(visit: Visit): string {
   );
 }
 
-// The P2 AgendaRow: Warsaw times, the customer, the address shown and the server's state.
-// `level`: the heading level of the customer name, one below the list's own heading.
-export function VisitItem({ visit, level = 3 }: { visit: Visit; level?: 3 | 4 }) {
+// The P2 Moved mark: a flag beside the state, never a state of its own (glossary "Moved").
+export function VisitFlags({ visit }: { visit: Visit }) {
+  return (
+    <div className="visit-flags">
+      <StatusBadge state={visit.state} />
+      {visit.moved ? <StatusBadge state="moved" presentation="flag" /> : null}
+    </div>
+  );
+}
+
+interface VisitItemProps {
+  visit: Visit;
+  // The heading level of the customer name, one below the list's own heading.
+  level?: 3 | 4;
+  onChanged: () => void;
+}
+
+// The P2 AgendaRow: Warsaw times, the customer, the address shown, the server's state and flag,
+// and what the visit offers.
+export function VisitItem({ visit, level = 3, onChanged }: VisitItemProps) {
   const Heading = level === 3 ? "h3" : "h4";
   return (
     <li className={`agenda-row is-${visit.state}`}>
@@ -32,7 +50,8 @@ export function VisitItem({ visit, level = 3 }: { visit: Visit; level?: 3 | 4 })
       <div className="agenda-detail">
         <Heading>{visit.customer.name}</Heading>
         <p>{shownAddress(visit)}</p>
-        <StatusBadge state={visit.state} />
+        <VisitFlags visit={visit} />
+        <VisitActions visit={visit} onChanged={onChanged} />
       </div>
     </li>
   );
