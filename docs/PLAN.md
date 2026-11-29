@@ -1157,7 +1157,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   backend, layer check, process-ci; the image and runtime jobs skipped by the change filter). Findings
   carried on: none. Follow-up: #273 (three doc-check guards no self-test case turns red, Reviewer round 2).
 
-- [ ] **EKO-3-09** — Warn about likely duplicate customers without leaking data (#254).
+- [x] **EKO-3-09** — Warn about likely duplicate customers without leaking data (#254).
   *Done when:* server tests prove: a create or an edit that matches another customer in the caller's scope on
   phone, e-mail, or name in the same town (ignoring case and edge spaces) is saved unchanged and carries a
   warning (CUS-7); a rep is warned only about their own customers and a rep's save matching only another rep's
@@ -1166,8 +1166,75 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   warning; no value of either customer reaches a log; a save with no match behaves as before; the SPA create
   and edit forms show the warning without blocking.
   **Out of scope (explicit):** duplicate NIP (EKO-3-03); merging, reassignment; a pre-save lookup endpoint;
-  fuzzy matching; matching on other fields; sweeps, seed and import warnings; real data.
+  fuzzy matching; matching on other fields; sweeps, seed and import warnings; real data; a warning on
+  restore, a warning between two overlapping saves of the same value, and keeping the warning after a
+  reload (added at gate 1, 2026-11-28).
   After EKO-3-03 and EKO-3-05.
+  **Done 2026-11-29:** merged in [PR #280](https://github.com/TanerCRB/Eko_CRM/pull/280) as `0f6630e` on 2026-11-29 by the human, from the operator's
+  account (TanerCRB; the repository has one account); verified at `e896bbf`, the QA checkpoint of fix
+  round 1, after `fbe1521` in round 0 (the QA checkpoint after the suppression removal, differing from
+  `5463771` only in QA's static test and a cost-register row); the developer checkpoint `5644f14` is
+  QA's mutation base for M-01..M-49 and `5d3bb56` (the fix checkpoint `5107ecb` plus a merge of main
+  bringing documentation only) for M-50..M-57; the PR head `421d933` adds cost-register rows only.
+  Mechanism: the create's 201 and the edit's 200 (`response_model=CustomerSaved`,
+  `response_model_exclude_unset=True` in `backend/app/api/customers.py`) carry one optional top-level
+  field `likely_duplicates`, entries `{customer_id, matched}` with `matched` drawn from `phone`,
+  `email`, `name_and_town`, absent when nothing in the caller's scope matches, so an unmatched answer
+  is byte-identical to before; `_warned` in `backend/app/services/customers.py` runs
+  `CustomerStore.likely_duplicates` (`backend/app/data/customers.py`, one statement under
+  `_visible(scope)` returning identifiers and booleans only) after the commit, in a transaction of its
+  own, under `visibility_scope(caller)`, and answers a `StorageUnavailable` with the success unwarned
+  and one fixed log line; name, town and e-mail are folded on both sides with `casefold()` under
+  `pg_unicode_fast` in the statement, the phone compared byte-wise on its stored E.164 form; an edit's
+  "already held" values come from its scoped `UPDATE … RETURNING old.*` and a boolean-only contact read
+  before the contacts are replaced; no migration, `SYSTEM_READS` and `ownership.py` unchanged. The SPA
+  (`frontend/src/api/customers.ts` `parseLikelyDuplicates`, `frontend/src/features/customers/DuplicateWarning.tsx`,
+  `CustomerDetail.tsx`, `frontend/src/features/Klienci.tsx`, the G-6 sentences in
+  `frontend/src/i18n/pl.ts`) shows the warning on the saved customer's screen with links built only
+  from the answer's UUIDs, in page memory only. Tests: `backend/tests/runtime/eko309/` (K-01..K-06 with
+  QA's `test_eko309_qa_contrasts.py`; 94 tests), `backend/tests/static/test_eko309_qa_k02_folding_in_the_statement.py`,
+  the pairs `CustomerSaved` and `LikelyDuplicate` in `backend/tests/support/frontend_contract.py`
+  (pinned by `test_eko135_k01_checked_set_is_g_c`); `frontend/tests/api/customers.likely-duplicates.test.ts`,
+  `frontend/tests/features/customers/k07-eko309-duplicate-warning.test.tsx`,
+  `eko309-r01-created-answer-consumed.test.tsx`, `eko309-qa-r01-answer-used-on-its-screen.test.tsx`
+  (rows in `architecture/capabilities.md`); backend default selection 3326 → 3330, frontend 471 → 528;
+  the customer runtime suites eko301..eko305, eko308 and eko310 pass unedited (732). Gate 1
+  (2026-11-28): every recommendation accepted (G-1..G-5 A, the G-6 wording in Polish, G-7 / A-5 A,
+  G-8..G-12 A, G-13 / A-6 A, A-1 A, A-2 A, A-3 A, A-4 B; the three Analyst Out of scope lines
+  approved); A-4 B is the declared ADR-0002 deviation (equality folded in the statement, no
+  `_match_key`, no migration; `adr-deviation` label). The re-approval of 2026-11-28 on the backend
+  developer's stops: S-1 B (K-06 amended, `sqlalchemy.engine` captured at INFO and every other logger
+  at DEBUG; the pre-existing DEBUG result-row exposure of the EKO-3-05 edit read-back is follow-up
+  #277), S-2 (one existing-test edit: `test_eko135_k01_checked_set_is_g_c` gains the two pairs, nothing
+  weakened), S-3 (the Architect replaced the literal phone and e-mail of the draft's ADR-0002-C18 row
+  with synthetic ones); scope re-locked, fingerprint `877a1369`. The ADR-0003 and ADR-0002 addenda are
+  appended in this commit to
+  [`ADR-0003-identity-and-access.md`](architecture/decisions/ADR-0003-identity-and-access.md) and
+  [`ADR-0002-database-and-migrations.md`](architecture/decisions/ADR-0002-database-and-migrations.md) from
+  [`EKO-3-09-duplicate-warnings-adr0002-adr0003-addendum-draft-2026-11-28.md`](architecture/decisions/EKO-3-09-duplicate-warnings-adr0002-adr0003-addendum-draft-2026-11-28.md)
+  (new controls ADR-0003-C43 and ADR-0002-C18; one declared deviation, ADR-0002-C10 and the CUS-7
+  equality paragraph restated). Gate 2 (2026-11-29): U-01 accepted (the previous release against the
+  new answer: CI's `openapi_compat` step compared 9 operations against v0.1.2 with no breaking change;
+  v0.1.2's own SPA parser a named residual); backend A-01..A-05 and frontend A-06..A-10 accepted and
+  recorded as amendment lines under K-01, K-02, K-05, K-06 and K-07 of #254 (scope re-locked,
+  fingerprint `16977802`). QA ran 57 mutations (EKO-3-09/M-01..M-49, base `5644f14`; M-50..M-57 and a
+  re-run of M-43, base `5d3bb56`), all killed; M-09 (folding moved into Python), M-36 (the lookup
+  clearing `dataset_key`) and M-10 (an ICU collation, equivalent for every runtime test, killed only by
+  QA's structural static test) survived the developer suite, M-57 (the R-01 drop made one-shot) the
+  fix's own tests, each killed by a test QA added; QA's own suppression in its static test was removed
+  on the human's decision A and M-09 and M-10 re-run killed. Fix round 1: Reviewer R-01 (High) —
+  `Klienci.tsx` kept the create answer for the whole customers destination, so a reopened customer
+  showed its create-time record and warning and an edit from it reverted later edits — fixed by
+  dropping the answer when the path leaves the created customer's screen, three reproducing tests red
+  before the fix. Verdicts: QA PROOF HOLDS (at `5463771`, and at `5d3bb56` in fix round 1), Invariant
+  Guardian PASS (at `fbe1521`, and at `e896bbf` on the fix diff), both with U-01; Reviewer STOP at
+  `fbe1521` (R-01), PASS at `e896bbf`; Security Auditor PASS at `fbe1521` (risk classes auth,
+  personal-data, pipeline, schema), no findings. CI: all nine checks green at `421d933`; the backend
+  job's `openapi_compat` step printed `previous release v0.1.2 at be0c5f7…` and `compared 9
+  operation(s) of the previous release: no breaking change`. Recorded exceptions: none. Findings
+  carried on: none; the Security Auditor's standing risks are #277, v0.1.2's own SPA parser, no read
+  registry for personal data, and real data blocked on the ADR-0005 impact assessment; lost updates
+  between two tabs or users (the edit `PUT` carries no version) predate this task. Follow-up: #277.
 
 ## EKO-4 — Visits, notes and actions
 
