@@ -1301,7 +1301,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   visit as the next visit while the screen stays open) and R-02 (a `rep`+`manager` caller is offered
   other reps' customers when planning). Follow-ups: #275 (R-01), #276 (R-02).
 
-- [ ] **EKO-4-02** — Let the owner move and cancel visits (#279).
+- [x] **EKO-4-02** — Let the owner move and cancel visits (#279).
   *Done when:* server and frontend tests prove: changing the start of a Planned visit sets Moved at
   most once, and changing place or duration, or naming the same start, does not; deleting asks
   reschedule (Moved) or cancel (Cancelled) and removes no row; a Held visit can be marked "did not
@@ -1312,5 +1312,71 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   **Out of scope (explicit):** changes from Google and Awaiting decision (EKO-5-03, EKO-5-04);
   mirroring to Google and Unsynchronised (EKO-5-02); notes (EKO-4-03); archive and reassignment
   effects on visits (EKO-4-06, EKO-3-07); restoring a Cancelled visit; a visit description field;
-  recurring visits (later); dashboard; follow-ups #275 and #276 (not absorbed).
+  recurring visits (later); dashboard; follow-ups #275 and #276 (not absorbed); changing a visit's
+  customer, a stored cancel reason or history, an idempotency key for move and cancel, paging, and
+  detecting a conflict between two edits of one visit (the last committed edit wins, a Cancelled
+  visit refuses every later change) (added from the Issue's Out of scope list at gate 1, 2026-11-28;
+  the edit-conflict line was added at gate 1).
   After EKO-4-01.
+  **Done 2026-11-29:** merged in [PR #281](https://github.com/TanerCRB/Eko_CRM/pull/281) as `fba856e` on 2026-11-29 by the human, from the operator's
+  account (TanerCRB; the repository has one account); verified at `b5da1ed`, the merge of main into
+  the branch after EKO-3-09's PR #280, after the first verified commit `3861005` (the QA checkpoint;
+  the developer checkpoint `5e8da2e` is QA's mutation base) and the round 1 fix `58173ec`; the PR
+  head `0b32a26` adds cost-register rows only after `b5da1ed`. Tests: backend
+  `backend/tests/runtime/eko402/` (K-01..K-06, 135 tests, 13 of them QA's three files
+  `test_eko402_qa_moved_is_never_cleared.py`, `test_eko402_qa_cancel_contrasts.py` and
+  `test_eko402_qa_upgrade_whatever_the_run_date.py`),
+  `backend/tests/static/test_eko402_k06_moved_and_cancelled_revision.py`,
+  `backend/tests/static/test_eko402_adr0003_c43_a_change_takes_the_own_scope.py`,
+  `backend/tests/unit/test_eko402_k02_change_body_bound.py`, and the two visit request pairs
+  (`VisitChangeInput`, `VisitTimesInput`) in `backend/tests/support/frontend_contract.py`; earlier
+  EKO-4-01 tests amended for the new facts only, each judged by the Guardian
+  (`backend/tests/runtime/eko401/test_eko401_k05_state_derived_from_the_clock.py`, with a planted
+  state-column contrast added, and
+  `backend/tests/runtime/test_eko401_k01_visit_identifiers_after_a_restore.py`, whose round 1 fix
+  pins the exact defaulted visit columns); frontend
+  `frontend/tests/api/visits.eko402-k07-change-client.test.ts`,
+  `frontend/tests/features/visits/eko402-k07-visit-actions.test.tsx`,
+  `frontend/tests/features/visits/eko402-k07-my-day-cancelled.test.tsx` and
+  `frontend/tests/time/warsaw.eko402-wall-time-of.test.ts` (K-07). Counts: backend default selection
+  3326 to 3333, runtime-inclusive 4948 to 5090; frontend 471 to 533. Gate 1 (2026-11-28, D-1): every
+  recommendation accepted (G-1..G-6 A, Q-1..Q-5 A, A-1..A-7 A, A-4b A, A-8 A): only the visit's owner
+  changes it (new control ADR-0003-C44, with ADR-0003-C41 restated to customer
+  changes, a declared deviation); `PUT /api/visits/{visit_id}` with the whole body, no `DELETE` route,
+  `POST .../reschedule` always sets Moved, `POST .../cancel` also serves "did not happen" and a repeat
+  answers 200, `state` gains `"cancelled"` and `VisitOut` a required `moved`, and no new ADR-0004
+  control (K-06's migration test is the proof); the draft addendum accepted for implementation and
+  appended to ADR-0003 with this entry (scope re-locked, fingerprint `0ef619eb`). Gate 2
+  (2026-11-29, recorded after the merge): all 13 developer assumptions (backend A-01..A-06, frontend
+  A-F01..A-F07) accepted and written into the criteria of #279 as amendment lines (scope re-locked,
+  fingerprint `a3c41f80`); A-06 (a customer restored between the refused `UPDATE` and the reason read
+  is answered `restore it first`) has no test, and its test is follow-up #285. QA ran 51 mutations
+  (EKO-4-02/M-01..M-39 with M-35b, M-F01..M-F12; base `5e8da2e`), all killed by the final suite
+  except M-16 (`cancelled.is_(False)` removed from the cancel `UPDATE`), which is equivalent: a
+  second cancel writes `true` over `true` and the answer is byte-equal, so it is evidence neither
+  way; M-02 (Moved re-derived on every edit) and M-19 (Held judged before Cancelled) survived the
+  developers' suite, and M-33 (a backfill of Cancelled on the database clock) passed its runtime
+  half on a run date before the test's "past" visit, and QA's three backend files kill them. Verdicts:
+  QA PROOF HOLDS (at `5e8da2e`, QA's files committed on top as `3861005`), Invariant Guardian PASS
+  (at `3861005`; at `58173ec` on the round 1 fix diff; at `b5da1ed` on the incoming diff of the merge
+  of main), Reviewer PASS (3 Low), Security Auditor PASS (risk classes auth, personal-data, pipeline,
+  schema). Round 1: CI at `fb84eab` was red in both runtime jobs on one EKO-4-01 test, which
+  asserted that no `visit` column has a default while revision `0011` gives `moved` and `cancelled` a
+  `false` default; the test was over-broad for its invariant, and the fix (`58173ec`, test only) pins
+  the exact result over every `visit` column. CI: at `2a964ea` (verified `58173ec`) all nine required
+  checks passed, both runtime jobs included. At the merged head `0b32a26` the seven checks other
+  than the two runtime jobs had passed, and the human merged while the two runtime jobs (the
+  composition and the checked images) were still in progress; their result at that head:
+  both failed on one test only, 1 failed and 1850 passed in each ([composition](https://github.com/TanerCRB/Eko_CRM/actions/runs/46253411654/job/141316586755),
+  [checked images](https://github.com/TanerCRB/Eko_CRM/actions/runs/46253411654/job/141317191166)): EKO-3-09's no-trace test pinned the
+  migration head at `0010`, which the merge of EKO-3-09 into this branch brought in and EKO-4-02's `0011`
+  outdated; `main` was red until the head bump of [#286](https://github.com/TanerCRB/Eko_CRM/issues/286)
+  ([PR #288](https://github.com/TanerCRB/Eko_CRM/pull/288)). Recorded exceptions: none. Findings carried on: Reviewer R-01 (the read-back
+  guard of a visit write runs after the commit, so a write whose read-back comes back empty is already
+  committed) became follow-up #283, R-02 (after a refused or failed change the screen keeps the stale
+  visit and its actions until a reload) became follow-up #284, and R-03 (a browser tab still running
+  the previous SPA fails closed on a list holding a Cancelled visit until a full reload) was accepted
+  as it is, with no follow-up. Not proven by this task: the previous release on schema `0011` (A-8 A,
+  no release at `0010` exists; during a rollback a Cancelled visit reads as Planned or Held), and the
+  lab and image runtime tests touched by the head bump, which were edited mechanically and run only in
+  CI.

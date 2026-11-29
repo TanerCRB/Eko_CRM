@@ -1500,3 +1500,57 @@ gate 1 of EKO-3-09 on 2026-11-28 (Issue #254); the text is that of
 | Control | Acceptance criterion |
 |---|---|
 | ADR-0003-C43 | A test stores customer X for rep A holding phone P, e-mail E, and name N in town T. Rep A's create with P, with E, and with N in T, and rep A's edit of its own Y setting each, answer the unmatched success status with a warning naming X; rep B's same create and edit, while only X holds the value, answer equal to rep B's same request in a world where X holds another value (status, body and headers other than `Eko-Correlation-Id`, the saved customer's own identifier excepted); rep B owning Y' that holds P gets, with and without X also holding P, the same answer naming only Y'; a caller holding `manager` and `rep` creating with P, and a caller holding `manager` without `rep` editing rep B's customer to P, get a warning whose identifiers `GET /api/customers/<id>` resolves under that caller; an answer with no in-scope match equals the answer of EKO-3-01..EKO-3-05 for the same request; a create or edit refused by 401, 403, 413, 422, 404, the state's 409 or the NIP's 409 carries no warning and equals its answer without the match; with the warning's read refused by the database alone the save answers its success status without the warning and the customer and its contacts are stored once; the warning's `data` function takes a visibility scope as a required parameter and `SYSTEM_READS` is unchanged. |
+
+### 2026-11-28 — Changing a visit: only its owner changes it; the answer order of a change; ADR-0003-C41 restated
+
+**Status:** Accepted 2026-11-28, as a declared deviation (gate 1 of EKO-4-02, Issue #279).
+
+**What it adds.** The addendum of 2026-11-26 on visits decides who creates, reads and lists a
+visit, not who changes one, and the addendum of 2026-11-26 on customers lets a caller holding
+`manager` change any customer, which ACC-5 forbids for visits. From this date:
+
+- Every operation that changes a visit named by identifier (at this date: the change of its
+  start, end and own address, the reschedule and the cancel) needs `rep`. The visit is selected
+  under `OwnedBy` the caller's subject for every caller, a caller holding `manager` included,
+  in the statement that writes the row; the visibility scope never decides which visit may be
+  changed. A caller holding `manager` without `rep` is refused (403) and nothing changes.
+- A change never sets or alters the visit's identifier, customer or owner. The cancelled state
+  and the Moved flag are values of the record, never part of a scope; a cancelled visit is read
+  and listed as any other.
+- On a change the answers come in this order, each judged only when the ones before it passed:
+  the access decision; the body alone (422), the wall-time resolution and the end after the
+  start included; the `rep` requirement (403); the visit under the own-records scope (404 when it
+  selects nothing); for a caller whose visibility scope is all records, a visit inside that scope
+  but not its own (403 `not permitted`); the state-dependent answers, judged on the row the
+  own-records statement selected, in the transaction that writes it. A refused change changes
+  nothing.
+- No function is added to the closed system-read list.
+
+**What it restates.** ADR-0003-C41's opening words "For every operation that changes an owned
+record named by identifier (at this date: edit, archive and restore of a customer)" read "For
+every operation that changes a customer named by identifier (at this date: edit, archive and
+restore)". The rest of C41 is unchanged.
+
+**New control ADR-0003-C44** (table below). Every other rule and control of this
+decision is unchanged; the session-exempt, role-free and non-CRM lists are unchanged, and no visit
+operation is marked non-CRM.
+
+**Numbering.** The draft and the EKO-4-02 code and tests name this control C43, because the two
+drafts of 2026-11-28 were written in parallel; it is recorded as C44 because EKO-3-09 took C43
+first (decided by the human, 2026-11-29). The code and tests are renamed by follow-up #287.
+
+**Why.** ACC-5 lets only a visit's owner move or cancel it, and a caller holding `manager` may
+hold `rep` as well, so the visibility scope cannot be the change scope. A state answer before the
+scope would tell a rep that another rep's visit exists and what state it is in (ACC-8). C41's
+opening words cover every owned record, so without the restatement two accepted controls would
+contradict each other on every visit change. Restating an accepted control is a declared
+deviation, following the addenda of 2026-11-20 (C33), 2026-11-22 (C35) and 2026-11-26 (C33).
+Approved by the human at gate 1 of EKO-4-02 on 2026-11-28 (Issue #279); the text is that of
+[`EKO-4-02-changing-visits-adr0003-addendum-draft-2026-11-28.md`](EKO-4-02-changing-visits-adr0003-addendum-draft-2026-11-28.md).
+
+**ADR-0003-C44 and ADR-0003-C41 (restated).**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0003-C44 | With visits of reps A and B stored, and a visit of rep A planted on a customer rep B owns: for every operation that changes a visit named by identifier (at this date: the change of start, end and own address, the reschedule and the cancel), a caller holding `rep` without `manager` changes only visits whose `owner_subject` is its subject, the planted visit included, and rep B cannot change the planted visit although B owns its customer; a rep naming another owner's visit, Planned, Held or cancelled, gets an answer equal to the same request on a well-formed visit identifier that exists nowhere (status, body, headers other than `Eko-Correlation-Id`), never a state-dependent answer, and that visit's row is byte-identical afterwards; a caller holding `manager` without `rep` gets 403 and nothing changes, also on a visit whose `owner_subject` is its own subject; a caller holding `rep` and `manager` changes its own visits, and naming another owner's visit answers 403 `{"detail":"not permitted"}` and changes nothing; administrator-only and role-less callers get 403, a request without a session 401; a body failing validation gets its 422 whoever owns the named visit; a body naming an owner, a customer or an identifier is a 422 and changes nothing; after every change the visit's identifier, `customer_id` and `owner_subject` are the stored ones; the own-records scope is applied in the statement that writes the row, so removing it from that statement alone, with any scoped read kept, fails a test or is recorded as a redundant layer by QA. |
+| ADR-0003-C41 (restated) | As ADR-0003-C41 of 2026-11-26, its opening words reading "For every operation that changes a customer named by identifier (at this date: edit, archive and restore)"; every clause after them is unchanged. |
