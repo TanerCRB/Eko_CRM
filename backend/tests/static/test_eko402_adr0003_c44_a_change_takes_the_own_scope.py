@@ -1,4 +1,4 @@
-"""EKO-4-02, ADR-0003-C43 static half (the accepted draft addendum, section 1; ADR-0003-C35, C36):
+"""EKO-4-02, ADR-0003-C44 static half (the ADR-0003 addendum of 2026-11-28, first rule; C35, C36):
 every visit store function that changes a visit takes the caller's own-records scope, typed
 `OwnedBy`, never a visibility scope, so no all-records caller can reach a change of another
 owner's visit through the store; the scope is built only in `backend/app/domain/ownership.py`; and
@@ -39,7 +39,7 @@ def change_scope_calls(source: str) -> set[str]:
     return called
 
 
-def test_c43_every_change_of_a_visit_takes_the_own_records_scope() -> None:
+def test_c44_every_change_of_a_visit_takes_the_own_records_scope() -> None:
     sources = app_sources()
     reached = {name for name in oc.owned_functions(sources) if name.startswith(VISITS)}
     assert {f"{VISITS}:{name}" for name in CHANGES} <= reached, reached
@@ -49,14 +49,14 @@ def test_c43_every_change_of_a_visit_takes_the_own_records_scope() -> None:
     assert oc.scope_constructions(sources) == []
 
 
-def test_c43_the_service_takes_the_change_scope_from_the_rep_requirement() -> None:
+def test_c44_the_service_takes_the_change_scope_from_the_rep_requirement() -> None:
     called = change_scope_calls((REPO_ROOT / SERVICE).read_text(encoding="utf-8"))
     for name in ("edit_visit", "reschedule_visit", "cancel_visit"):
         assert f"{name}:visit_change_scope" in called, sorted(called)
         assert f"{name}:visibility_scope" not in called
 
 
-def test_c43_contrast_a_change_taking_a_visibility_scope_is_found() -> None:
+def test_c44_contrast_a_change_taking_a_visibility_scope_is_found() -> None:
     planted = (
         "class VisitStore:\n"
         "    def cancel(self, scope: VisibilityScope, visit_id):\n"

@@ -72,7 +72,7 @@ def visit_creation_scope(caller: Caller) -> OwnedBy:
 def visit_change_scope(caller: Caller) -> OwnedBy:
     """Changing a visit needs `rep`, and only the visit's owner changes it: the visit is selected
     under the caller's own records for every caller, `manager` included, so the visibility scope
-    never decides which visit may be changed (ADR-0003-C43, ACC-5). A caller holding `manager`
+    never decides which visit may be changed (ADR-0003-C44, ACC-5). A caller holding `manager`
     without `rep` is refused, also on a visit it owns."""
     return creation_scope(caller)
 
@@ -80,7 +80,7 @@ def visit_change_scope(caller: Caller) -> OwnedBy:
 def not_permitted_scope(caller: Caller) -> AllRecords | None:
     """For a caller whose visibility scope is all records, the scope a record refused for being
     outside its own records is looked up under: the customer a visit create names (gate 1 A-2 A
-    of EKO-4-01) and the visit a change names (ADR-0003-C43), so a record it can read is answered
+    of EKO-4-01) and the visit a change names (ADR-0003-C44), so a record it can read is answered
     403 `not permitted`, not the missing record's 404. Nothing for any other caller, which is
     never told whether such a record exists."""
     scope = visibility_scope(caller)
