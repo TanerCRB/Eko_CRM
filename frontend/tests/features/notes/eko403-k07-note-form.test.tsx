@@ -335,7 +335,8 @@ describe("K-07: note text and author name reach neither the location nor the bro
     await user.click(screen.getByRole("button", { name: SAVE }));
     await screen.findByText(EDITED);
 
-    expect(screen.getByText(author)).toBeVisible();
+    // The list is read again after the save; wait for that read, not only for the notice.
+    expect(await screen.findByText(author)).toBeVisible();
     const stored = [window.localStorage, window.sessionStorage].flatMap((storage) =>
       Array.from({ length: storage.length }, (_, index) => {
         const key = storage.key(index) ?? "";
