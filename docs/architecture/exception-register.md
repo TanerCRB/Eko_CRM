@@ -59,8 +59,8 @@ Accepted at gate 2 of EKO-1-06 in [PR #57](https://github.com/TanerCRB/Eko_CRM/p
 
 Accepted at gate 2 of EKO-1-10 in [PR #65](https://github.com/TanerCRB/Eko_CRM/pull/65) (decided by the human on 2026-10-29 at the developer checkpoint, recorded on #51); both cover `scripts/weakening-check.sh` findings on test data inside EKO-1-10's own test files, which the check sees only in that task's change set:
 
-- Exception EKO-1-10/weakening-1 — owner: @TanerCRB — reason: the seven noqa strings are test data of the rule-19 suppression check and suppress nothing — blocks again: 2026-11-30
-- Exception EKO-1-10/weakening-2 — owner: @TanerCRB — reason: the type ignore makes the rule-9 fixture's bare dict return possible, which is the violation under test — blocks again: 2026-11-30
+- Exception EKO-1-10/weakening-1 — owner: @TanerCRB — reason: the seven noqa strings are test data of the rule-19 suppression check and suppress nothing — blocks again: 2027-03-31
+- Exception EKO-1-10/weakening-2 — owner: @TanerCRB — reason: the type ignore makes the rule-9 fixture's bare dict return possible, which is the violation under test — blocks again: 2027-03-31
 
 Accepted at gate 2 of EKO-1-14 in [PR #77](https://github.com/TanerCRB/Eko_CRM/pull/77) (decided by the human on 2026-10-31 and 2026-11-02, recorded on #55):
 
@@ -125,7 +125,7 @@ Accepted at gate 2 of EKO-1-26 in [PR #157](https://github.com/TanerCRB/Eko_CRM/
 Accepted at gate 2 of EKO-1-12 in [PR #117](https://github.com/TanerCRB/Eko_CRM/pull/117) (decided by the human on 2026-11-09, recorded on #53); the boot-identity correction [PR #135](https://github.com/TanerCRB/Eko_CRM/pull/135) added no new exception and removed none; entry conditions: #118 (R-02) was met and its entry removed at gate 3 of EKO-1-26 (the gate-3 documentation PR on Issue #118); #119 (R-32) was met and its entry removed at gate 3 of EKO-1-28 ([PR #151](https://github.com/TanerCRB/Eko_CRM/pull/151)); #120 (Q3-1) was met and its entry removed at gate 3 of EKO-1-29 ([PR #159](https://github.com/TanerCRB/Eko_CRM/pull/159)):
 
 - Exception EKO-1-12/qa2-7 — owner: @TanerCRB — reason: the async-mail race behind the pre-fix snapshot shape is host-time-dependent and did not reproduce on demand; the recorded red-before history (QA round 1, reviewer, dev) stands as the evidence for the bounded poll — blocks again: 2026-12-15
-- Exception EKO-1-12/G-02 — owner: @TanerCRB — reason: Keycloak 26.8.1 emits neither RESET_PASSWORD nor any brute-force-disable event under the accepted configuration; the reachable-set encoding is sanctioned by the gate-3 ADR-0005 Retention amendment — blocks again: 2026-11-30
+- Exception EKO-1-12/G-02 — owner: @TanerCRB — reason: Keycloak 26.8.1 emits neither RESET_PASSWORD nor any brute-force-disable event under the accepted configuration; the reachable-set encoding is sanctioned by the gate-3 ADR-0005 Retention amendment — blocks again: 2027-03-31
 - Exception EKO-1-12/S-03 — owner: @TanerCRB — reason: a proxy kept running across a Keycloak recreation is not revoked — host-tier race accepted inside the operator trust tier of EKO-1-03/B-02 until EKO-1-08 — blocks again: 2027-01-31
 
 Accepted at gate 2 of EKO-2-01 in [PR #176](https://github.com/TanerCRB/Eko_CRM/pull/176) (merged by the human on 2026-11-16, recorded on #21); B-03 is held until the per-address login limit of #170 lands; the five `weakening-N` lines are test-code suppressions under W-1 A (2026-11-12) with the owner and the date proposed in the PR description:
