@@ -1680,3 +1680,76 @@ the customer's address would hold a second customer value for *Erasure* to find.
 rule beyond the two it applies, so it is not a deviation. Approved by the human at gate 1 of
 EKO-4-01 on 2026-11-26 (Issue #268); the text is that of
 [`EKO-4-01-visit-ownership-adr0003-adr0005-addendum-draft-2026-11-26.md`](EKO-4-01-visit-ownership-adr0003-adr0005-addendum-draft-2026-11-26.md).
+
+### 2026-11-29 — In-process log records, statement text, and the application engine's log boundary
+
+**Status:** Accepted 2026-11-29 (gate 1 of EKO-3-12, Issue #277), as a declared deviation for the
+never-list item on statement text.
+
+**What it adds.** From this date:
+
+- **A log is the record as well as the line (C-1 A).** In `backend`, `migrate`, `worker` and the
+  operator seed, a log record of any logger (its message, its arguments and every attribute it
+  carries) is a log under *What may appear in logs*, at any level that code or a test can set,
+  whether or not a handler writes it. A rule of this decision is claimed to hold for records only
+  where a control says so; at this date that is ADR-0005-C24, for the result-row records of the
+  application engine. The DEBUG records of other libraries (`psycopg`, `uvicorn`, `starlette`,
+  `sqlalchemy.pool`) are not claimed; a value of the never-list found in one of them is a new
+  Issue, and the task that finds it stops for the human. No test excludes a logger from a capture
+  without that decision. The written line is unchanged: Q-5 A, the released levels and the line
+  form stay as they are.
+- **The application engine is one log boundary, and its protection lives in `data` (C-2 A).**
+  Every engine built by the application's engine construction in `backend/app/data/` (reached
+  through `Database.from_settings` by `backend`, `worker` and the operator seed) is created with
+  statement parameters hidden and with no value of a row it returns in any log record of any
+  level. That covers every table, and rows returned by a write as well as by a read. The
+  protection lives under `backend/app/data/` (ADR-0002-C4). The logging configuration
+  (`backend/app/core/logs.py`: `log_config` and `install_process_logging`) names no SQLAlchemy
+  logger and sets no level for one; no level of a logger outside `app` changes; `echo` and
+  `echo_pool` stay off. The protection changes what a log record carries, never the value a read
+  returns to its caller and never a stored row, and it does not silence the engine's statement
+  records.
+- **Not this boundary:** the engine of `backend/migrations/env.py` and the revision-check engine
+  of `backend/app/data/schema_revision.py`. They read revision identifiers and counts, which
+  *What each component may write* allows the backend to write. A revision or check that reads a
+  row holding personal data brings its engine into this boundary first, by addendum.
+
+**What it restates (G-1 A).** The never-list item "SQL statement text and statement parameters,
+and a database error's detail (PostgreSQL's `DETAIL` of a unique violation names the duplicated
+value, for example the NIP of a CUS-6 conflict)" reads "SQL statement text that holds a value of a
+request or of a row, statement parameters, and a database error's detail (PostgreSQL's `DETAIL` of
+a unique violation names the duplicated value, for example the NIP of a CUS-6 conflict)". From
+this date:
+
+- SQL text that the application composes with every value sent as a bind parameter holds no such
+  value, and may be in an in-process record of a SQLAlchemy engine logger at `INFO` or below. Its
+  parameters are never in a record (`hide_parameters`).
+- No written line holds statement text: SQLAlchemy loggers stay at `WARNING` in the released
+  configuration, and no level is read from the environment. Raising a SQLAlchemy logger's level
+  in released code is a change to this decision.
+- PostgreSQL's own log is unchanged: it writes no statement text (*What each component may
+  write*, ADR-0005-C3).
+
+Every other item of the never-list is unchanged.
+
+**New control ADR-0005-C24** (table below). *Lines of other libraries*, the released levels, the
+line form and every other rule and control of this decision are unchanged. ADR-0002 is unchanged;
+ADR-0002-C4 as restated on 2026-10-29 holds as it stands.
+
+**Why.** With the `sqlalchemy.engine` logger at DEBUG, the application engine's result-row
+records carried whole rows holding customer and staff values, which a test capture or a handler
+an operator adds reads (EKO-3-09 stop S-1, #254). The Product Owner's C-1 A and C-2 A make the
+record and every row through the application engine the boundary; this addendum records that
+reading so the decision matches the controls that prove it. Under that reading the never-list
+item on statement text, as written, would forbid the engine's INFO statement record that EKO-3-12
+keeps as a diagnostic and as a non-vacuity check, and that the EKO-3-09 K-06 carrier asserts;
+restating it is the declared deviation (options B and C of the draft were not chosen). Approved by
+the human at gate 1 of EKO-3-12 on 2026-11-29 (Issue #277, D-1: G-1 A, G-1b A); the text is that
+of
+[`EKO-3-12-engine-log-records-adr0005-addendum-draft-2026-11-29.md`](EKO-3-12-engine-log-records-adr0005-addendum-draft-2026-11-29.md).
+
+**ADR-0005-C24.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0005-C24 | With every in-process logger at DEBUG, `sqlalchemy.engine` and its children included, a customer create, edit, read and list, and reads of staff, visit, session and login-transaction rows and of a table no store reads, through an engine built by `Database.from_settings`, leave no marker value in any captured record's message, arguments or attributes; the same run with the protection removed captures a result-row record holding a marker; at INFO the engine's records still hold each statement's SQL text with its parameters hidden; the API answers and every stored row are the same with the protection on and off; the logging configuration names no SQLAlchemy logger. |

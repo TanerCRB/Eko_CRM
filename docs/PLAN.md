@@ -1236,7 +1236,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   registry for personal data, and real data blocked on the ADR-0005 impact assessment; lost updates
   between two tabs or users (the edit `PUT` carries no version) predate this task. Follow-up: #277.
 
-- [ ] **EKO-3-12** — Keep personal data out of SQLAlchemy DEBUG result-row log records (#277).
+- [x] **EKO-3-12** — Keep personal data out of SQLAlchemy DEBUG result-row log records (#277).
   *Done when:* a runtime test with every logger at DEBUG, `sqlalchemy.engine` included, runs a customer
   create, edit, read and list and finds no marker value in any record's message, arguments or `vars`; a
   contrast shows the capture is live; the protection covers every row read through the application
@@ -1245,7 +1245,71 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   `backend/app/data/`.
   **Out of scope (explicit):** the EKO-3-09 warning itself; PostgreSQL's log; other libraries' DEBUG
   records (until a capture shows a value); changes to `LineFormatter`, the logging configuration or the
-  released log levels. After EKO-3-09.
+  released log levels; a general policy for the log levels an operator may set; the migrate and
+  revision-check engines; test fixtures' own engines; `sqlalchemy.pool` DEBUG records; overlapping
+  requests (added from the Issue's Out of scope list at gate 1, 2026-11-29). After EKO-3-09.
+  **Done 2026-11-29:** merged in [PR #291](https://github.com/TanerCRB/Eko_CRM/pull/291) as
+  `6411e2ef8a974df98186e4d72a0e5f29215cb86c` on 2026-11-29 by the human, from the operator's account
+  (TanerCRB; the repository has one account); verified at `775d28f903b405e996b25607a35b403682c44be9`,
+  the merge of main into the branch after #286's head pin (PR #288), after the first verified commit
+  `2e834ec2c6b900d1c15aa595ba41e2f54ab16323` (the QA checkpoint; the developer checkpoint after the
+  merge of main and the bookkeeping, `96caa68efedf5b99dd2f7c916bbec7294a808703`, is QA's mutation
+  base); the merge conflict on the EKO-3-09 carrier's revision line was resolved by the human's
+  decision Q-1 A (`SHIPPED_HEAD` kept, main's comment added), and the Invariant Guardian re-verified
+  the incoming diff; the PR head `49fdd6d78a3db7a6bb90ea361ef40f1d65ac49e4` adds a cost-register row
+  only after `775d28f`. Mechanism: `create_app_engine` (`backend/app/data/database.py`) wraps the
+  engine's own logger (`hide_result_rows`, `_RowValueFreeLogger`), so every record of the
+  application engine below INFO keeps its format string and loses its arguments, and records at INFO
+  and above are unchanged (the statement text stays, its parameters hidden). Tests: backend
+  `backend/tests/runtime/eko312/` (K-01, K-02 with the worker-like process probe `engine_probe.py`,
+  K-03, the K-04 runtime contrast, K-06; 19 tests, 3 of them QA's two files
+  `test_eko312_qa_k03_info_records_keep_their_arguments.py` and
+  `test_eko312_qa_k06_answers_unchanged_while_rows_are_logged.py`),
+  `backend/tests/runtime/eko309/test_eko309_k06_a_warned_save_leaves_no_trace.py` (K-04: the EKO-3-09
+  K-06 carrier now captures `sqlalchemy.engine` at DEBUG, its INFO exception and its references to
+  #277 removed, its revision assertion naming `SHIPPED_HEAD`; 5 tests),
+  `backend/tests/static/test_eko312_k04_carrier_captures_engine_at_debug.py` (K-04 structural) and
+  `backend/tests/unit/test_eko312_k05_line_form_configuration_and_echo_unchanged.py` (K-05). Counts:
+  backend default selection 3337 to 3349, runtime-inclusive 5188 to 5219. Gate 1 (2026-11-29):
+  Clarifications C-1 A (an in-process log record counts under ADR-0005-C3) and C-2 A (every row read
+  through the application engine, whatever the table); D-1, every recommendation accepted (G-1 A,
+  G-1b A, G-2 A, G-3 A, G-4 A): the ADR-0005 never-list item on statement text restated, so
+  bound-parameter SQL text may stay in an in-process record at INFO (a declared deviation), C-1 A
+  recorded in ADR-0005, the result-row-record requirement applied to the contrast run only, the
+  EKO-3-09 K-06 revision assertion fixed to name the shipped head, and a marker in another library's
+  record a stop for the human (none was found); the draft addendum accepted for implementation and
+  appended to
+  [`ADR-0005-personal-data.md`](architecture/decisions/ADR-0005-personal-data.md) with this entry from
+  [`EKO-3-12-engine-log-records-adr0005-addendum-draft-2026-11-29.md`](architecture/decisions/EKO-3-12-engine-log-records-adr0005-addendum-draft-2026-11-29.md)
+  (new control ADR-0005-C24; scope re-locked, fingerprint `ceb1bc23`). At the developer checkpoint
+  (2026-11-29): W-1 A and W-2 A (the two weakening-check findings on the EKO-3-09 carrier accepted as
+  recorded exceptions) and L-1 A (the draft's file name allowed in `.leftovers-allow`). Gate 2
+  (2026-11-29): the four developer assumptions A-01..A-04 accepted and written into the criteria of
+  #277 as amendment lines under K-01, K-02 and K-06 (scope re-locked at
+  `95b0560e07699223fb0c93c5b1f2dff05ff44372`). QA ran 12 mutations (EKO-3-12/M-01..M-12; base
+  `96caa68`), all killed by the final suite; M-06 (the arguments of INFO records dropped too)
+  survived the developer's K-03 test, whose notice pattern accepted an unformatted template, and M-08
+  (the returned row's values replaced once the row is logged) survived the developer's K-06
+  comparison, which ran at WARNING, and QA's two files kill them; M-10 (a numeric `setLevel` on the
+  engine's child logger in the carrier) survives the static structural check and the carrier's own
+  tests and is killed only by the runtime K-04 contrast. Verdicts: QA PROOF HOLDS (at `96caa68`, QA's
+  files committed on top as `2e834ec`), Invariant Guardian PASS (at `2e834ec`; at `775d28f` on the
+  incoming diff of the merge of main), Reviewer PASS (1 Low), Security Auditor PASS (risk classes auth,
+  personal-data, schema), no findings, with a gate-3 note on three paths outside the protection. CI:
+  at the merged head `49fdd6d` all nine required checks completed green before the merge, both runtime
+  jobs (the composition and the checked images) included. Recorded exceptions: EKO-3-12/weakening-1
+  (the carrier's assertion that no `sqlalchemy.engine` record below INFO was captured, removed as K-04
+  requires) and EKO-3-12/weakening-2 (the carrier's revision assertion naming the shipped head
+  constant), both blocking again on 2026-12-31, in
+  [`architecture/exception-register.md`](architecture/exception-register.md). Findings carried on:
+  Reviewer R-01 (an engine derived with `execution_options(...)`, or an assignment to `engine.echo`,
+  drops the protection; nothing uses either today) was recorded as a known limit by the human's
+  decision Q-2 A and became follow-up [#290](https://github.com/TanerCRB/Eko_CRM/issues/290). Not
+  proven by this task: the three paths outside the protection that the Security Auditor named
+  (derived engines, `echo` assignments, and the INFO `[raw sql] %r` record of
+  `Connection._cursor_execute`, which logs parameters whatever `hide_parameters` says and which no
+  application path reaches today), a running uvicorn, worker or seed process, a production sink, and
+  other libraries' DEBUG records (a clean capture is an observation, not a claim).
 
 ## EKO-4 — Visits, notes and actions
 
