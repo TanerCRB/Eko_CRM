@@ -38,6 +38,7 @@ class AuthoredBy:
 
     subject: str
 
+
 # ADR-0003 addendum of EKO-3-04 (Q-3 A): the OpenID Connect bound on `sub`, printable ASCII only.
 OWNER_LIMIT = 255
 OWNER_SUBJECT = re.compile(rf"[\x21-\x7e]{{1,{OWNER_LIMIT}}}")

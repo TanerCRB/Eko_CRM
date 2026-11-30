@@ -79,6 +79,7 @@ def author_a_note(staff: Staff, subject: str) -> None:
         (note_id, customer_id, subject),
     )
 
+
 # Each column of the reference set and how a test makes a record that refers to a subject there.
 REFERRING: dict[str, Callable[[Staff, str], None]] = {
     "customer.owner_subject": own_a_customer,
