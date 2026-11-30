@@ -6,15 +6,23 @@ interface VisitDialogProps {
   // The customer's name, as text: markup in it is never rendered.
   subtitle: string;
   onClose: () => void;
+  // Where focus goes when the dialog closes; `null` falls back to the opener if it is still shown.
+  focusAfter?: () => HTMLElement | null;
   children: ReactNode;
 }
 
 // The modal the visit changes open in: open while mounted, Escape closes it, its heading takes
-// focus whenever the title changes (a new step), and focus goes back to the opener when it closes.
-export function VisitDialog({ title, subtitle, onClose, children }: VisitDialogProps) {
+// focus whenever the title changes (a new step), and focus goes to `focusAfter` or back to the opener
+// when it closes.
+export function VisitDialog({ title, subtitle, onClose, focusAfter, children }: VisitDialogProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusAfterRef = useRef(focusAfter);
+
+  useEffect(() => {
+    focusAfterRef.current = focusAfter;
+  });
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -26,9 +34,8 @@ export function VisitDialog({ title, subtitle, onClose, children }: VisitDialogP
       if (dialog?.open === true) {
         dialog.close();
       }
-      if (opener?.isConnected === true) {
-        opener.focus();
-      }
+      const target = focusAfterRef.current?.() ?? (opener?.isConnected === true ? opener : null);
+      target?.focus();
     };
   }, []);
 

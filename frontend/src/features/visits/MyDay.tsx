@@ -133,8 +133,7 @@ export function MyDay({ planned }: MyDayProps) {
             />
           ) : null}
           {next === undefined ? null : (
-            // Keyed by the visit, so a re-read that makes another visit the next one never hands
-            // it this one's open dialog.
+            // Keyed by the visit, so a re-read that makes another visit the next one starts a new card.
             <NextVisit key={next.id} visit={next} onChanged={reread} />
           )}
           {agenda.length === 0 ? null : (

@@ -11,8 +11,8 @@ import { Field } from "../../components/Field";
 import { messages } from "../../i18n/pl";
 import { formatInstantTime, warsawDateOf, warsawTimeOf } from "../../time/warsaw";
 import { holdsManager, holdsRep, useSession } from "../session/sessionContext";
-import { offeredActions, offers, type VisitAction } from "./offers";
-import { useRefusalReport } from "./RefusalScope";
+import { offeredActions, type VisitAction } from "./offers";
+import { useVisitChanges } from "./visitChanges";
 import { VisitDialog } from "./VisitDialog";
 import { fieldErrors, type Rejection } from "./wallTimeErrors";
 
@@ -57,8 +57,8 @@ function differsFromScreen(result: Failure): boolean {
   }
 }
 
-// How a dialog's answered change reaches the visit's actions and the screen.
-interface Settle {
+// How a dialog's answered change reaches the screen that holds the dialog.
+export interface Settle {
   done: () => void;
   differs: (text: string) => void;
   kept: () => void;
@@ -226,11 +226,17 @@ interface DialogProps {
   visit: Visit;
   settle: Settle;
   onClose: () => void;
+  focusAfter: () => HTMLElement | null;
 }
 
-function MoveDialog({ visit, settle, onClose }: DialogProps) {
+function MoveDialog({ visit, settle, onClose, focusAfter }: DialogProps) {
   return (
-    <VisitDialog title={messages.visit.moveTitle} subtitle={visit.customer.name} onClose={onClose}>
+    <VisitDialog
+      title={messages.visit.moveTitle}
+      subtitle={visit.customer.name}
+      onClose={onClose}
+      focusAfter={focusAfter}
+    >
       <TimesForm
         visit={visit}
         withAddress
@@ -245,7 +251,7 @@ function MoveDialog({ visit, settle, onClose }: DialogProps) {
 
 // VIS-10 (G-2 A): nothing is removed; the prompt asks at once whether the visit moves to another
 // time or is cancelled, and sends nothing until one is chosen.
-function RemoveDialog({ visit, settle, onClose }: DialogProps) {
+function RemoveDialog({ visit, settle, onClose, focusAfter }: DialogProps) {
   const [rescheduling, setRescheduling] = useState(false);
   const { busy, outcome, run } = useChange(settle);
 
@@ -255,6 +261,7 @@ function RemoveDialog({ visit, settle, onClose }: DialogProps) {
         title={messages.visit.rescheduleTitle}
         subtitle={visit.customer.name}
         onClose={onClose}
+        focusAfter={focusAfter}
       >
         <TimesForm
           visit={visit}
@@ -268,7 +275,12 @@ function RemoveDialog({ visit, settle, onClose }: DialogProps) {
     );
   }
   return (
-    <VisitDialog title={messages.visit.removeTitle} subtitle={visit.customer.name} onClose={onClose}>
+    <VisitDialog
+      title={messages.visit.removeTitle}
+      subtitle={visit.customer.name}
+      onClose={onClose}
+      focusAfter={focusAfter}
+    >
       <div className="dialog-body">
         <OutcomeAlert outcome={outcome} />
         <p>{messages.visit.removeQuestion}</p>
@@ -297,13 +309,14 @@ function RemoveDialog({ visit, settle, onClose }: DialogProps) {
 }
 
 // VIS-13: a Held visit that did not take place becomes Cancelled through the same cancel.
-function DidNotHappenDialog({ visit, settle, onClose }: DialogProps) {
+function DidNotHappenDialog({ visit, settle, onClose, focusAfter }: DialogProps) {
   const { busy, outcome, run } = useChange(settle);
   return (
     <VisitDialog
       title={messages.visit.didNotHappenTitle}
       subtitle={visit.customer.name}
       onClose={onClose}
+      focusAfter={focusAfter}
     >
       <div className="dialog-body">
         <OutcomeAlert outcome={outcome} />
@@ -325,6 +338,18 @@ function DidNotHappenDialog({ visit, settle, onClose }: DialogProps) {
   );
 }
 
+// The dialog of one change, rendered by the RefusalScope above the rows.
+export function ChangeDialog({ action, ...props }: DialogProps & { action: VisitAction }) {
+  switch (action) {
+    case "move":
+      return <MoveDialog {...props} />;
+    case "remove":
+      return <RemoveDialog {...props} />;
+    case "didNotHappen":
+      return <DidNotHappenDialog {...props} />;
+  }
+}
+
 interface VisitActionsProps {
   visit: Visit;
   // Called once a change succeeds or is refused because the visit differs from the screen, so the
@@ -339,36 +364,15 @@ const LABELS: Record<VisitAction, string> = {
 };
 
 // What a visit offers comes from its server state (offers.ts). Offered by role only (Q-5 A): a
-// caller without `rep` sees no action; the server still decides every change (ADR-0003-C44). An
-// open dialog is shown only while the listed visit still offers its action (G-2 A): after a
-// refusal and the re-read it closes, and its refusal text is shown by the RefusalScope instead.
+// caller without `rep` sees no action; the server still decides every change (ADR-0003-C44). The
+// dialog a button opens is held by the RefusalScope, so it outlives this row (G-2a).
 export function VisitActions({ visit, onChanged }: VisitActionsProps) {
-  const [open, setOpen] = useState<VisitAction | null>(null);
   const session = useSession();
-  const report = useRefusalReport();
+  const changes = useVisitChanges();
   const offered = offeredActions(visit);
   if (!holdsRep(session) || offered.length === 0) {
     return null;
   }
-  const shown = open !== null && offers(visit, open) ? open : null;
-  const close = () => {
-    report(visit.id, null);
-    setOpen(null);
-  };
-  const settleOf = (action: VisitAction): Settle => ({
-    done: () => {
-      report(visit.id, null);
-      setOpen(null);
-      onChanged();
-    },
-    differs: (text) => {
-      report(visit.id, { action, text });
-      onChanged();
-    },
-    kept: () => {
-      report(visit.id, null);
-    },
-  });
   const time = messages.visit.timeRange(
     formatInstantTime(visit.starts_at),
     formatInstantTime(visit.ends_at),
@@ -380,23 +384,15 @@ export function VisitActions({ visit, onChanged }: VisitActionsProps) {
       {offered.map((action) => (
         <Button
           key={action}
+          ref={changes.opener(visit.id, action)}
           variant={action === "move" ? "secondary" : "ghost"}
           label={LABELS[action]}
           aria-label={named(LABELS[action])}
           onClick={() => {
-            setOpen(action);
+            changes.open(visit.id, action, onChanged);
           }}
         />
       ))}
-      {shown === "move" ? (
-        <MoveDialog visit={visit} settle={settleOf("move")} onClose={close} />
-      ) : null}
-      {shown === "remove" ? (
-        <RemoveDialog visit={visit} settle={settleOf("remove")} onClose={close} />
-      ) : null}
-      {shown === "didNotHappen" ? (
-        <DidNotHappenDialog visit={visit} settle={settleOf("didNotHappen")} onClose={close} />
-      ) : null}
     </div>
   );
 }
