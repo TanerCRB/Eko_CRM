@@ -61,10 +61,29 @@ def own_a_visit(staff: Staff, subject: str) -> None:
 # A subject that never logs in, so it holds no copy.
 NO_COPY = "5a1e0308-0000-4000-8000-0000000000e1"
 
+
+def author_a_note(staff: Staff, subject: str) -> None:
+    """A note `subject` wrote, on a customer and a visit a subject with no copy owns: only the note
+    refers to `subject` (EKO-4-03, ADR-0005-C21 for `note.author_subject`). Planted through SQL,
+    since no operation writes a note on another owner's customer for a rep."""
+    staff.login(subject, ["rep"], "Olga Testowa")
+    customer_id, note_id = str(uuid.uuid4()), str(uuid.uuid4())
+    staff.pg.rows(
+        "INSERT INTO customer (id, name, country, owner_subject) "
+        "VALUES (%s, 'Ferma K05 notatka', 'PL', %s) RETURNING id",
+        (customer_id, NO_COPY),
+    )
+    staff.pg.rows(
+        "INSERT INTO note (id, customer_id, author_subject, text, by_manager, created_at) "
+        "VALUES (%s, %s, %s, 'Notatka K05', false, '2026-11-30T09:00:00Z') RETURNING id",
+        (note_id, customer_id, subject),
+    )
+
 # Each column of the reference set and how a test makes a record that refers to a subject there.
 REFERRING: dict[str, Callable[[Staff, str], None]] = {
     "customer.owner_subject": own_a_customer,
     "visit.owner_subject": own_a_visit,
+    "note.author_subject": author_a_note,
 }
 
 

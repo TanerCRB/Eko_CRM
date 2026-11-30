@@ -49,6 +49,7 @@ SHIPPED_TABLES = [
     "customer",
     "customer_contact",
     "login_transaction",
+    "note",
     "schema_revision_lineage",
     "staff_display_name",
     "visit",

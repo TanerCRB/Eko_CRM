@@ -53,6 +53,8 @@ def test_k03_edge_the_app_refuses_to_build_with_a_limit_below_the_largest_visit_
 ) -> None:
     # The customer bound is larger; set aside here so the visit's own check is the one reached.
     monkeypatch.setattr(main, "LARGEST_CREATE_BODY", 0)
+    # EKO-4-03: so is the note bound, set aside for the same reason.
+    monkeypatch.setattr(main, "LARGEST_NOTE_BODY", 0)
     monkeypatch.setattr(main, "REQUEST_BODY_LIMIT", LARGEST_VISIT_BODY - 1)
     with pytest.raises(SystemExit):
         main.create_app()
@@ -64,5 +66,6 @@ def test_k03_edge_contrast_the_app_builds_with_the_limit_at_the_largest_visit_bo
     backend_env: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(main, "LARGEST_CREATE_BODY", 0)
+    monkeypatch.setattr(main, "LARGEST_NOTE_BODY", 0)
     monkeypatch.setattr(main, "REQUEST_BODY_LIMIT", LARGEST_VISIT_BODY)
     main.create_app()

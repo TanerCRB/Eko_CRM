@@ -45,14 +45,17 @@ def test_k04_c23_api_prefix_holds_exactly_health_the_four_auth_routes_and_custom
         "/api/customers",
         "/api/customers/{customer_id}",
         "/api/customers/{customer_id}/archive",
+        "/api/customers/{customer_id}/notes",
         "/api/customers/{customer_id}/restore",
         "/api/health",
+        "/api/notes/{note_id}",
         "/api/reference/voivodeships",
         "/api/reps",
         "/api/visits",
         "/api/visits/period",
         "/api/visits/{visit_id}",
         "/api/visits/{visit_id}/cancel",
+        "/api/visits/{visit_id}/notes",
         "/api/visits/{visit_id}/reschedule",
     ]
     # EKO-3-01 (decision H6-B A on Issue #195): the three customer operations; EKO-3-05 (Q-5 on
@@ -71,3 +74,7 @@ def test_k04_c23_api_prefix_holds_exactly_health_the_four_auth_routes_and_custom
     assert sorted(paths["/api/visits/{visit_id}"]) == ["get", "put"]
     assert sorted(paths["/api/visits/{visit_id}/reschedule"]) == ["post"]
     assert sorted(paths["/api/visits/{visit_id}/cancel"]) == ["post"]
+    # EKO-4-03 (Issue #296): add and list a visit's and a customer's notes, edit a note; no delete.
+    assert sorted(paths["/api/visits/{visit_id}/notes"]) == ["get", "post"]
+    assert sorted(paths["/api/customers/{customer_id}/notes"]) == ["get", "post"]
+    assert sorted(paths["/api/notes/{note_id}"]) == ["put"]

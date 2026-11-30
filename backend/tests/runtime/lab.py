@@ -26,15 +26,18 @@ from tests.runtime.conftest import BUILT_SERVICES, Composition
 from tests.support.repo import REPO_ROOT
 
 REVISIONS = Path(__file__).parent / "revisions"
-SHIPPED_HEAD = "0011"
+SHIPPED_HEAD = "0012"
 SHIPPED_TREE = (
     "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011",
+    "0012",
 )  # fmt: skip
 # The tables of the shipped revisions after 0002 (0003: sessions and login transactions; 0004:
 # customers and contacts, the contact table first for its foreign key; 0006: the staff
-# display-name copy; 0010: visits, before the customer table for their foreign key).
+# display-name copy; 0010: visits, before the customer table for their foreign key; 0012: notes,
+# before the visit and customer tables for their foreign keys).
 LATER_TABLES = (
     "app_session",
+    "note",
     "visit",
     "login_transaction",
     "customer_contact",

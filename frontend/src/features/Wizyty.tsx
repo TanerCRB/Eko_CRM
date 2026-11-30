@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { flushSync } from "react-dom";
+import { isCustomerId } from "../api/customers";
 import type { Visit } from "../api/visits";
 import { messages } from "../i18n/pl";
 import { navigateTo, useLocationPath } from "../routing/location";
@@ -7,8 +8,9 @@ import { MyDay } from "./visits/MyDay";
 import { MY_DAY_PATH, PLAN_VISIT_PATH, VISITS_PATH } from "./visits/paths";
 import { PlanVisit } from "./visits/PlanVisit";
 import { VisitSchedule } from "./visits/VisitSchedule";
+import { VisitView } from "./visits/VisitView";
 
-// The lazy visits destination: My day, the Visits list and the plan form.
+// The lazy visits destination: My day, the Visits list, the plan form and one visit by its opaque id.
 export default function Visits() {
   const path = useLocationPath();
   // In memory only, gone with this screen: the visit the last create answered.
@@ -32,6 +34,10 @@ export default function Visits() {
         }}
       />
     );
+  }
+  const id = path.slice(VISITS_PATH.length + 1);
+  if (path.startsWith(`${VISITS_PATH}/`) && isCustomerId(id)) {
+    return <VisitView key={id} id={id} />;
   }
   return <p role="alert">{messages.visit.pageNotFound}</p>;
 }
