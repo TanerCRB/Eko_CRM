@@ -17,6 +17,7 @@ import {
 import { LoadFailed } from "./LoadFailed";
 import { VISITS_PATH } from "./paths";
 import { PlanLink } from "./PlanLink";
+import { RefusalScope } from "./RefusalScope";
 import { useVisits } from "./useVisits";
 import { VisitActions } from "./VisitActions";
 import { shownAddress, timeRange, VisitFlags, VisitItem } from "./VisitItem";
@@ -118,25 +119,32 @@ export function MyDay({ planned }: MyDayProps) {
       ) : null}
       <section aria-labelledby={sectionId}>
         <h2 id={sectionId}>{isToday ? messages.visit.todayVisits : messages.visit.dayVisits}</h2>
-        {day.state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
-        {day.state.kind === "failed" ? (
-          <LoadFailed onRetry={reread} />
-        ) : null}
-        {day.state.kind === "listed" && visits.length === 0 ? (
-          <EmptyState
-            title={messages.visit.emptyTitle}
-            explanation={messages.visit.emptyExplanation}
-            action={<PlanLink />}
-          />
-        ) : null}
-        {next === undefined ? null : <NextVisit visit={next} onChanged={reread} />}
-        {agenda.length === 0 ? null : (
-          <ol className="agenda" aria-label={messages.visit.agenda}>
-            {agenda.map((visit) => (
-              <VisitItem key={visit.id} visit={visit} onChanged={reread} />
-            ))}
-          </ol>
-        )}
+        {/* Keyed by the day: a refusal shown outside its dialog belongs to the day it was made on. */}
+        <RefusalScope key={selected} visits={day.state.kind === "listed" ? visits : null}>
+          {day.state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
+          {day.state.kind === "failed" ? (
+            <LoadFailed onRetry={reread} />
+          ) : null}
+          {day.state.kind === "listed" && visits.length === 0 ? (
+            <EmptyState
+              title={messages.visit.emptyTitle}
+              explanation={messages.visit.emptyExplanation}
+              action={<PlanLink />}
+            />
+          ) : null}
+          {next === undefined ? null : (
+            // Keyed by the visit, so a re-read that makes another visit the next one never hands
+            // it this one's open dialog.
+            <NextVisit key={next.id} visit={next} onChanged={reread} />
+          )}
+          {agenda.length === 0 ? null : (
+            <ol className="agenda" aria-label={messages.visit.agenda}>
+              {agenda.map((visit) => (
+                <VisitItem key={visit.id} visit={visit} onChanged={reread} />
+              ))}
+            </ol>
+          )}
+        </RefusalScope>
         <p className="eyeline">{messages.visit.heldAutomatically}</p>
         <a
           className="text-link"

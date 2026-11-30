@@ -11,8 +11,8 @@ export interface VisitsRequest {
   last: string;
 }
 
-function keyOf(first: string | null, last: string | null, attempt: number): string {
-  return `${first ?? "all"}|${last ?? "all"}|${String(attempt)}`;
+function requestOf(first: string | null, last: string | null): string {
+  return `${first ?? "all"}|${last ?? "all"}`;
 }
 
 function inStartOrder(result: VisitsResult): VisitsResult {
@@ -24,12 +24,19 @@ function inStartOrder(result: VisitsResult): VisitsResult {
   return { kind: "listed", visits };
 }
 
-// One read of the server's visits per request and attempt. An answer is kept with the request it
-// answers, so a late answer to an older request never shows and a new request shows loading until
-// its own answer arrives. The server state lives here only, never copied into a global store.
+// One read of the server's visits per request and attempt. An answer is kept with the request and
+// attempt it answers, so a late answer to an older one never shows and a new request shows loading
+// until its own answer arrives. A retry of the same request keeps showing that request's last
+// listed answer until the new one arrives, so the rows and an open change dialog stay mounted
+// through the re-read after a change (EKO-4-08). The server state lives here only, never copied
+// into a global store.
 export function useVisits(request: VisitsRequest | null): { state: VisitsState; retry: () => void } {
   const [attempt, setAttempt] = useState(0);
-  const [answer, setAnswer] = useState<{ key: string; result: VisitsResult } | null>(null);
+  const [answer, setAnswer] = useState<{
+    request: string;
+    attempt: number;
+    result: VisitsResult;
+  } | null>(null);
   const first = request?.first ?? null;
   const last = request?.last ?? null;
 
@@ -39,7 +46,7 @@ export function useVisits(request: VisitsRequest | null): { state: VisitsState; 
       first === null || last === null ? listVisits() : listVisitPeriod({ first, last });
     void load.then((result) => {
       if (current) {
-        setAnswer({ key: keyOf(first, last, attempt), result: inStartOrder(result) });
+        setAnswer({ request: requestOf(first, last), attempt, result: inStartOrder(result) });
       }
     });
     return () => {
@@ -47,8 +54,13 @@ export function useVisits(request: VisitsRequest | null): { state: VisitsState; 
     };
   }, [first, last, attempt]);
 
+  const sameRequest = answer?.request === requestOf(first, last);
+  const shown =
+    sameRequest && (answer.attempt === attempt || answer.result.kind === "listed")
+      ? answer.result
+      : null;
   return {
-    state: answer?.key === keyOf(first, last, attempt) ? answer.result : { kind: "loading" },
+    state: shown ?? { kind: "loading" },
     retry: () => {
       setAttempt((count) => count + 1);
     },
