@@ -51,24 +51,31 @@ def protected_operations(app: FastAPI) -> list[tuple[str, str]]:
     return [(m, p) for m, p in operations(app) if p not in EXEMPT]
 
 
+# The day every visit body in the walk names. The application under this walk judges Held against
+# the real system clock, so a day already past makes the edit answer 409 "visit held" instead of
+# its own success (Issue #298). A fixed day far ahead stays Planned on any run date, and a summer
+# day keeps the times clear of the clock changes.
+WALK_DAY = "2099-06-15"
+
+
 # A valid request for each operation that needs one (decision H6-C A on Issue #195): the body a
 # create accepts, and a customer identifier in place of the path parameter, so the valid-session
 # answer is the operation's own success and every other answer is the access dependency's.
 VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/api/customers"): {"json": {"name": "Gospodarstwo Trasa"}},
     ("PUT", "/api/customers/{customer_id}"): {"json": {"name": "Gospodarstwo Trasa"}},
-    ("GET", "/api/visits/period"): {"params": {"first": "2026-11-30", "last": "2026-11-30"}},
+    ("GET", "/api/visits/period"): {"params": {"first": WALK_DAY, "last": WALK_DAY}},
     # EKO-4-02: the whole visit for an edit, the times for a reschedule.
     ("PUT", "/api/visits/{visit_id}"): {
         "json": {
-            "start": {"date": "2026-11-30", "time": "12:00"},
-            "end": {"date": "2026-11-30", "time": "13:00"},
+            "start": {"date": WALK_DAY, "time": "12:00"},
+            "end": {"date": WALK_DAY, "time": "13:00"},
         }
     },
     ("POST", "/api/visits/{visit_id}/reschedule"): {
         "json": {
-            "start": {"date": "2026-11-30", "time": "12:00"},
-            "end": {"date": "2026-11-30", "time": "13:00"},
+            "start": {"date": WALK_DAY, "time": "12:00"},
+            "end": {"date": WALK_DAY, "time": "13:00"},
         }
     },
 }
@@ -79,7 +86,7 @@ VISIT_CREATE = ("POST", "/api/visits")
 
 
 def visit_body(customer_id: str) -> dict[str, Any]:
-    at = {"date": "2026-11-30", "time": "10:00"}
+    at = {"date": WALK_DAY, "time": "10:00"}
     return {"json": {"customer_id": customer_id, "start": at, "end": {**at, "time": "11:00"}}}
 
 
