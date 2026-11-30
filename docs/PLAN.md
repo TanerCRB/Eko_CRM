@@ -1380,16 +1380,64 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   no release at `0010` exists; during a rollback a Cancelled visit reads as Planned or Held), and the
   lab and image runtime tests touched by the head bump, which were edited mechanically and run only in
   CI.
-- [ ] **EKO-4-07** — Add the test owed for EKO-4-02 assumption A-06 and rename the visit-change control from ADR-0003-C43 to C44 (#285, #287).
-  *Done when:* a deterministic test (stubbed or interleaved read, no timing race) proves that a move or
-  reschedule refused for an archived customer, with the customer restored between the refused scoped
-  UPDATE and the reason read, is answered 409 `restore it first` with the visit row byte-equal, with a
-  contrast with the customer still archived, and fails when the reason order is mutated (QA records a
-  mutation killed by it); every reference to the visit-change control in `backend/app/`, `backend/tests/`,
-  `frontend/src/` and the EKO-4-02 draft says ADR-0003-C44 while the EKO-3-09 references still say C43,
-  the renamed static test passes, the weakening and leftovers checks are clean, and the ADR-0003
-  numbering note is removed; no behavior of the visit API changes.
+- [x] **EKO-4-07** — Add the test owed for EKO-4-02 assumption A-06 and rename the visit-change control from ADR-0003-C43 to C44 (#285, #287).
+  *Done when* (restated at gate 3 to the text locked at gate 1, C-1..C-3): a deterministic test (stubbed or
+  interleaved read, no timing race) proves that a move or reschedule refused for an archived customer,
+  with the customer restored between the refused scoped `UPDATE` and the reason read, is answered 409
+  `restore it first` with the visit row byte-equal, with the contrast that the same restore committed
+  before the request lets the change succeed, and fails when the reason path re-reads the customer or
+  the refused `UPDATE` is retried (QA records both mutations killed by it); every reference to the
+  visit-change control in `backend/app/`, `backend/tests/` and `frontend/src/` says ADR-0003-C44 while the
+  EKO-3-09 references still say C43, the renamed static test passes, the weakening and leftovers checks
+  are clean, and the ADR-0003 numbering paragraph and the EKO-4-02 draft keep their printed text (C-1,
+  C-2; the gate-3 documentation PR appends a dated note to ADR-0003); no behavior of the visit API
+  changes.
   **Out of scope (explicit):** any behavior change of the visit API (a minimal fix only if the new test
   shows the code does not behave as accepted); R-01/R-02 follow-ups #283 and #284; changing the
-  restore-first answer; the EKO-3-09 C43 text and references.
+  restore-first answer; the EKO-3-09 C43 text and references; rewriting dated records.
   After EKO-4-02.
+  **Done 2026-11-30:** merged in [PR #292](https://github.com/TanerCRB/Eko_CRM/pull/292) as `d86c69d` on 2026-11-30 by the human, from the
+  operator's account (TanerCRB; the repository has one account, so the gate-2 rule "one person" holds);
+  verified at `a5ea6d1`, the developer's fix checkpoint that added the K-05 test, after the first verified
+  commit `be87948`; the merged head `4eec692` adds cost-register rows only after `a5ea6d1`, and all nine
+  required checks passed at it, both runtime jobs included. Tests: backend
+  `backend/tests/runtime/eko407/test_eko407_k01_restored_between_the_update_and_the_reason.py` (K-01, 6 tests on real
+  PostgreSQL: an `after_cursor_execute` listener on the application's own engine commits the restore right
+  after the refused `UPDATE`, no production seam),
+  `backend/tests/static/test_eko407_k02_the_visit_change_control_is_cited_as_c44.py` (K-02, K-03, 13 tests),
+  `backend/tests/static/test_eko407_k05_the_dated_records_keep_their_printed_text.py` (K-05, 4 tests), and
+  `backend/tests/static/test_eko402_adr0003_c44_a_change_takes_the_own_scope.py` (K-04, the renamed static
+  test, 3 tests, detected by git as a rename); the only existing test amended is the docstring of
+  `backend/tests/runtime/eko402/test_eko402_k04_only_the_owner_changes_a_visit.py`, and the frontend change is one
+  comment in `frontend/src/features/visits/VisitActions.tsx`. Counts: backend default selection 3337 to 3354,
+  runtime selection +6. Gate 1 (2026-11-29): the Story's Part 2 was re-cut by the clarifications C-1 (the
+  ADR-0003 numbering paragraph is kept, and the gate-3 documentation PR appends a dated note), C-2 (the
+  EKO-4-02 draft keeps its printed C43) and C-3 (the contrast is the same restore committed before the
+  request, and the A-06 mutations are the re-read and the retry); the scope was locked at fingerprint
+  `1f349a3`. Gate 2 (2026-11-30, recorded after the merge): the three developer assumptions accepted and
+  written into the criteria of #285 as amendment lines (scope re-locked, fingerprint `fb1da26`): A-01 (the
+  contrast commits the same restore statement, `archived_at = NULL`, on a separate connection rather than
+  through the HTTP restore operation), A-02 (the renamed static test cites "the ADR-0003 addendum
+  2026-11-28, first rule; C35, C36" instead of the draft's "section 1"), A-03 (the hook stays armed for
+  the whole request, so a retried `UPDATE` fires it twice and fails `fired == 1`); the frontend developer
+  had none. QA ran 15 mutations (EKO-4-07/M-EKO-4-07-01..14 with 08b; bases `be87948` for 01..10 and
+  `a5ea6d1` for 11..14), every one killed or reported by the final suite and none surviving; M-EKO-4-07-02
+  (the refused scoped `UPDATE` retried once in `_change`) passes every eko401 and eko402 runtime test, 220
+  of them, so the new K-01 test is A-06's only guard. Verdicts: QA PROOF HOLDS (at `be87948` and `a5ea6d1`),
+  Invariant Guardian PASS (at `be87948`, at `a5ea6d1`, and on the local merge of the later main, never pushed,
+  because the listener goes through the engine's event dispatch, which EKO-3-12's wrapper on the engine's
+  logger does not touch), Reviewer PASS and Security Auditor PASS (at `be87948`; the later fix adds one static
+  test and changes nothing they judged; risk classes auth and personal-data), no finding of any severity.
+  No role returned STOP, so there was no fix round. CI: at `4eec692` all nine required checks passed, both
+  runtime jobs included. Recorded exceptions: none. Not proven by this task: the K-01 guarantee holds at the
+  application engine's default READ COMMITTED isolation and nothing pins the level (under REPEATABLE READ the
+  re-read mutation M-EKO-4-07-01 would become equivalent); the hook relies on psycopg reporting rowcount 0
+  for the refused `UPDATE ... RETURNING`, shown only by the contrast's `fired` count of 0 against 1; the
+  restore in the test is SQL, not the HTTP restore operation; the permanent K-02 test pins only the listed
+  files, so a new C43 citation of the visit-change control elsewhere is caught only by a sweep (the QA sweep
+  of `backend/` and `frontend/src/` left exactly the EKO-3-09 lines and the test's own literals); the K-05 test
+  checks content by substring, so it cannot tell a legitimate appended note from an edit made elsewhere in
+  ADR-0003, and the diff half of K-05 (no change under `docs/architecture/`, one append-only hunk of this
+  entry in this file) was QA's recorded diff at `a5ea6d1`, not a permanent test. The ADR-0003 numbering
+  paragraph, the EKO-4-02 draft and the dated EKO-4-02 rows stay as printed; the dated note is appended to
+  ADR-0003 and the capability and mutation rows are in this documentation PR.
