@@ -1730,3 +1730,17 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   capability and mutation rows, the qualified EKO-3-08 K-06 row and the sensitive-paths rows of
   `backend/app/domain/ownership.py`, `backend/tests/support/ownership_checks.py` and
   `backend/tests/support/retention_checks.py` are in this documentation PR.
+
+- [ ] **EKO-4-05** — Show in-app reminders for due actions (#313).
+  *Done when:* server and frontend tests prove: after login the user sees a count and a list
+  of their actions that are due today or earlier and not Done or Cancelled; an action with no
+  due date never appears and an action due tomorrow does not (contrast: due today and due
+  yesterday do); the day boundary is the Europe/Warsaw day, proven with a frozen clock and the
+  process zone set to UTC and to America/New_York; the answer is computed at read time and
+  changes nothing stored; a rep never sees another rep's action in the list or the count; the
+  list and count refresh when the Warsaw day changes or a status change moves an action out
+  of due, without a reload; no e-mail, push or Google call is made.
+  **Out of scope (explicit):** e-mail, push and SMS reminders (non-goal 12); snooze, dismiss
+  and reminder preferences; lead-time reminders; dashboard counts; archive effects on actions
+  (EKO-4-06); creating or changing actions (EKO-4-04); live polling for other users' changes.
+  After EKO-4-04.
