@@ -1562,3 +1562,70 @@ from EKO-4-07 (Issues #285 and #287, [PR #292](https://github.com/TanerCRB/Eko_C
 *Numbering* paragraph above stays as it was written (gate 1 of EKO-4-07, clarification C-1), and the
 EKO-4-02 draft and the dated records of EKO-4-02 keep their printed C43. The EKO-3-09 references to
 ADR-0003-C43 (the duplicate-warning control) are unchanged.
+
+### 2026-11-30 — Notes as owned records: the owner rule, creating a note, only its author changes it, the manager mark; ADR-0003-C33 restated
+
+**Status:** Accepted 2026-11-30, as a declared deviation (gate 1 of EKO-4-03, Issue #296).
+
+**What it adds.** The addendum of 2026-11-17 has a later task adding an owned record name its
+tables and owner rule at its gate 1. From this date:
+
+- The note table is an owned table. A note's owner is the owner of its customer
+  (`customer.owner_subject` of `note.customer_id`), applied in the statement that reads or writes
+  the note; the note stores no owner. Visibility of a note is decided by that rule, never by its
+  author or its visit's owner: a caller holding `rep` without `manager` reads the notes of the
+  customers it owns, of every author; a caller holding `manager` reads every note. A visit's
+  notes are listed only through a visit the caller may read (ADR-0003-C42). A note answer carries
+  no value of its visit but the visit's identifier.
+- A note on a visit needs `rep`; the visit is selected under `OwnedBy` the caller's subject for
+  every caller, a caller holding `manager` included. A note on a customer takes the visibility
+  scope: a caller holding `manager`, with or without `rep`, writes on any customer, a caller
+  holding `rep` without `manager` on its own. No visit or customer state refuses a note. The
+  customer of a visit note is the visit's. On a create the answers come in this order: the access
+  decision; the body alone (422); the `rep` requirement for a visit note (403); the visit under the
+  own-records scope, or the customer under the visibility scope (404 when it selects nothing); for
+  a caller whose visibility scope is all records, a visit inside that scope but not its own (403
+  `not permitted`). A refused create stores nothing.
+- The author is the caller's subject; the manager mark is set exactly when the token verified for
+  that request held `manager`. Neither is ever a request value. The mark is never an authority: no
+  role check, scope, authorship decision or access answer reads it.
+- Only a note's author changes it, and only its text. On a change the answers come in this order:
+  the access decision; the body alone (422); the note under the caller's note scope (404 when it
+  selects nothing); a note in that scope that the caller did not author (403 `not permitted`, for
+  every caller). The authorship condition and the scope are applied in the statement that writes
+  the row. A change never alters a note's identifier, customer, visit, author, creation instant or
+  mark.
+- A note answer carries its author's display name from the copy, read under the caller's note
+  scope, or none; and whether the caller authored it; never a staff subject. The copy stays never
+  an authority.
+- No function is added to the closed system-read list.
+
+**What it restates.** ADR-0003-C33's clause "a create stores the caller's subject as owner
+whatever owner the request names, and a caller holding `manager` without `rep` is refused and
+stores nothing" reads "a create of a customer or a visit stores the caller's subject as owner
+whatever owner the request names, and a caller holding `manager` without `rep` is refused and
+stores nothing; the creation of a note is governed by ADR-0003-C45". The rest of C33, as restated
+on 2026-11-20 and 2026-11-26, is unchanged.
+
+**New controls ADR-0003-C45 and ADR-0003-C46** (table below). Every other rule and control of
+this decision is unchanged; ADR-0003-C41, C42 and C44 are unchanged; the session-exempt,
+role-free and non-CRM lists are unchanged, and no note operation is marked non-CRM.
+
+**Why.** ACC-4 gives a rep its own customers' notes, ACC-5 and NOT-2 give the manager every note
+and a note on any customer but no write on a rep's visit, and ACC-5 and PRH-6 let only the author
+edit a note; the customer rule (C41) would let the manager edit any note, the visit rule (C44)
+would forbid every manager note. A mark worked out later from roles would follow the author's
+current roles, which ADR-0003 reads only from each request's token. C33's create clause covers
+every owned record, so without the restatement it contradicts NOT-2 on every manager note.
+Restating an accepted control is a declared deviation, following the addenda of 2026-11-20
+(C33), 2026-11-26 (C33) and 2026-11-28 (C41). Approved by the human at gate 1 of EKO-4-03 on
+2026-11-30 (Issue #296, D-1: every recommendation accepted, Q-A..Q-G A); the text is that of
+[`EKO-4-03-notes-adr0003-adr0005-addendum-draft-2026-11-30.md`](EKO-4-03-notes-adr0003-adr0005-addendum-draft-2026-11-30.md).
+
+**ADR-0003-C45, ADR-0003-C46 and ADR-0003-C33 (restated).**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0003-C45 | With customers, visits and notes of reps A and B stored, notes of a caller holding `manager` on A's customer, and a visit of rep A planted on a customer rep B owns, with a note on it: every note read and list answers a caller holding `rep` without `manager` exactly the notes of the customers it owns, of every author, the manager's notes on them included, and a caller holding `manager` every note; B lists the planted note and no note list answers it to A; another owner's customer or visit named in a note list, or another owner's customer's note named by identifier, answers equal to the same request on a well-formed identifier that exists nowhere (status, body, headers other than `Eko-Correlation-Id`); a note on a visit is created only by a caller holding `rep` on a visit whose `owner_subject` is its subject: a rep naming another owner's visit gets the missing-visit answer, a caller holding `rep` and `manager` naming it gets 403 `{"detail":"not permitted"}`, a caller holding `manager` without `rep` gets 403, and nothing is stored; a note on a customer is created by a caller holding `rep` on a customer it owns and by a caller holding `manager`, with or without `rep`, on any customer, and a rep naming another owner's customer gets the missing-customer answer and nothing is stored; a note on a Planned, Held, cancelled or Moved visit and on an archived customer is stored as any other; every stored note's customer is the named visit's `customer_id`, its `author_subject` the caller's subject, and its mark set exactly when the caller's verified token held `manager`; a body naming an author, a customer, a visit, a mark or a time is a 422 and stores nothing; a mark rewritten in the database changes no answer but the mark itself; administrator-only and role-less callers get 403 on every note operation; the note table is an owned table of the ADR-0003-C35 check, neither foreign key of the note table has a cascading action, and removing the scope from the statement of the note read, the note list, or the visit or customer lookup of a create fails a test. |
+| ADR-0003-C46 | For the edit of a note named by identifier: its author changes its text, a caller holding `manager` editing its own note and a caller that has since lost `manager` editing its own note inside its scope included, and the note's identifier, customer, visit, `author_subject`, creation instant and mark are byte-equal afterwards; a caller that can read the note but did not author it gets 403 `{"detail":"not permitted"}` and the note is byte-equal, for a caller holding `manager` on a rep's note, a caller holding `rep` and `manager` on another's note, and a rep on a manager's note on its own customer; a rep naming a note of another owner's customer gets an answer equal to the same request on a well-formed note identifier that exists nowhere, and that note is byte-equal; a body naming anything but the text is a 422 and changes nothing; a body failing validation gets its 422 whoever authored the note; every other note row is byte-equal after any edit; the authorship condition is applied in the statement that writes the row, so removing it from that statement alone, with any read that checks it kept, fails a test or is recorded as a redundant layer by QA. |
+| ADR-0003-C33 (restated) | As ADR-0003-C33 restated on 2026-11-26, its create clause reading "a create of a customer or a visit stores the caller's subject as owner whatever owner the request names, and a caller holding `manager` without `rep` is refused and stores nothing; the creation of a note is governed by ADR-0003-C45"; every other clause unchanged. |

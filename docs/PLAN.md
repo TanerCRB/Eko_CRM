@@ -1516,7 +1516,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   recovery for an empty read-back; visit rules.
   After EKO-4-02, EKO-4-07.
 
-- [ ] **EKO-4-03** — Let users write notes on visits and customers (#296).
+- [x] **EKO-4-03** — Let users write notes on visits and customers (#296).
   *Done when:* server and frontend tests prove: a rep adds a note to a visit of its own customer in
   any state and it is linked to the customer with its author; only the author edits a note
   (contrast: the manager cannot edit a rep note, a rep cannot edit the manager note); the manager
@@ -1524,5 +1524,138 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   a rep never reads or writes another rep notes (another rep record answers as non-existent);
   note text appears in no log line; visits and customers stored earlier read as before.
   **Out of scope (explicit):** actions (EKO-4-04); reminders (EKO-4-05); archive and reassignment
-  effects on notes (EKO-4-06, EKO-3-07); deleting a note; rich text and history; dashboard; erasure.
+  effects on notes (EKO-4-06, EKO-3-07); deleting a note; rich text and history; dashboard; erasure;
+  an idempotent note create and detecting a conflict between two edits of one note (the last
+  committed edit wins); an "edited" mark or an edit time on a note; telling apart two authors with
+  one display name; notes on a visit in Awaiting decision (EKO-5-04); notes on a past visit whose
+  owner is no longer the customer's owner (EKO-3-07) (the last five added from the Issue's Out of
+  scope list at gate 1, 2026-11-30, D-1).
   After EKO-4-02.
+  **Done 2026-12-01:** merged in [PR #299](https://github.com/TanerCRB/Eko_CRM/pull/299) as `4c7d699` on 2026-12-01 at 12:49 UTC by the human, from
+  the operator's account (TanerCRB; the repository has one account, so the gate-2 rule "one person"
+  holds); verified at `2c1ae1b`, the round 2 fix, after the first verified commit `0b7d8fe` (QA's
+  checkpoint; the developer checkpoint `0dfd22d` is QA's mutation base) and the round 1 fix
+  `4595018`; after `2c1ae1b` the branch took `main` twice (`ceaef71`, which brought the fix of #298 from
+  [PR #301](https://github.com/TanerCRB/Eko_CRM/pull/301), and `f8b982c`, which brought EKO-4-08 from
+  [PR #300](https://github.com/TanerCRB/Eko_CRM/pull/300), `docs/PLAN.md` keeping both entries) and
+  the step-15 integration fix `7286696` (frontend only, below); the merged head `c6e71f6` adds
+  cost-register rows only after `7286696`. Tests: backend `backend/tests/runtime/eko403/` (K-01..K-06,
+  96 runtime tests on real PostgreSQL with OIDC-stub tokens, three of them in QA's two files
+  `test_eko403_qa_rep_requirement_of_a_visit_note.py` and
+  `test_eko403_qa_the_first_note_changes_no_other_record.py`),
+  `backend/tests/unit/test_eko403_k04_note_text_bound.py` (K-04),
+  `backend/tests/static/test_eko403_k05_note_table_revision.py` (K-05, K-06) and
+  `backend/tests/static/test_eko403_adr0003_c45_note_is_an_owned_table.py` (ADR-0003-C45, the note
+  table in the C35 check), and the three note pairs (`NoteInput`, `Note`, `NoteList`) in
+  `backend/tests/support/frontend_contract.py`; existing tests amended for the new facts only, each
+  judged clean by the Guardian (the head pins `0011` to `0012`, the planted test revision
+  `t_planted_0012.py` renamed to `t_planted_0013.py` and the 12 test revisions chained onto `0012`,
+  the note operations and the `note` table added to exact sets, `note.author_subject` added to the
+  retention planters of `backend/tests/runtime/eko308/test_eko308_k05_display_name_retention.py`
+  and to `HELD` in `backend/tests/static/test_eko308_adr0005_c20_reference_set.py`,
+  `LARGEST_NOTE_BODY` set aside in the visit body-bound test, the eko201 walk bodies,
+  `FIELD_NAMED_TABLES` in the C35 check, and in the round 2 fix the note bodies of the eko301 C34
+  walk and `note` in the eko306 truncate); frontend
+  `frontend/tests/features/notes/eko403-k07-note-list.test.tsx`,
+  `frontend/tests/features/notes/eko403-k07-note-form.test.tsx`,
+  `frontend/tests/features/notes/eko403-qa-note-form-submit-guard.test.tsx` (QA's),
+  `frontend/tests/api/notes.eko403-k07-client.test.ts` and
+  `frontend/tests/api/visits.eko403-k07-read-visit.test.ts` (K-07), and from the integration fix
+  `frontend/tests/features/visits/eko403-int-visit-view-changes.test.tsx` (2 tests). Counts: backend
+  default selection 3366 to 3400, runtime-inclusive 5242 to 5373; frontend 590 to 665 at `2c1ae1b`,
+  and the 2 integration tests at `7286696`. Gate 1 (2026-11-30, D-1): every recommendation accepted
+  (the Story's G-1..G-6 A, the Analyst's G-7..G-10 A, the Architect's Q-A..Q-G A): the manager writes
+  customer-level notes only, never on a visit (G-1 A), and a rep also writes customer-level notes on
+  its own customers (G-2 A); 10 000 characters of the stored form, empty and whitespace-only text
+  refused (G-3 A), and the text stored trimmed and in NFC with its inside kept (G-9 A); VIS-12 proven
+  through cancel and "did not happen" (G-4 A); notes allowed on an archived customer (G-5 A) and any
+  number of notes per visit (G-6 A); the manager mark stored at write time when the author held
+  `manager` (G-7 A); the author's display name from the EKO-3-08 copy, with a fixed fallback when
+  absent (G-8 A); newest first by creation time, an edit not moving a note (G-10 A); a note's owner
+  is its customer's owner, by join (Q-A A); a caller that can read a note but did not write it is
+  told 403 `not permitted` on an edit (Q-B A); the ADR-0003-C33 create clause restated, a declared
+  deviation (Q-C A, label `adr-deviation` on #296); a closed list of the answers that carry a staff
+  display name, ADR-0005-C25 (Q-D A); an "authored by caller" flag and no staff subject in a note
+  answer (Q-E A); a note answer carries the visit identifier only (Q-F A); the draft addendum
+  accepted for implementation (Q-G A: new controls ADR-0003-C45, C46 and ADR-0005-C25, and
+  `note.author_subject` in the ADR-0005-C21 reference set) and appended to ADR-0003 and ADR-0005 with
+  this entry; the scope was first locked at fingerprint `e606eb32`, and re-locked at `826312ba` after
+  the Analyst's second round added the criteria lines the Architect asked for. Gate 2 (2026-12-01,
+  recorded after the merge): all fifteen developer assumptions accepted, backend A-01..A-06 (the JSON
+  names `by_manager`, `authored_by_caller` and `author_name`; the tie-break on `id` for an equal
+  `created_at`; a note on the planted visit, the writer's own visit on another rep's customer,
+  follows the customer's owner, so it is absent from the writer's lists and its edit answers 404;
+  that note's create answer is read back under the visit scope (201), with no dedicated test; a note
+  list outside the caller's scope answers 404; Pydantic's own `missing` and `string_type` at
+  `["body","text"]`) and frontend A-F01..A-F09 (the visit add form offered only to a session holding
+  `rep`; customer notes read on demand behind "Pokaż notatki"; a new visit view at `/wizyty/<uuid>`
+  linked from every visit row; the fallback author "Nieznany autor"; a visit note in the customer view
+  showing only "Notatka z wizyty"; any 403 on a write shown as not permitted; a list holding a foreign
+  note treated as a failed read; the list read again after each write; no client-side text check);
+  the Low findings became follow-up Issues and no exception was recorded (below). QA ran 63 mutations
+  (EKO-4-03/M-01..M-46 and M-F01..M-F17; base `0dfd22d`): M-42 was a run that did not happen (the
+  upgrade fixture reads at revision `0011`, where `note` does not exist) and was replaced by M-46;
+  every other one was killed by the final suite except M-07 (`extra="ignore"` on `NoteIn`), which
+  survived as a redundant mechanism, the shared `RequestModel` wrap validator refusing unknown keys
+  first (its own removal, M-45, killed by 14 tests), and was accepted at gate 2 as a redundant
+  survivor; the lone-surrogate half of M-28 is redundant in the same way (pydantic-core's strict
+  `str` refuses first) while its U+0000 half is killed; M-04 (the `rep` requirement of a visit
+  note), M-38 and M-39 (a side effect of the first note on a visit or a customer) and M-F08 (the
+  form's `inFlight` ref) survived the developers' suites and are killed only by QA's added tests; the
+  schema-class mutations M-32..M-34 (a cascading or SET NULL action on a note link) and M-40, M-41
+  (rewrites in revision `0012`) are all killed. Verdicts: QA PROOF HOLDS (at `0dfd22d`, QA's files
+  committed on top as `0b7d8fe`), Invariant Guardian PASS (at `0b7d8fe` with one Low finding, S-01; on
+  the round 1 fix diff `0b7d8fe..4595018`; on the round 2 fix diff `df4295b..2c1ae1b`; at `7286696`
+  after the merge of EKO-4-08, the plan merge checked; S-01 carried over each time), Reviewer PASS
+  (two Low, R-01 and R-02; again at `7286696`, with no finding), Security Auditor PASS (no finding;
+  risk classes auth, personal-data, pipeline and schema). Round 1: CI at `299cd23` was red in
+  "backend unit tests and static checks", step "Lint and types", where `ruff format --check` flagged
+  two missing blank lines, because the developer's local gates run `ruff check` and `mypy` but not the
+  format check; the fix `4595018` inserts the two lines and changes no behavior. Round 2: CI at
+  `df4295b` was red in both runtime jobs on three causes: the eko201 route walk named the literal day
+  2026-11-30, the day CI ran (#298, pre-existing on `main` and fixed there by PR #301); the eko301
+  C34 access-first walk knew no valid body for the three note write operations; and the eko306
+  side-database fixture truncated its tables without `note`, whose foreign keys refuse the truncate.
+  The last two were this task's defects, because the developer's local proof ran the eko403 runtime
+  tests and not the whole runtime selection; the fix `2c1ae1b` (tests only) adds a valid note body per
+  note write operation and `note` to the truncate. QA was not rerun after either round, no mutated
+  mechanism having changed. Step 15 after EKO-4-08 (not a fix round): merging `main` (`f8b982c`)
+  turned 35 note tests red, because EKO-4-08 makes `VisitActions` throw outside a `RefusalScope` and
+  the new visit view rendered it without one; the fix `7286696` (developer-frontend) wraps the view's
+  content in `<RefusalScope visits={found ? [visit] : null}>` and adds the integration test (a 409
+  re-reads the visit once, closes the dialog and shows the refusal on the view; in contrast a 422
+  reads nothing again and keeps the dialog and its typed values; both failed before the fix), and
+  the Invariant Guardian and the Reviewer passed it. CI: at `ceaef71` (`2c1ae1b` with `main` merged)
+  all nine required checks passed, both runtime jobs included. At the merged head `c6e71f6` the PR was merged at 12:49Z while the backend unit tests and both runtime jobs were still running; all nine required checks then completed green, the runtime jobs at 15:45Z and 16:06Z. Recorded exceptions:
+  none. Follow-ups: S-01 (the C35 static check exempts the quoted name `note` through
+  `FIELD_NAMED_TABLES`, so a `table("note", …)`, `Table("note", …)` or `metadata.tables["note"]`
+  construct would go unseen; `NoteRow` and every SQL form are still caught) is #303; the C34 walk
+  counting only customer tables when it checks that a refused request stores nothing (the Guardian's
+  round 2 observation, judged pre-existing with no path to harm) is #304; R-01 (an unsaved note edit
+  is lost without warning when a sibling action re-reads or unmounts the list) is #305; R-02 (the
+  `useNotes` stale-read guard has no test) is #306; F-01 (a note create or edit commits before it
+  checks its read-back, unreachable with this code) is #307; F-02 (the note list disappears until the
+  re-read after a save answers) is #308; process Issue #309 adds `ruff format --check` and the route-
+  and table-walking runtime tests to the local gates; #298, found during the task, was fixed by
+  PR #301. Not proven by this task: the two tests of the integration fix
+  (`frontend/tests/features/visits/eko403-int-visit-view-changes.test.tsx`, the 409 and the 422)
+  were not mutated by QA (accepted at gate 2); the previous release on schema `0012` (only the
+  shipped app before and after the upgrade was run); the containerised composition with Keycloak
+  (in-process app with OIDC-stub tokens only); logs outside the process (the proxy, uvicorn's access
+  log, PostgreSQL's server log); two concurrent edits of one note and a cancel racing a note write
+  (the last committed edit wins, out of scope); a staff name or note text leaking into an unrelated
+  answer (customers, visits, reps), K-02 and K-06 reading the note answers and the logs only; the
+  unknown-key refusal rests on the shared `RequestModel` validator, whose own evidence is EKO-3-02's,
+  and the lone-surrogate refusal on pydantic-core's strict `str`; reassignment (EKO-3-07), for which
+  the planted row stands in; the `rep` requirement against an administrator-only or role-less owner
+  of a visit, refused earlier by the access decision; A-04 (the planted note's create answer) has no
+  dedicated test; the SPA in a real browser and against the running backend (jsdom with stubbed
+  answers under `TZ=America/New_York`), P2 visual fidelity, focus on the new route and screen-reader
+  behaviour; the role-based offer of the visit add form (A-F01) is display only, and on screen a role
+  403 cannot be told apart from `not permitted` (A-F06); lists are unpaged and their behaviour with
+  thousands of notes is unknown. The draft
+  `docs/architecture/decisions/EKO-4-03-notes-adr0003-adr0005-addendum-draft-2026-11-30.md` stays as
+  printed; its accepted text is appended to ADR-0003 and ADR-0005 as dated addenda, and the
+  capability and mutation rows, the qualified EKO-3-08 K-06 row and the sensitive-paths rows of
+  `backend/app/domain/ownership.py`, `backend/tests/support/ownership_checks.py` and
+  `backend/tests/support/retention_checks.py` are in this documentation PR.
