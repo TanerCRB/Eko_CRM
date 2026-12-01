@@ -1506,6 +1506,16 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   paragraph, the EKO-4-02 draft and the dated EKO-4-02 rows stay as printed; the dated note is appended to
   ADR-0003 and the capability and mutation rows are in this documentation PR.
 
+- [ ] **EKO-4-08** — Roll back a visit write whose read-back is empty and re-read visits after a refused change (#283, #284).
+  *Done when:* in `VisitStore._change` and `VisitStore.create` the read-back is checked before commit, and a
+  runtime test that empties it asserts nothing stored (contrast: a normal request stores), QA records the
+  commit-first mutation killed in each; a Vitest test shows a 409 on a visit change reads the visit lists
+  again so the visit shows its current state and actions, in contrast 422 keeps the dialog and values; no
+  change to visit API answers.
+  **Out of scope (explicit):** any change to visit API answers; optimistic updates; success notice;
+  recovery for an empty read-back; visit rules.
+  After EKO-4-02, EKO-4-07.
+
 - [ ] **EKO-4-03** — Let users write notes on visits and customers (#296).
   *Done when:* server and frontend tests prove: a rep adds a note to a visit of its own customer in
   any state and it is linked to the customer with its author; only the author edits a note

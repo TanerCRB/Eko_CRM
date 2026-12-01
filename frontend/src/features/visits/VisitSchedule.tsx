@@ -13,6 +13,7 @@ import {
 } from "../../time/warsaw";
 import { LoadFailed } from "./LoadFailed";
 import { PlanLink } from "./PlanLink";
+import { RefusalScope } from "./RefusalScope";
 import { useVisits } from "./useVisits";
 import { VisitItem } from "./VisitItem";
 
@@ -80,21 +81,23 @@ function Week({ today }: { today: string }) {
         </strong>
       </p>
       <div className="board-scroll" role="region" aria-label={messages.visit.weekBoard}>
-        {state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
-        {state.kind === "failed" ? <LoadFailed onRetry={retry} /> : null}
-        {state.kind === "listed" ? (
-          <div className="week-board">
-            {nextDays(week.first, 7).map((date) => (
-              <Day
-                key={date}
-                heading={messages.visit.dayLabel(formatWeekday(date), formatDayMonth(date))}
-                visits={days.get(date) ?? []}
-                today={date === today}
-                onChanged={retry}
-              />
-            ))}
-          </div>
-        ) : null}
+        <RefusalScope visits={state.kind === "listed" ? state.visits : null}>
+          {state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
+          {state.kind === "failed" ? <LoadFailed onRetry={retry} /> : null}
+          {state.kind === "listed" ? (
+            <div className="week-board">
+              {nextDays(week.first, 7).map((date) => (
+                <Day
+                  key={date}
+                  heading={messages.visit.dayLabel(formatWeekday(date), formatDayMonth(date))}
+                  visits={days.get(date) ?? []}
+                  today={date === today}
+                  onChanged={retry}
+                />
+              ))}
+            </div>
+          ) : null}
+        </RefusalScope>
       </div>
     </>
   );
@@ -104,27 +107,29 @@ function AllVisits({ today }: { today: string }) {
   const { state, retry } = useVisits(null);
   return (
     <section role="region" aria-label={messages.visit.all}>
-      {state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
-      {state.kind === "failed" ? <LoadFailed onRetry={retry} /> : null}
-      {state.kind === "listed" && state.visits.length === 0 ? (
-        <EmptyState
-          title={messages.visit.noVisitsTitle}
-          explanation={messages.visit.noVisitsExplanation}
-          action={<PlanLink />}
-        />
-      ) : null}
-      {state.kind === "listed"
-        ? [...byWarsawDay(state.visits)].map(([date, visits]) => (
-            <div key={date} className="day-group">
-              <Day
-                heading={messages.visit.dayLabel(formatWeekday(date), formatDate(date))}
-                visits={visits}
-                today={date === today}
-                onChanged={retry}
-              />
-            </div>
-          ))
-        : null}
+      <RefusalScope visits={state.kind === "listed" ? state.visits : null}>
+        {state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
+        {state.kind === "failed" ? <LoadFailed onRetry={retry} /> : null}
+        {state.kind === "listed" && state.visits.length === 0 ? (
+          <EmptyState
+            title={messages.visit.noVisitsTitle}
+            explanation={messages.visit.noVisitsExplanation}
+            action={<PlanLink />}
+          />
+        ) : null}
+        {state.kind === "listed"
+          ? [...byWarsawDay(state.visits)].map(([date, visits]) => (
+              <div key={date} className="day-group">
+                <Day
+                  heading={messages.visit.dayLabel(formatWeekday(date), formatDate(date))}
+                  visits={visits}
+                  today={date === today}
+                  onChanged={retry}
+                />
+              </div>
+            ))
+          : null}
+      </RefusalScope>
     </section>
   );
 }

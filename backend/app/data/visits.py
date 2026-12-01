@@ -188,10 +188,11 @@ class VisitStore:
                 )
             )
             found = _find(connection, scope, visit_id)
+            if found is None:
+                # The row this transaction inserted, read back under the same scope; raised
+                # before the commit, so leaving the block rolls the insert back.
+                raise RuntimeError("a planned visit could not be read back")
             connection.commit()
-        if found is None:
-            # The row this transaction inserted, read back under the same scope.
-            raise RuntimeError("a planned visit could not be read back")
         return found
 
     def find(self, scope: VisibilityScope, visit_id: uuid.UUID) -> Visit | None:
@@ -261,10 +262,11 @@ class VisitStore:
             if written is None:
                 return _unchanged(connection, scope, visit_id, now)
             found = _find(connection, scope, written)
+            if found is None:
+                # The row the scoped UPDATE wrote, read back under the same scope and
+                # transaction; raised before the commit, so leaving the block rolls it back.
+                raise RuntimeError("a changed visit could not be read back")
             connection.commit()
-        if found is None:
-            # The row the scoped UPDATE wrote, read back under the same scope and transaction.
-            raise RuntimeError("a changed visit could not be read back")
         return found
 
     def cancel(self, scope: OwnedBy, visit_id: uuid.UUID) -> Visit | None:
