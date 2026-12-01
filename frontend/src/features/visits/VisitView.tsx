@@ -6,6 +6,7 @@ import { formatInstantDate } from "../../time/warsaw";
 import { NotesSection } from "../notes/NotesSection";
 import { holdsRep, useSession } from "../session/sessionContext";
 import { VISITS_PATH } from "./paths";
+import { RefusalScope } from "./RefusalScope";
 import { VisitActions } from "./VisitActions";
 import { shownAddress, timeRange, VisitFlags } from "./VisitItem";
 
@@ -16,7 +17,9 @@ type ViewState = { kind: "loading" } | ReadResult;
 // The add form is offered on a Planned, a Held and a Cancelled visit alike, to a session holding
 // `rep` (A-F01): a visit note is written only by the visit's owner (G-1 A), which the server
 // decides on every add (ADR-0003-C45). The notes are read only once the visit itself was read.
-// Mounted with `key={id}`, so another visit starts from a fresh state.
+// Mounted with `key={id}`, so another visit starts from a fresh state. A change answered here follows
+// EKO-4-08: the RefusalScope holds its dialog and, once a re-read visit no longer offers the change
+// (or the re-read failed), shows the refusal on the view; a re-read keeps the last visit shown.
 export function VisitView({ id }: { id: string }) {
   const [state, setState] = useState<ViewState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -47,32 +50,34 @@ export function VisitView({ id }: { id: string }) {
           {messages.visit.backToVisits}
         </a>
       </p>
-      {state.kind === "found" ? (
-        <>
+      <RefusalScope visits={state.kind === "found" ? [state.visit] : null}>
+        {state.kind === "found" ? (
+          <>
+            <div className="page-heading">
+              <h1>{state.visit.customer.name}</h1>
+              <p>
+                {formatInstantDate(state.visit.starts_at)}, {timeRange(state.visit)}
+              </p>
+            </div>
+            <p className="address">{shownAddress(state.visit)}</p>
+            <VisitFlags visit={state.visit} />
+            <VisitActions
+              visit={state.visit}
+              onChanged={() => {
+                setAttempt((count) => count + 1);
+              }}
+            />
+            <NotesSection owner={{ kind: "visit", visitId: id }} canAdd={holdsRep(session)} />
+          </>
+        ) : (
           <div className="page-heading">
-            <h1>{state.visit.customer.name}</h1>
-            <p>
-              {formatInstantDate(state.visit.starts_at)}, {timeRange(state.visit)}
-            </p>
+            <h1>{messages.visits}</h1>
           </div>
-          <p className="address">{shownAddress(state.visit)}</p>
-          <VisitFlags visit={state.visit} />
-          <VisitActions
-            visit={state.visit}
-            onChanged={() => {
-              setAttempt((count) => count + 1);
-            }}
-          />
-          <NotesSection owner={{ kind: "visit", visitId: id }} canAdd={holdsRep(session)} />
-        </>
-      ) : (
-        <div className="page-heading">
-          <h1>{messages.visits}</h1>
-        </div>
-      )}
-      {state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
-      {state.kind === "notFound" ? <p role="alert">{messages.visit.notFound}</p> : null}
-      {state.kind === "failed" ? <p role="alert">{messages.visit.readFailed}</p> : null}
+        )}
+        {state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
+        {state.kind === "notFound" ? <p role="alert">{messages.visit.notFound}</p> : null}
+        {state.kind === "failed" ? <p role="alert">{messages.visit.readFailed}</p> : null}
+      </RefusalScope>
     </>
   );
 }
