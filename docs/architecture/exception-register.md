@@ -188,3 +188,7 @@ Accepted at gate 2 of EKO-3-12 in [PR #291](https://github.com/TanerCRB/Eko_CRM/
 
 - Exception EKO-3-12/weakening-1 — owner: @TanerCRB — reason: the EKO-3-09 K-06 carrier drops its assertion that no sqlalchemy.engine record below INFO was captured, because K-04 and Definition of done item 4 require that carrier to capture the engine at DEBUG (accepted by the human on 2026-11-29, W-1 A) — blocks again: 2026-12-31
 - Exception EKO-3-12/weakening-2 — owner: @TanerCRB — reason: the EKO-3-09 K-06 carrier's revision assertion names the shipped head constant instead of a fixed literal (G-3 A; accepted by the human on 2026-11-29, W-2 A, kept in the #286 conflict resolution Q-1 A), so a new revision that also bumps that constant no longer turns it red — blocks again: 2026-12-31
+
+Accepted at gate 2 of EKO-4-08 in [PR #300](https://github.com/TanerCRB/Eko_CRM/pull/300):
+
+- Exception EKO-4-08/M-EKO408-23 — owner: @TanerCRB — reason: removing `key={next.id}` on `NextVisit` is an equivalent mutation, because after the fix the next-visit card's subtree holds no per-visit state, so the key guards nothing observable and no test can kill it; accepted 2026-12-01 — blocks again: 2027-06-01
