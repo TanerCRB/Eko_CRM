@@ -13,6 +13,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { CustomerSheet, type SheetDetail } from "../../components/CustomerSheet";
 import { messages } from "../../i18n/pl";
 import { followLink } from "../../routing/location";
+import { CustomerNotes } from "../notes/CustomerNotes";
 import type { CustomerDraft } from "./CustomerForm";
 import { DuplicateWarning } from "./DuplicateWarning";
 import { draftOf, EditCustomer } from "./EditCustomer";
@@ -206,6 +207,7 @@ export function CustomerDetail({ id, created, createdDuplicates }: CustomerDetai
               }}
             />
           ) : null}
+          <CustomerNotes customerId={state.customer.id} />
         </>
       ) : (
         <div className="page-heading">

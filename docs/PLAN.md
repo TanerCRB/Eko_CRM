@@ -1515,3 +1515,14 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   **Out of scope (explicit):** any change to visit API answers; optimistic updates; success notice;
   recovery for an empty read-back; visit rules.
   After EKO-4-02, EKO-4-07.
+
+- [ ] **EKO-4-03** — Let users write notes on visits and customers (#296).
+  *Done when:* server and frontend tests prove: a rep adds a note to a visit of its own customer in
+  any state and it is linked to the customer with its author; only the author edits a note
+  (contrast: the manager cannot edit a rep note, a rep cannot edit the manager note); the manager
+  adds a note to any customer and it is shown as a manager note; cancelling a visit keeps its notes;
+  a rep never reads or writes another rep notes (another rep record answers as non-existent);
+  note text appears in no log line; visits and customers stored earlier read as before.
+  **Out of scope (explicit):** actions (EKO-4-04); reminders (EKO-4-05); archive and reassignment
+  effects on notes (EKO-4-06, EKO-3-07); deleting a note; rich text and history; dashboard; erasure.
+  After EKO-4-02.

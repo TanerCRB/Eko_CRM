@@ -63,7 +63,8 @@ def test_k06_the_only_changing_operations_are_logout_and_customer_create() -> No
     # EKO-3-01 adds customer creation (decision H6-B A on Issue #195); it creates no account.
     # EKO-3-05 adds customer edit, archive and restore (Q-5 on Issue #253); EKO-4-01 visit
     # planning (Issue #268), which creates no account; EKO-4-02 visit edit, reschedule and cancel
-    # (Issue #279), which change no account.
+    # (Issue #279), which change no account; EKO-4-03 note create on a visit and on a customer and
+    # note edit (Issue #296), which change no account.
     assert changing == {
         "POST /api/auth/logout",
         "POST /api/customers",
@@ -74,6 +75,9 @@ def test_k06_the_only_changing_operations_are_logout_and_customer_create() -> No
         "PUT /api/visits/{visit_id}",
         "POST /api/visits/{visit_id}/reschedule",
         "POST /api/visits/{visit_id}/cancel",
+        "POST /api/visits/{visit_id}/notes",
+        "POST /api/customers/{customer_id}/notes",
+        "PUT /api/notes/{note_id}",
     }
 
 

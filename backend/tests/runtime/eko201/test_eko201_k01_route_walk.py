@@ -78,11 +78,17 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
             "end": {"date": WALK_DAY, "time": "13:00"},
         }
     },
+    # EKO-4-03: a note's text for each note create and for the edit.
+    ("POST", "/api/visits/{visit_id}/notes"): {"json": {"text": "Notatka Trasa"}},
+    ("POST", "/api/customers/{customer_id}/notes"): {"json": {"text": "Notatka Trasa"}},
+    ("PUT", "/api/notes/{note_id}"): {"json": {"text": "Notatka Trasa"}},
 }
 CUSTOMER_PARAMETER = "{customer_id}"
 # EKO-4-01: a visit's identifier in its path, and the create that names an owned customer.
 VISIT_PARAMETER = "{visit_id}"
 VISIT_CREATE = ("POST", "/api/visits")
+# EKO-4-03: a note's identifier in its path; the caller's own note on its own customer.
+NOTE_PARAMETER = "{note_id}"
 
 
 def visit_body(customer_id: str) -> dict[str, Any]:
@@ -96,9 +102,12 @@ def call(
     path: str,
     customer_id: str | None = None,
     visit_id: str | None = None,
+    note_id: str | None = None,
 ) -> int:
-    concrete = path.replace(CUSTOMER_PARAMETER, customer_id or str(uuid.uuid4())).replace(
-        VISIT_PARAMETER, visit_id or str(uuid.uuid4())
+    concrete = (
+        path.replace(CUSTOMER_PARAMETER, customer_id or str(uuid.uuid4()))
+        .replace(VISIT_PARAMETER, visit_id or str(uuid.uuid4()))
+        .replace(NOTE_PARAMETER, note_id or str(uuid.uuid4()))
     )
     valid = VALID_BODIES.get((method, path), {})
     if (method, path) == VISIT_CREATE:
@@ -293,14 +302,21 @@ def test_k01_every_protected_operation_answers_per_session_state(
             clock.advance(**EXPIRED)
             stub.refresh_mode = "refuse" if scenario == "refused" else "error"
         owned = visit = None
-        needs_customer = CUSTOMER_PARAMETER in path or VISIT_PARAMETER in path
+        needs_customer = any(
+            p in path for p in (CUSTOMER_PARAMETER, VISIT_PARAMETER, NOTE_PARAMETER)
+        )
         if scenario == "valid" and (needs_customer or (method, path) == VISIT_CREATE):
             owned = existing_customer(browser)
         if scenario == "valid" and VISIT_PARAMETER in path and owned is not None:
             made = browser.send("POST", "/api/visits", **visit_body(owned))
             assert made.status_code == 201, made.text
             visit = made.json()["id"]
-        status = call(browser, method, path, owned, visit)
+        note = None
+        if scenario == "valid" and NOTE_PARAMETER in path and owned is not None:
+            written = browser.send("POST", f"/api/customers/{owned}/notes", json={"text": "Trasa"})
+            assert written.status_code == 201, written.text
+            note = written.json()["id"]
+        status = call(browser, method, path, owned, visit, note)
         if scenario == "valid":
             assert status not in {401, 403, 404, 405, 503}, (method, path, status)
             assert status < 400, (method, path, status)

@@ -308,6 +308,7 @@ def test_k06_no_revision_table_column_index_or_extension_is_added(crm: Crm) -> N
         "customer",
         "customer_contact",
         "login_transaction",
+        "note",
         "schema_revision_lineage",
         "staff_display_name",
         "visit",

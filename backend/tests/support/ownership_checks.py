@@ -16,8 +16,15 @@ import re
 from collections.abc import Mapping
 
 # EKO-4-01 (ADR-0003-C42): the visit table is an owned table, its owner its own `owner_subject`.
-OWNED_MODELS = frozenset({"CustomerRow", "CustomerContactRow", "VisitRow"})
-OWNED_TABLES = frozenset({"customer", "customer_contact", "visit"})
+# EKO-4-03 (ADR-0003-C45): the note table is an owned table, its owner its customer's owner.
+OWNED_MODELS = frozenset({"CustomerRow", "CustomerContactRow", "VisitRow", "NoteRow"})
+OWNED_TABLES = frozenset({"customer", "customer_contact", "visit", "note"})
+# Owned table names that are also the name of a field of another record (the customer contact's
+# `note`, CUS-1, since EKO-3-01, a request field outside `data` and a contact column inside it):
+# the bare name, quoted or as an identifier, is not counted as a reference to the table; its model
+# name and every SQL form still are.
+FIELD_NAMED_TABLES = frozenset({"note"})
+_NAMED_TABLES = OWNED_TABLES - FIELD_NAMED_TABLES
 SCOPE_TYPES = frozenset({"VisibilityScope", "OwnedBy", "AllRecords"})
 SCOPE_PARAMETER = "scope"
 # ADR-0003 addendum of EKO-3-08 (Q-2 A): the closed system-read list, `path:function`. Adding an
@@ -33,7 +40,7 @@ SQL_REFERENCE = re.compile(
 )
 OUTSIDE_REFERENCES = (
     re.compile(r"\b(?:" + "|".join(sorted(OWNED_MODELS)) + r")\b"),
-    re.compile(r"[\"'](?:" + _TABLES + r")[\"']"),
+    re.compile(r"[\"'](?:" + "|".join(sorted(_NAMED_TABLES)) + r")[\"']"),
     SQL_REFERENCE,
 )
 
@@ -46,7 +53,7 @@ def _names(node: ast.AST) -> set[str]:
         elif isinstance(child, ast.Attribute):
             found.add(child.attr)
         elif isinstance(child, ast.Constant) and isinstance(child.value, str):
-            if child.value in OWNED_TABLES or SQL_REFERENCE.search(child.value):
+            if child.value in _NAMED_TABLES or SQL_REFERENCE.search(child.value):
                 found.add("customer")
         elif isinstance(child, ast.alias):
             found.add((child.asname or child.name).rsplit(".", 1)[-1])
@@ -77,7 +84,7 @@ def _module_bindings(tree: ast.Module) -> dict[str, ast.AST]:
 
 def _tainted(tree: ast.Module) -> set[str]:
     """Owned names, and every module-level name or method whose definition reaches one."""
-    tainted = set(OWNED_MODELS | OWNED_TABLES)
+    tainted = set(OWNED_MODELS | _NAMED_TABLES)
     bindings = _module_bindings(tree)
     methods = {
         f.name: f

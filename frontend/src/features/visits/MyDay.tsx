@@ -20,7 +20,7 @@ import { PlanLink } from "./PlanLink";
 import { RefusalScope } from "./RefusalScope";
 import { useVisits } from "./useVisits";
 import { VisitActions } from "./VisitActions";
-import { shownAddress, timeRange, VisitFlags, VisitItem } from "./VisitItem";
+import { OpenVisitLink, shownAddress, timeRange, VisitFlags, VisitItem } from "./VisitItem";
 
 const STRIP_DAYS = 5;
 
@@ -44,6 +44,7 @@ function NextVisit({ visit, onChanged }: { visit: Visit; onChanged: () => void }
       <p className="next-time">{timeRange(visit)}</p>
       <p className="address">{shownAddress(visit)}</p>
       <VisitFlags visit={visit} />
+      <OpenVisitLink visit={visit} />
       <VisitActions visit={visit} onChanged={onChanged} />
     </article>
   );

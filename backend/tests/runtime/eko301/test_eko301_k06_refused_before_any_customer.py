@@ -51,6 +51,10 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
         "start": {"date": "2026-11-30", "time": "12:00"},
         "end": {"date": "2026-11-30", "time": "13:00"},
     },
+    # EKO-4-03: a valid note text for each note create and the edit; no refused caller reaches it.
+    ("POST", "/api/visits/{visit_id}/notes"): {"text": "Notatka Odmowa"},
+    ("POST", f"{CUSTOMERS}/{{customer_id}}/notes"): {"text": "Notatka Odmowa"},
+    ("PUT", "/api/notes/{note_id}"): {"text": "Notatka Odmowa"},
 }
 BODIES: dict[str, dict[str, Any]] = {
     "not-json": {

@@ -74,6 +74,8 @@ export interface VisitPeriodQuery {
 // Not exported, as `EditResult` in customers.ts: the contract check compares every exported type.
 type VisitsResult = { kind: "listed"; visits: Visit[] } | { kind: "failed" };
 
+type ReadResult = { kind: "found"; visit: Visit } | { kind: "notFound" } | { kind: "failed" };
+
 type WallTimeSide = "start" | "end";
 
 // Which field a 422 names. The two DST reasons of ADR-0002-C15 stay apart.
@@ -198,6 +200,23 @@ async function readList(path: `/api/${string}`): Promise<VisitsResult> {
   }
   const visits = parseVisitList(response.body);
   return visits === null ? { kind: "failed" } : { kind: "listed", visits };
+}
+
+// One visit the caller may read, for its own view (EKO-4-03); one outside the caller's scope is
+// answered as one that exists nowhere.
+export async function readVisit(id: string): Promise<ReadResult> {
+  if (!isCustomerId(id)) {
+    return { kind: "notFound" };
+  }
+  const response = await apiRequest(`/api/visits/${id}`);
+  if (response.kind === "ok") {
+    const visit = parseVisit(response.body);
+    return visit === null ? { kind: "failed" } : { kind: "found", visit };
+  }
+  if (response.kind === "failed" && response.status === 404) {
+    return { kind: "notFound" };
+  }
+  return { kind: "failed" };
 }
 
 // Every visit the caller may read, past and future.

@@ -23,6 +23,7 @@ CUSTOMERS = "frontend/src/api/customers.ts"
 REFERENCE = "frontend/src/api/reference.ts"
 REPS = "frontend/src/api/reps.ts"
 VISITS = "frontend/src/api/visits.ts"
+NOTES = "frontend/src/api/notes.ts"
 Document = dict[str, Any]
 Plant = Callable[[Document], None]
 
@@ -139,6 +140,10 @@ def test_eko135_k01_checked_set_is_g_c() -> None:
         # EKO-4-02 (Issue #279, A-5 A, A-6): the edit and reschedule bodies.
         (VISITS, "VisitChangeInput", "VisitChange"),
         (VISITS, "VisitTimesInput", "VisitTimes"),
+        # EKO-4-03 (Issue #296, K-07): the notes client; its result unions are not exported.
+        (NOTES, "NoteInput", "NoteIn"),
+        (NOTES, "Note", "NoteOut"),
+        (NOTES, "NoteList", "NoteList"),
     }
 
 
