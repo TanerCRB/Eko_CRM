@@ -1506,7 +1506,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   paragraph, the EKO-4-02 draft and the dated EKO-4-02 rows stay as printed; the dated note is appended to
   ADR-0003 and the capability and mutation rows are in this documentation PR.
 
-- [ ] **EKO-4-08** — Roll back a visit write whose read-back is empty and re-read visits after a refused change (#283, #284).
+- [x] **EKO-4-08** — Roll back a visit write whose read-back is empty and re-read visits after a refused change (#283, #284).
   *Done when:* in `VisitStore._change` and `VisitStore.create` the read-back is checked before commit, and a
   runtime test that empties it asserts nothing stored (contrast: a normal request stores), QA records the
   commit-first mutation killed in each; a Vitest test shows a 409 on a visit change reads the visit lists
@@ -1515,3 +1515,74 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   **Out of scope (explicit):** any change to visit API answers; optimistic updates; success notice;
   recovery for an empty read-back; visit rules.
   After EKO-4-02, EKO-4-07.
+  **Done 2026-12-01:** merged in [PR #300](https://github.com/TanerCRB/Eko_CRM/pull/300) as `ec24643` on 2026-12-01 by the human, from the
+  operator's account (TanerCRB; the repository has one account, so the gate-2 rule "one person" holds);
+  verified at `7d7a996`, QA's checkpoint of fix round 1, after the round-0 commits judged at `bf4418f` (the
+  developers' checkpoint) and `0c2febd` (QA's); the merged head `e1696a8` adds after `7d7a996` only
+  cost-register rows and a merge of main carrying the #298 fix ([PR #301](https://github.com/TanerCRB/Eko_CRM/pull/301), the eko201 route walk dated on a
+  fixed far-future day), which the Invariant Guardian judged PASS at `d03b039`, and the full CI passed at
+  `e1696a8`, both runtime jobs included. Tests: backend
+  `backend/tests/runtime/eko408/test_eko408_k01_create_with_an_empty_read_back_stores_nothing.py` (K-01, K-06, 3 tests),
+  `backend/tests/runtime/eko408/test_eko408_k02_change_with_an_empty_read_back_stores_nothing.py` (K-02, K-06, 4 tests, edit and
+  reschedule) and QA's `backend/tests/runtime/eko408/test_eko408_qa_another_reps_change_is_rolled_back.py` (the EKO-4-02 M-20
+  re-run asked by the Architect, 4 tests), all on real PostgreSQL 18, the read-back emptied by a
+  `before_cursor_execute` listener on the application's own engine (`backend/tests/runtime/eko408/conftest.py`) that swaps the
+  written visit's identifier in the read-back `SELECT`, so nothing is deleted and no production seam is added;
+  frontend `frontend/tests/features/visits/eko408-k03-refusal-rereads.test.tsx` (K-03, 9 tests),
+  `eko408-k04-no-reread-on-rejection.test.tsx` (K-04, 7 tests), `eko408-k05-refused-dialog-closes-or-stays.test.tsx` (K-05,
+  5 tests), `eko408-r-fix-dialog-follows-visit.test.tsx` (Reviewer R-01..R-03 and A-06, 9 tests), and QA's
+  `eko408-qa-k05-dialog-closes-in-place.test.tsx` (3 tests) and `eko408-qa-r03-answered-change-clears-refusal.test.tsx` (3 tests);
+  K-06 also rests on the unaltered eko401, eko402 and eko407 runtime suites and the OpenAPI contract checks.
+  No existing test was altered. Production change: in `backend/app/data/visits.py` the read-back guard of
+  `VisitStore.create` and `VisitStore._change` runs before `connection.commit()`, so leaving the block
+  uncommitted rolls the write back and the request answers 500 as before; in the SPA the open change and its
+  refusal live in the new `frontend/src/features/visits/RefusalScope.tsx`, one per listed screen, which renders the
+  dialog keyed `visitId:action`, and `useVisits` keeps the last listed answer while the same request is
+  retried. Counts: backend runtime selection eko401+eko402+eko407+eko408 237; frontend 626 tests in 69 files.
+  Gate 1 (2026-11-30): G-1 A with G-1a (a change refused with 409 `visit held`, `visit cancelled`,
+  `restore it first` or with 404 reads the visit lists again; 422, a plain failure and 403 do not), G-2 A with
+  G-2a (after the re-read the open dialog closes when the visit no longer offers its action, the refusal text
+  kept visible, and stays open with the typed values when it still does), G-3 A (the read-back is checked
+  before the commit and the transaction rolls back), G-4 A (the same read-back-after-commit shape in
+  `VisitStore.cancel` and in `CustomerStore` edit, archive and restore is follow-up #297); the scope was
+  locked at fingerprint `7fa45c5`. Gate 2 (2026-12-01): the eight developer assumptions accepted and written
+  into the criteria of #283 as amendment lines (scope re-locked, fingerprint `cfcd076`): backend A-01 (the
+  shared runtime client does not raise, so the K-01 and K-02 tests assert 500 and identify the guard by the
+  exception the request layer logs on `app.main`, its type and exact message) and A-02 ("no row in any scope"
+  is a scope-free count by the identifier taken from the `INSERT`'s own parameters, on a separate
+  connection); frontend A-01 (closing a still-open refused dialog takes its refusal text with it), A-02 (the
+  refusal text outside the dialog stays until the next answered change of any visit in that list, a dialog
+  closed by the user, a new refusal, or leaving the list), A-03 (that text is a focusable `role="alert"`
+  paragraph at the top of the list area, its position not asserted), A-04 (a re-read does not show the
+  loading state; the previous rows stay until the new answer), A-05 (focus after a re-read close goes to the
+  refusal text, after a user close to the opener or to the same action where the visit is now listed, and
+  after a success whose row left the list nowhere, as before) and A-06 (after a re-read that fails and a
+  retry that lists the visit still offering the action, the dialog stays closed and the text stays outside).
+  QA ran 32 mutations (EKO-4-08/M-EKO408-01..32; base `bf4418f` for 01..17 and `fe769f2` for 18..32, 18..23
+  re-running the round-0 frontend mechanisms on the new structure): 31 killed and one surviving,
+  M-EKO408-23 (`key={next.id}` removed from `NextVisit`), an equivalent mutation because after the fix the
+  next-visit card's subtree holds no per-visit state, recorded as exception EKO-4-08/M-EKO408-23. Two
+  mechanisms survived the developers' own tests and are killed only by QA's added files: M-EKO408-15 (the
+  dialog never closed by the re-read, masked in round 0 by the next-visit card's remount) and M-EKO408-30 (an
+  answered 422 or plain failure of another visit no longer clearing the refusal text). M-EKO408-01 is killed
+  only by the K-01 tests and M-EKO408-02 only by the K-02 tests, so each method's fix has its own proof; with
+  the owner condition removed from the change `UPDATE` (M-EKO408-03) another rep's change is now rolled back
+  behind a 500, and only with the commit also moved first (M-EKO408-04) is the other owner's row rewritten.
+  Verdicts: QA PROOF HOLDS (at `bf4418f` and `fe769f2`), Invariant Guardian PASS (at `0c2febd`, at `7d7a996` and on
+  the merge of main at `d03b039`), Security Auditor PASS (at `0c2febd` and `7d7a996`; risk classes auth,
+  personal-data, schema), no finding from either. One fix round: the Reviewer returned STOP at `0c2febd` with
+  R-01 Medium (in My day a refused change whose visit becomes the next-visit card on re-read lost its open
+  dialog and refusal text), R-02 Low (focus dropped to `<body>` after the automatic close) and R-03 Low (the
+  refusal text outside the dialog could outlive later changes), all three fixed in the frontend in round 1
+  (the naming part of R-03, naming the visit in the refusal text, left out by the human's decision); the
+  Reviewer's round-1 verdict at `7d7a996` was PASS with one new R-04 Low (after a successful change whose row
+  leaves the list or moves between the card and the agenda, keyboard focus drops to `<body>`), moved to
+  follow-up #302 at gate 2 with A-05 accepted. Recorded exceptions: EKO-4-08/M-EKO408-23, accepted at gate 2,
+  blocks again 2027-06-01. Not proven by this task: that an empty read-back can happen in production (the
+  tests force it); the same shape in `VisitStore.cancel` and `CustomerStore` (#297); the backend at any
+  isolation other than READ COMMITTED with psycopg and the pool's default rollback on return; the SPA outside
+  jsdom (no real `showModal` top layer, `inert`, focus or screen-reader announcement); the relocation of a
+  dialog between card and agenda in My day only, since the Visits layouts have no such split; the QA R-03
+  tests in My day only, with 403 as the clearing answer not exercised on its own; focus after a successful
+  change whose row leaves the list (#302); a second refusal arriving while a re-read is in flight (Out of
+  scope). The capability and mutation rows and the exception entry are in this documentation PR.
