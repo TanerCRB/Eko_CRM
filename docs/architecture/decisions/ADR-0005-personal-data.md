@@ -1753,3 +1753,39 @@ of
 | Control | Acceptance criterion |
 |---|---|
 | ADR-0005-C24 | With every in-process logger at DEBUG, `sqlalchemy.engine` and its children included, a customer create, edit, read and list, and reads of staff, visit, session and login-transaction rows and of a table no store reads, through an engine built by `Database.from_settings`, leave no marker value in any captured record's message, arguments or attributes; the same run with the protection removed captures a result-row record holding a marker; at INFO the engine's records still hold each statement's SQL text with its parameters hidden; the API answers and every stored row are the same with the protection on and off; the logging configuration names no SQLAlchemy logger. |
+
+### 2026-11-30 — The note author in the reference set; the items of a note; where a staff display name may appear
+
+**Status:** Accepted 2026-11-30 (gate 1 of EKO-4-03, Issue #296).
+
+**What it adds.** From this date:
+
+- The reference set of the addendum of 2026-11-22 is exactly `customer.owner_subject`,
+  `visit.owner_subject` and `note.author_subject`. ADR-0005-C21 holds for each of them. The
+  retention's reference read reads the note table; the closed system-read list is unchanged.
+- **PD-C4** also holds a note's customer and visit links, its creation instant and its manager
+  mark. The note text stays PD-C3. No category is added.
+- `note.customer_id` is `NOT NULL`, with a foreign key to the customer and no cascading action;
+  `note.visit_id` is nullable, with a foreign key to the visit and no cascading action. A note
+  holds no copy of a customer or visit value.
+- **A staff display name appears only** in the manager's reps list, the caller's own session read
+  and a note answer as the name of that note's author, read under the caller's scope for that
+  note. It is never in a log record, an error body, a header or a URL. Adding an answer to this
+  list is a gate-1 decision of the task that adds it, recorded here by addendum.
+
+**New control ADR-0005-C25.** This adds items and rules and restates none, so it is not a
+deviation. Every other rule and control of this decision is unchanged.
+
+**Why.** The addendum of 2026-11-22 has the task that adds a `_subject` column name it at its
+gate 1; without it the author's name is deleted 180 days after its last login while its notes
+still show it. *Classifying columns* has each new column named against an item. A name shown to a
+rep is staff personal data leaving through an answer; until now only a verified capability, not a
+rule, bounded where it may go. Approved by the human at gate 1 of EKO-4-03 on 2026-11-30
+(Issue #296, D-1: every recommendation accepted, Q-D A and Q-G A among them); the text is that of
+[`EKO-4-03-notes-adr0003-adr0005-addendum-draft-2026-11-30.md`](EKO-4-03-notes-adr0003-adr0005-addendum-draft-2026-11-30.md).
+
+**ADR-0005-C25.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0005-C25 | With a marker display name, in NFC and NFD, in the copy of a note's author: across every note create, edit, read and list, successful and refused, by reps A and B, a caller holding `manager`, one holding `rep` and `manager`, an administrator-only and a role-less caller, the marker appears only as the author name of that note in an answer to a caller whose scope holds the note, and in no other answer, error body, header, URL or in-process log record at DEBUG; an author with no copy, or a copy holding no name, gives that note's answer no name; no note answer carries a staff subject; rewriting the copy's `rep` item changes no note answer; `note.author_subject` is in the reference set held in the code and in the test. |
