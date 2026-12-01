@@ -201,12 +201,38 @@ class VisitRow(Base):
     cancelled: Mapped[bool] = mapped_column(Boolean, server_default=false())
 
 
+class NoteRow(Base):
+    """A note on a visit or a customer (NOT-1, NOT-2); an owned table whose owner is its customer's
+    owner, applied by join: it stores no owner of its own (ADR-0003-C45). Revision 0012. Read and
+    written only through `app.data.notes`, under a scope.
+
+    `id` is a UUIDv4 the application generates (ADR-0006). No column has a default: the creation
+    instant comes from the application's clock (ADR-0002-C13), the mark from the caller.
+    """
+
+    __tablename__ = "note"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    # Never null, no cascading action: erasure finds every note by customer (ADR-0005-C14).
+    customer_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("customer.id"), index=True)
+    # NULL for a customer-level note; no cascading action, so no visit change removes a note.
+    visit_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("visit.id"), index=True)
+    # The writing caller's subject, stored as received and compared exactly (ADR-0003).
+    author_subject: Mapped[str] = mapped_column(Text(collation="C"))
+    # Trimmed NFC, at most 10 000 characters (G-3 A, G-9 A); PD-C3.
+    text: Mapped[str] = mapped_column(Text)
+    # Whether the token verified for the writing request held `manager` (G-7 A); shown only.
+    by_manager: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 __all__ = [
     "AppSession",
     "Base",
     "CustomerContactRow",
     "CustomerRow",
     "LoginTransaction",
+    "NoteRow",
     "SchemaRevisionLineage",
     "StaffDisplayNameRow",
     "VisitRow",

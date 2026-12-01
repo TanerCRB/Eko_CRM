@@ -30,6 +30,15 @@ class OwnedBy:
 
 VisibilityScope = AllRecords | OwnedBy
 
+
+@dataclass(frozen=True)
+class AuthoredBy:
+    """The notes whose author is `subject`, compared byte-wise: the condition a note edit adds to
+    the caller's note scope (ADR-0003-C46). It never widens a scope."""
+
+    subject: str
+
+
 # ADR-0003 addendum of EKO-3-04 (Q-3 A): the OpenID Connect bound on `sub`, printable ASCII only.
 OWNER_LIMIT = 255
 OWNER_SUBJECT = re.compile(rf"[\x21-\x7e]{{1,{OWNER_LIMIT}}}")
@@ -85,6 +94,26 @@ def not_permitted_scope(caller: Caller) -> AllRecords | None:
     never told whether such a record exists."""
     scope = visibility_scope(caller)
     return scope if isinstance(scope, AllRecords) else None
+
+
+def visit_note_scope(caller: Caller) -> OwnedBy:
+    """Writing a note on a visit needs `rep`, and the visit is selected under the caller's own
+    records for every caller, `manager` included: the visibility scope never decides which visit a
+    note may be written on (ADR-0003-C45, ACC-5, gate 1 G-1 A)."""
+    return creation_scope(caller)
+
+
+def note_scope(caller: Caller) -> VisibilityScope:
+    """Reading a note, writing one on a customer, and the scope a note edit is judged under: the
+    visibility scope, applied to the note's customer's owner, never to its author or its visit's
+    owner (ADR-0003-C45). A caller holding `manager`, with or without `rep`, reaches every
+    customer; a rep without `manager` its own."""
+    return visibility_scope(caller)
+
+
+def note_authorship(caller: Caller) -> AuthoredBy:
+    """Only a note's author changes it, whatever its roles: authorship, not role (ADR-0003-C46)."""
+    return AuthoredBy(caller.subject)
 
 
 def owner_filter(raw: str) -> str | None:

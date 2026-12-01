@@ -1,7 +1,9 @@
 import type { Visit } from "../../api/visits";
 import { StatusBadge } from "../../components/StatusBadge";
 import { messages } from "../../i18n/pl";
+import { followLink } from "../../routing/location";
 import { formatInstantTime } from "../../time/warsaw";
+import { visitPath } from "./paths";
 import { VisitActions } from "./VisitActions";
 import "../../styles/visits.css";
 
@@ -33,6 +35,24 @@ export function VisitFlags({ visit }: { visit: Visit }) {
   );
 }
 
+// The way to one visit's own view, where its notes are (EKO-4-03); offered in every state, since a
+// Cancelled visit's notes stay and take new ones (VIS-12, K-07). A link, not an action on the visit.
+export function OpenVisitLink({ visit }: { visit: Visit }) {
+  const path = visitPath(visit.id);
+  return (
+    <a
+      className="text-link"
+      href={path}
+      aria-label={messages.visit.actionOn(messages.visit.open, visit.customer.name, timeRange(visit))}
+      onClick={(event) => {
+        followLink(event, path);
+      }}
+    >
+      {messages.visit.open}
+    </a>
+  );
+}
+
 interface VisitItemProps {
   visit: Visit;
   // The heading level of the customer name, one below the list's own heading.
@@ -51,6 +71,7 @@ export function VisitItem({ visit, level = 3, onChanged }: VisitItemProps) {
         <Heading>{visit.customer.name}</Heading>
         <p>{shownAddress(visit)}</p>
         <VisitFlags visit={visit} />
+        <OpenVisitLink visit={visit} />
         <VisitActions visit={visit} onChanged={onChanged} />
       </div>
     </li>

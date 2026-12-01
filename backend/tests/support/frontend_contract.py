@@ -35,6 +35,7 @@ COUNTRY_FILE = "frontend/src/api/countries.ts"
 REFERENCE = "frontend/src/api/reference.ts"
 REPS = "frontend/src/api/reps.ts"
 VISITS = "frontend/src/api/visits.ts"
+NOTES = "frontend/src/api/notes.ts"
 REQUEST, RESPONSE = "request", "response"
 # EKO-3-04 (Q-6 A): the query parameters a frontend type says it sends. Judged as a request, except
 # that an optional parameter it does not send passes: a query parameter left out is just absent.
@@ -93,6 +94,11 @@ CHECKED: tuple[Pair, ...] = (
     # cancel has no body; `Visit` above carries the new `moved` and the `cancelled` state.
     Pair(VISITS, "VisitChangeInput", "VisitChange", REQUEST),
     Pair(VISITS, "VisitTimesInput", "VisitTimes", REQUEST),
+    # EKO-4-03 (Issue #296, K-07): the notes client. Its result unions are not exported, and its
+    # 422 is the shared HTTPValidationError, already checked as `ValidationProblem`.
+    Pair(NOTES, "NoteInput", "NoteIn", REQUEST),
+    Pair(NOTES, "Note", "NoteOut", RESPONSE),
+    Pair(NOTES, "NoteList", "NoteList", RESPONSE),
 )
 
 # K-03: exported types with no schema behind them, keyed by file and name. Adding one is an edit
