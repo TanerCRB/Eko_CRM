@@ -9,6 +9,7 @@ record outside the scope is never loaded.
 import re
 from dataclasses import dataclass
 
+from app.domain.actions import CLOSING, ActionStatus
 from app.domain.caller import Caller, Role
 
 
@@ -35,6 +36,33 @@ VisibilityScope = AllRecords | OwnedBy
 class AuthoredBy:
     """The notes whose author is `subject`, compared byte-wise: the condition a note edit adds to
     the caller's note scope (ADR-0003-C46). It never widens a scope."""
+
+    subject: str
+
+
+@dataclass(frozen=True)
+class ActionOwner:
+    """Who a new action's owner is (ACT-1, ADR-0003-C47): the caller's `subject`, or, when
+    `of_customer`, the scope owner of the note's customer, read in the statement that inserts the
+    action. Never a request value."""
+
+    subject: str
+    of_customer: bool
+
+
+@dataclass(frozen=True)
+class StatusChanger:
+    """The condition a status change adds to the caller's action scope (ADR-0003-C48): when
+    `owner_only`, the action's `owner_subject` must be `subject`. It never widens a scope."""
+
+    subject: str
+    owner_only: bool
+
+
+@dataclass(frozen=True)
+class ActionEditor:
+    """The condition an edit adds to the caller's action scope (ADR-0003-C49): the action's owner
+    and its author must both be `subject`. It never widens a scope."""
 
     subject: str
 
@@ -114,6 +142,36 @@ def note_scope(caller: Caller) -> VisibilityScope:
 def note_authorship(caller: Caller) -> AuthoredBy:
     """Only a note's author changes it, whatever its roles: authorship, not role (ADR-0003-C46)."""
     return AuthoredBy(caller.subject)
+
+
+def action_scope(caller: Caller) -> VisibilityScope:
+    """Reading an action or its history, and the scope a status change or an edit is judged under:
+    the visibility scope, applied to the action's customer's owner by join, never to the action's
+    own `owner_subject` or its author (ADR-0003-C47, G-6 A, Q-A A)."""
+    return visibility_scope(caller)
+
+
+def action_owner(caller: Caller) -> ActionOwner:
+    """A new action's owner (ACT-1): the caller, unless the token verified for this request holds
+    `manager`; then the owner of the note's customer (ADR-0003-C47, G-3 A). The note an action is
+    created from is selected under `note_scope` and `note_authorship`, so only its author creates
+    one."""
+    return ActionOwner(caller.subject, of_customer=caller.has_manager_rights)
+
+
+def status_changer(caller: Caller, target: ActionStatus) -> StatusChanger:
+    """The action's owner makes every glossary transition, whatever its roles; a caller holding
+    `manager` that is not the owner only Done or Cancelled; any other caller inside the scope none
+    (ADR-0003-C48, G-3 A, G-4 A)."""
+    return StatusChanger(
+        caller.subject, owner_only=not (caller.has_manager_rights and target in CLOSING)
+    )
+
+
+def action_editor(caller: Caller) -> ActionEditor:
+    """Only a caller that is both the action's owner and its author edits it, whatever its roles
+    (ADR-0003-C49, G-2 A, G-9 A)."""
+    return ActionEditor(caller.subject)
 
 
 def owner_filter(raw: str) -> str | None:

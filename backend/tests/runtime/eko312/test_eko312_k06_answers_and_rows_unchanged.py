@@ -44,6 +44,8 @@ from tests.support.pg_instance import BACKEND, Postgres
 pytestmark = [pytest.mark.runtime, pytest.mark.usefixtures("clean_copies")]
 
 SHIPPED_TABLES = [
+    "action",
+    "action_status_change",
     "alembic_version",
     "app_session",
     "customer",

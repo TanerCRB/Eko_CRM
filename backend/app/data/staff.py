@@ -18,7 +18,14 @@ from sqlalchemy import Connection, delete, exists, func, not_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.data.database import Database
-from app.data.models import CustomerRow, NoteRow, StaffDisplayNameRow, VisitRow
+from app.data.models import (
+    ActionRow,
+    ActionStatusChangeRow,
+    CustomerRow,
+    NoteRow,
+    StaffDisplayNameRow,
+    VisitRow,
+)
 from app.data.sessions import StorageUnavailable
 from app.domain.staff import Rep
 
@@ -27,8 +34,16 @@ logger = logging.getLogger(__name__)
 # ADR-0005 addendum of EKO-3-08: the columns whose subject keeps a copy. A column holding a staff
 # subject is named `*_subject` and is added here in the release that adds it (ADR-0005-C20);
 # EKO-4-01 adds the visit owner (its ADR-0005 addendum, section 5); EKO-4-03 the note author (its
-# ADR-0005 addendum, ADR-0005-C21).
-REFERENCE_SET = (CustomerRow.owner_subject, VisitRow.owner_subject, NoteRow.author_subject)
+# ADR-0005 addendum, ADR-0005-C21); EKO-4-04 the action's owner and author and the status change's
+# changer (its ADR-0005 addendum, ADR-0005-C26).
+REFERENCE_SET = (
+    CustomerRow.owner_subject,
+    VisitRow.owner_subject,
+    NoteRow.author_subject,
+    ActionRow.owner_subject,
+    ActionRow.author_subject,
+    ActionStatusChangeRow.changer_subject,
+)
 
 
 @contextmanager

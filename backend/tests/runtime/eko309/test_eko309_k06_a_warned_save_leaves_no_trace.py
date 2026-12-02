@@ -303,6 +303,8 @@ def test_k06_no_revision_table_column_index_or_extension_is_added(crm: Crm) -> N
     ]
     tables = crm.pg.rows("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")
     assert sorted(str(name) for (name,) in tables) == [
+        "action",
+        "action_status_change",
         "alembic_version",
         "app_session",
         "customer",

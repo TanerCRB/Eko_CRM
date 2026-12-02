@@ -24,6 +24,7 @@ REFERENCE = "frontend/src/api/reference.ts"
 REPS = "frontend/src/api/reps.ts"
 VISITS = "frontend/src/api/visits.ts"
 NOTES = "frontend/src/api/notes.ts"
+ACTIONS = "frontend/src/api/actions.ts"
 Document = dict[str, Any]
 Plant = Callable[[Document], None]
 
@@ -144,6 +145,13 @@ def test_eko135_k01_checked_set_is_g_c() -> None:
         (NOTES, "NoteInput", "NoteIn"),
         (NOTES, "Note", "NoteOut"),
         (NOTES, "NoteList", "NoteList"),
+        # EKO-4-04 (Issue #312, K-05, K-06): the actions client; it sends no edit.
+        (ACTIONS, "ActionInput", "ActionCreate"),
+        (ACTIONS, "ActionStatusInput", "ActionStatusIn"),
+        (ACTIONS, "Action", "ActionOut"),
+        (ACTIONS, "ActionList", "ActionList"),
+        (ACTIONS, "ActionStatusChange", "ActionStatusChangeOut"),
+        (ACTIONS, "ActionHistory", "ActionHistory"),
     }
 
 
