@@ -5,6 +5,7 @@ import { Button } from "../../components/Button";
 import { messages } from "../../i18n/pl";
 import { useSession } from "../session/sessionContext";
 import { ActionHistoryPanel } from "./ActionHistoryPanel";
+import { BADGE } from "./badge";
 import { offeredTransitions } from "./transitions";
 
 type ChangeResult = Awaited<ReturnType<typeof changeActionStatus>>;
@@ -55,7 +56,16 @@ export function ActionItem({ action, onChanged }: ActionItemProps) {
   }
 
   return (
-    <ActionCard action={action}>
+    <ActionCard
+      description={action.description}
+      status={BADGE[action.status]}
+      statusLabel={messages.action.status[action.status]}
+      dueDate={action.due_date}
+      overdue={action.overdue}
+      ownerName={action.owner_name}
+      authorName={action.author_name}
+      byManager={action.by_manager}
+    >
       {refusal === null ? null : (
         <p role="alert" className="form-alert">
           {REFUSALS[refusal]}

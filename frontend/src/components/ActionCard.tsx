@@ -1,55 +1,61 @@
 import { useId, type ReactNode } from "react";
-import type { Action } from "../api/actions";
 import { messages } from "../i18n/pl";
-import { formatDate } from "../time/warsaw";
+import { formatDate, type CalendarDate } from "../time/warsaw";
 import { StatusBadge, type ActionStatus } from "./StatusBadge";
 import "../styles/components.css";
 
-// The badge's P2 names for the API's status values.
-const BADGE: Record<Action["status"], ActionStatus> = {
-  to_do: "todo",
-  in_progress: "progress",
-  done: "done",
-  cancelled: "cancelled",
-};
-
 interface ActionCardProps {
-  action: Action;
+  description: string;
+  status: ActionStatus;
+  // The status as display text, named by the feature that knows the record's vocabulary.
+  statusLabel: string;
+  // A Europe/Warsaw calendar date `YYYY-MM-DD`, shown by warsaw.ts only; `null` when none.
+  dueDate: CalendarDate | null;
+  // Shown as given, never computed here (ACT-3).
+  overdue: boolean;
+  // `null` when no display name is given: the fixed fallback is shown instead.
+  ownerName: string | null;
+  authorName: string | null;
+  // The stored manager mark, shown and never decided on (ACC-6).
+  byManager: boolean;
   // What the feature offers on this action (status control, history), decided outside the card.
   children?: ReactNode;
 }
 
 // P2 FollowUpCard: description, status, due day, Overdue mark, owner and author, and the manager
-// mark. Every value is the server's and is shown, never decided: the due day goes through
-// warsaw.ts only, the Overdue mark and the manager mark follow their flags. Every value is a text
-// child, so markup in a description is shown, never interpreted. Presentational: it reads no data.
-export function ActionCard({ action, children }: ActionCardProps) {
+// mark. Every value is a text child, so markup in a description is shown, never interpreted.
+// Presentational: it reads no data and knows no wire shape (ADR-0001), as NoteCard.
+export function ActionCard({
+  description,
+  status,
+  statusLabel,
+  dueDate,
+  overdue,
+  ownerName,
+  authorName,
+  byManager,
+  children,
+}: ActionCardProps) {
   const titleId = useId();
-  const owner = action.owner_name ?? messages.action.unknownPerson;
-  const author = action.author_name ?? messages.action.unknownPerson;
+  const owner = ownerName ?? messages.action.unknownPerson;
+  const author = authorName ?? messages.action.unknownPerson;
   return (
     <article className="action-card" aria-labelledby={titleId}>
       <h3 id={titleId} className="action-description">
-        {action.description}
+        {description}
       </h3>
       <div className="action-card-header">
-        <StatusBadge
-          state={BADGE[action.status]}
-          label={messages.action.status[action.status]}
-          presentation="action"
-        />
-        {action.overdue ? <span className="overdue-mark">{messages.action.overdue}</span> : null}
+        <StatusBadge state={status} label={statusLabel} presentation="action" />
+        {overdue ? <span className="overdue-mark">{messages.action.overdue}</span> : null}
       </div>
       <small className="action-due">
-        {action.due_date === null
-          ? messages.action.noDueDate
-          : messages.action.due(formatDate(action.due_date))}
+        {dueDate === null ? messages.action.noDueDate : messages.action.due(formatDate(dueDate))}
       </small>
       <small className="action-people">
         <span>{messages.action.owner(owner)}</span>
         {" · "}
         <span>{messages.action.author(author)}</span>
-        {action.by_manager ? (
+        {byManager ? (
           <>
             {" "}
             <span className="manager-label">{messages.action.managerMark}</span>
