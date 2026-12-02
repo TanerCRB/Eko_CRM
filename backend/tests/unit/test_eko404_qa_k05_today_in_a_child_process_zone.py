@@ -35,7 +35,7 @@ instants = [
 ]
 dues = [date(2026, 12, 31)] * 2 + [date(2026, 7, 14)] * 2 + [date(2026, 7, 13)]
 late = datetime(2026, 7, 14, 23, 30, tzinfo=UTC).timestamp()
-print(json.dumps({
+print(json.dumps({  # leftovers-allow: the child process reports its result on stdout
     "today": [warsaw.today_of(i).isoformat() for i in instants],
     "overdue": [
         is_overdue(d, ActionStatus.TO_DO, warsaw.today_of(i)) for i, d in zip(instants, dues)
