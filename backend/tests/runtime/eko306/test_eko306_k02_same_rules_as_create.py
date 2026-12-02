@@ -51,7 +51,9 @@ def side_database(pg: Postgres) -> str:
 @pytest.fixture
 def side(pg: Postgres, side_database: str) -> Iterator[str]:
     with connect_to(pg, side_database) as connection:
-        connection.execute("TRUNCATE note, visit, customer_contact, customer")
+        connection.execute(
+            "TRUNCATE action_status_change, action, note, visit, customer_contact, customer"
+        )
     yield side_database
 
 
