@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-02",
+  "task": "EKO-4-04",
+  "phase": "verification",
+  "role": "invariant-guardian",
+  "model": "claude-opus-5-5",
+  "invocation": "registered",
+  "roles": "1c81f3eb0904c500c9443cc3b27b7d615e49bf07",
+  "complexity": "Low",
+  "agentId": "a9fb5ffa991202f18",
+  "tokens": 88813,
+  "tokenSplit": {
+    "input": 8,
+    "output": 2904,
+    "cacheWrite": 25564,
+    "cacheRead": 60337
+  },
+  "tokensSource": "transcript",
+  "measured": "record",
+  "toolCalls": 4,
+  "seconds": 44,
+  "fixRound": 2,
+  "reworkCause": "Re-verification of the fix-round-2 diff (eko306 k02 TRUNCATE fixture missed the new action tables; red runtime CI on PR 314). Catchable by the developer self-check: the full runtime suite was not run before handoff.",
+  "notes": "invariant-guardian - opus (hard: evaluator); fix diff 536805e..93c59cf, PASS, 0 findings."
+}
