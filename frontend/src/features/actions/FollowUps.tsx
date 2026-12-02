@@ -7,7 +7,7 @@ import { useActions } from "./useActions";
 // manager all, with the owner on each card), in the server's order (D-1). The status, Overdue
 // and marks on each card are the server's; after a change the list is read again.
 export function FollowUps() {
-  const { state, reread } = useActions({ kind: "session" });
+  const { state, reread, refresh } = useActions({ kind: "session" });
   const [notice, setNotice] = useState<string | null>(null);
   return (
     <>
@@ -23,6 +23,7 @@ export function FollowUps() {
       <ActionsList
         state={state}
         reread={reread}
+        refresh={refresh}
         label={messages.action.list}
         empty={{ title: messages.action.emptyTitle, explanation: messages.action.emptyExplanation }}
         notFound={messages.action.loadFailed}

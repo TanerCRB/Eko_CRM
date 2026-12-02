@@ -23,13 +23,16 @@ interface ActionItemProps {
   action: Action;
   // Called once the server accepted a change; the screen reads its list again.
   onChanged: () => void;
+  // Called with the refusal's text when the server says the shown status or scope is stale (409,
+  // 404); the list is read again while this card stays mounted and keeps the message (R-01).
+  onStale: (text: string) => void;
 }
 
 // One action with the status changes offered to this session and its history on request. One
 // change per click: while one is pending a further click, a double click included, is dropped
-// (the ref holds before React renders the disabled buttons). A refusal stays on this card, and the
-// action is shown as last answered.
-export function ActionItem({ action, onChanged }: ActionItemProps) {
+// (the ref holds before React renders the disabled buttons). A refusal stays on this card; a 409 or
+// 404 also has the list read again, so the card shows the stored status and what it offers.
+export function ActionItem({ action, onChanged, onStale }: ActionItemProps) {
   const session = useSession();
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -53,6 +56,9 @@ export function ActionItem({ action, onChanged }: ActionItemProps) {
       return;
     }
     setRefusal(result.kind);
+    if (result.kind === "transitionRefused" || result.kind === "notFound") {
+      onStale(REFUSALS[result.kind]);
+    }
   }
 
   return (

@@ -32,7 +32,7 @@ export function NoteActions({ note }: { note: Note }) {
 }
 
 function NoteActionsRegion({ note }: { note: Note }) {
-  const { state, reread } = useActions({ kind: "note", noteId: note.id });
+  const { state, reread, refresh } = useActions({ kind: "note", noteId: note.id });
   const [notice, setNotice] = useState<string | null>(null);
 
   function saved(text: string) {
@@ -58,6 +58,7 @@ function NoteActionsRegion({ note }: { note: Note }) {
       <ActionsList
         state={state}
         reread={reread}
+        refresh={refresh}
         label={messages.action.noteList}
         empty={{
           title: messages.action.noteEmptyTitle,

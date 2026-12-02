@@ -7,21 +7,39 @@ export type ActionsState = { kind: "loading" } | ActionsResult;
 // What a list of actions hangs from: the session (Follow-ups, G-12 A) or one note.
 export type ActionsSource = { kind: "session" } | { kind: "note"; noteId: string };
 
+interface Request {
+  attempt: number;
+  // Whether the last answer stays shown until this attempt's answer arrives.
+  keepShown: boolean;
+}
+
+interface Answer {
+  source: string;
+  attempt: number;
+  result: ActionsResult;
+}
+
 // One read per attempt, kept with the request it answers, so a late answer to an older read never
-// shows. The actions live here only, never in a global store or the browser's storage, and go
-// with the screen (ADR-0005), as the notes in useNotes.ts.
-export function useActions(source: ActionsSource): { state: ActionsState; reread: () => void } {
-  const [attempt, setAttempt] = useState(0);
-  const [answer, setAnswer] = useState<{ key: string; result: ActionsResult } | null>(null);
+// shows. `reread` shows loading until it is answered; `refresh` keeps the last answer on screen
+// meanwhile, so the cards stay mounted and keep what they show (a refusal's message, R-01). The
+// actions live here only, never in a global store or the browser's storage (ADR-0005).
+export function useActions(source: ActionsSource): {
+  state: ActionsState;
+  reread: () => void;
+  refresh: () => void;
+} {
+  const [request, setRequest] = useState<Request>({ attempt: 0, keepShown: false });
+  const [answer, setAnswer] = useState<Answer | null>(null);
   const noteId = source.kind === "note" ? source.noteId : null;
-  const key = `${noteId ?? "session"}|${String(attempt)}`;
+  const sourceKey = noteId ?? "session";
+  const { attempt } = request;
 
   useEffect(() => {
     let current = true;
     const load = noteId === null ? listActions() : listNoteActions(noteId);
     void load.then((result) => {
       if (current) {
-        setAnswer({ key: `${noteId ?? "session"}|${String(attempt)}`, result });
+        setAnswer({ source: noteId ?? "session", attempt, result });
       }
     });
     return () => {
@@ -29,10 +47,17 @@ export function useActions(source: ActionsSource): { state: ActionsState; reread
     };
   }, [noteId, attempt]);
 
+  const shown =
+    answer !== null &&
+    answer.source === sourceKey &&
+    (answer.attempt === attempt || request.keepShown);
   return {
-    state: answer?.key === key ? answer.result : { kind: "loading" },
+    state: shown ? answer.result : { kind: "loading" },
     reread: () => {
-      setAttempt((count) => count + 1);
+      setRequest((last) => ({ attempt: last.attempt + 1, keepShown: false }));
+    },
+    refresh: () => {
+      setRequest((last) => ({ attempt: last.attempt + 1, keepShown: true }));
     },
   };
 }
