@@ -24,8 +24,8 @@ from tests.runtime.eko304.test_eko304_k06_literal_input_no_echo import (
     backend_records,
     logged_text,
 )
-from tests.runtime.eko305.conftest import archive, snapshot
 from tests.runtime.eko305.conftest import edit as edit_customer
+from tests.runtime.eko305.conftest import read_json, snapshot
 from tests.runtime.eko401.conftest import (
     customer,
     planned_id,
@@ -39,6 +39,7 @@ from tests.runtime.eko401.test_eko401_k07_writes_only_the_visit_no_call_no_value
     outbound,
 )
 from tests.runtime.eko402.conftest import DAY, cancel, change_body, edit, reschedule, times_body
+from tests.runtime.eko406.conftest import plant_archived
 from tests.support import log_lines as ll
 
 pytestmark = pytest.mark.runtime
@@ -88,7 +89,10 @@ class Scene:
         assert cancel(self.rep_a, self.cancelled).status_code == 200
         archived = customer(self.rep_a, "Gospodarstwo Archiwalne 402")
         self.on_archived = planned_id(self.rep_a, visit_body(archived))
-        assert archive(self.rep_a, archived).status_code == 200
+        # Archived past the application, so the visit stays Planned and its refusals are the
+        # archived customer's: since EKO-4-06 the archive would cancel it (A-3 A).
+        plant_archived(crm.pg, archived, datetime(2026, 11, 30, 7, 30, tzinfo=UTC))
+        assert read_json(self.rep_a, archived)["archived"] is True
         self.of_b = planned_id(self.rep_b, visit_body(customer(self.rep_b, "Gospodarstwo B 402")))
 
     def others(self) -> dict[str, str]:

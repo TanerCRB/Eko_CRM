@@ -22,7 +22,7 @@ const ARCHIVE_TITLE = "Zarchiwizować tego klienta?";
 const ARCHIVE_FAILED = "Nie udało się zarchiwizować klienta. Spróbuj ponownie.";
 const RESTORE_FAILED = "Nie udało się przywrócić klienta. Spróbuj ponownie.";
 const ARCHIVED_NOTICE = "Klient zarchiwizowany. Możesz go przywrócić.";
-const RESTORED_NOTICE = "Klient przywrócony. Jest znowu na liście aktywnych klientów.";
+const RESTORED_NOTICE = "Klient przywrócony. Jest znowu na liście aktywnych klientów. Anulowane wizyty i akcje nie zostały wznowione.";
 const ACTIVE_STATE = "Klient aktywny";
 const ARCHIVED_STATE = "Klient zarchiwizowany";
 
