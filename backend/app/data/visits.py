@@ -14,6 +14,10 @@ is judged on the row that statement selects, in the transaction that writes it; 
 wrote nothing is the reason asked, under the same scope, so another owner's visit is missing
 whatever its state.
 
+The one write that selects visits by their customer is the cancellation an archive makes
+(EKO-4-06, ADR-0003-C51): a statement that commits nothing, run in the archive's transaction by
+`app.data.customers`, under the archive's customer scope rather than the visit's own owner.
+
 A period arrives as two instants, already computed from Europe/Warsaw dates by
 `app.domain.warsaw`; no time-zone arithmetic happens in SQL (ADR-0002-C8). Identifiers are UUIDv4
 values generated here, never by the database (ADR-0006). Nothing here reads a clock: the state is
@@ -144,6 +148,36 @@ def _unchanged(
         return NotChanged.HELD
     # Inside the scope, neither cancelled nor Held: only the customer's state failed.
     return NotChanged.ARCHIVED
+
+
+def _customer_visible(scope: VisibilityScope) -> ColumnElement[bool]:
+    """The customer scope, on the customer's own owner: the scope of an archive (C51)."""
+    if isinstance(scope, AllRecords):
+        return true()
+    return CustomerRow.owner_subject == scope.subject
+
+
+def cancel_on_archive(
+    connection: Connection, scope: VisibilityScope, customer_id: uuid.UUID, at: datetime
+) -> None:
+    """In the open transaction of the archive that moved `customer_id` from active to archived,
+    `cancelled` set on every visit of that customer not cancelled and ending after `at` (Planned
+    at that instant, under way included), whoever owns the visit; nothing else of the row is
+    written and nothing is committed here (ADR-0003-C51, Q-C A). The customer is selected under
+    the archive's own scope in the same statement, never under the visit's owner (C44 governs only
+    a visit named by identifier)."""
+    if at.utcoffset() is None:
+        raise ValueError("an instant needs its offset")
+    connection.execute(
+        update(VisitRow)
+        .where(
+            VisitRow.customer_id == customer_id,
+            VisitRow.cancelled.is_(False),
+            VisitRow.ends_at > at,
+            exists().where(CustomerRow.id == VisitRow.customer_id, _customer_visible(scope)),
+        )
+        .values(cancelled=True)
+    )
 
 
 class VisitStore:
