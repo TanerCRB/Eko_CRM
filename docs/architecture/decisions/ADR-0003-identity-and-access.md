@@ -1629,3 +1629,71 @@ Restating an accepted control is a declared deviation, following the addenda of 
 | ADR-0003-C45 | With customers, visits and notes of reps A and B stored, notes of a caller holding `manager` on A's customer, and a visit of rep A planted on a customer rep B owns, with a note on it: every note read and list answers a caller holding `rep` without `manager` exactly the notes of the customers it owns, of every author, the manager's notes on them included, and a caller holding `manager` every note; B lists the planted note and no note list answers it to A; another owner's customer or visit named in a note list, or another owner's customer's note named by identifier, answers equal to the same request on a well-formed identifier that exists nowhere (status, body, headers other than `Eko-Correlation-Id`); a note on a visit is created only by a caller holding `rep` on a visit whose `owner_subject` is its subject: a rep naming another owner's visit gets the missing-visit answer, a caller holding `rep` and `manager` naming it gets 403 `{"detail":"not permitted"}`, a caller holding `manager` without `rep` gets 403, and nothing is stored; a note on a customer is created by a caller holding `rep` on a customer it owns and by a caller holding `manager`, with or without `rep`, on any customer, and a rep naming another owner's customer gets the missing-customer answer and nothing is stored; a note on a Planned, Held, cancelled or Moved visit and on an archived customer is stored as any other; every stored note's customer is the named visit's `customer_id`, its `author_subject` the caller's subject, and its mark set exactly when the caller's verified token held `manager`; a body naming an author, a customer, a visit, a mark or a time is a 422 and stores nothing; a mark rewritten in the database changes no answer but the mark itself; administrator-only and role-less callers get 403 on every note operation; the note table is an owned table of the ADR-0003-C35 check, neither foreign key of the note table has a cascading action, and removing the scope from the statement of the note read, the note list, or the visit or customer lookup of a create fails a test. |
 | ADR-0003-C46 | For the edit of a note named by identifier: its author changes its text, a caller holding `manager` editing its own note and a caller that has since lost `manager` editing its own note inside its scope included, and the note's identifier, customer, visit, `author_subject`, creation instant and mark are byte-equal afterwards; a caller that can read the note but did not author it gets 403 `{"detail":"not permitted"}` and the note is byte-equal, for a caller holding `manager` on a rep's note, a caller holding `rep` and `manager` on another's note, and a rep on a manager's note on its own customer; a rep naming a note of another owner's customer gets an answer equal to the same request on a well-formed note identifier that exists nowhere, and that note is byte-equal; a body naming anything but the text is a 422 and changes nothing; a body failing validation gets its 422 whoever authored the note; every other note row is byte-equal after any edit; the authorship condition is applied in the statement that writes the row, so removing it from that statement alone, with any read that checks it kept, fails a test or is recorded as a redundant layer by QA. |
 | ADR-0003-C33 (restated) | As ADR-0003-C33 restated on 2026-11-26, its create clause reading "a create of a customer or a visit stores the caller's subject as owner whatever owner the request names, and a caller holding `manager` without `rep` is refused and stores nothing; the creation of a note is governed by ADR-0003-C45"; every other clause unchanged. |
+
+### 2026-12-01 — Actions as owned records: the scope owner and the action's owner, creating an action from one's own note, its owner moves it and a manager only closes it, its owner-author edits it, its status history
+
+**Status:** Accepted 2026-12-01 (gate 1 of EKO-4-04, Issue #312).
+
+**What it adds.** The addendum of 2026-11-17 has a later task adding an owned record name its
+tables and owner rule at its gate 1. From this date:
+
+- The action table and its status-history table `action_status_change` are owned tables. Their
+  scope owner is the owner of the action's customer (`customer.owner_subject` of
+  `action.customer_id`), applied in the statement that reads or writes the row; a history row is
+  reached only through its action. A caller holding `rep` without `manager` reads the actions
+  and history of the customers it owns; a caller holding `manager` reads every action. Where
+  ADR-0003-C33 speaks of a caller that "does not own the record", for these tables it means the
+  scope owner.
+- The action's owner of ACT-1 is a value of the record, `action.owner_subject`; it decides who
+  changes the action and never decides visibility. An action stores its note and its customer,
+  both `NOT NULL` with no cascading action; its customer is its note's, taken from the note row
+  the scoped statement selected.
+- An action is created only from a note the caller authored, selected under the caller's note
+  scope and the authorship condition. On a create the answers come in this order: the access
+  decision; the body alone (422); the note under the note scope (404 when it selects nothing); a
+  note in that scope the caller did not author (403 `not permitted`). No customer or visit state
+  refuses it. Its status is To do, its author the caller's subject, its owner the caller's
+  subject unless the token verified for that request held `manager`, and then the scope owner of
+  the note's customer; its mark is set exactly when that token held `manager`. None of these is
+  ever a request value. A refused create stores nothing; a create writes no history row.
+- The action's owner makes every glossary transition, whatever its roles; a caller holding
+  `manager` that is not its owner makes only Done and Cancelled; any other caller in the scope
+  is refused. On a status change the answers come in this order: the access decision; the body
+  alone (422); the action under the action scope (404); a target the caller may not set (403
+  `not permitted`); a transition the glossary does not allow from the stored status, the same
+  status included (409). The transition is judged in the statement that writes the status. An
+  accepted change and its history row (from, to, the changer's subject, its mark set exactly when
+  the token held `manager`, the clock's instant) are written in one transaction; a refused change
+  writes neither.
+- Only a caller that is both the action's owner and its author edits it, and only its
+  description and due date. On an edit the answers come in this order: the access decision; the
+  body alone (422); the action under the action scope (404); an action in that scope whose owner
+  or author is not the caller (403 `not permitted`). The conditions and the scope are applied in
+  the statement that writes the row. No operation deletes an action.
+- No change alters an action's identifier, note, customer, owner, author, mark or creation
+  instant. No mark is an authority. An action answer carries its owner's and author's display
+  names, a history row its changer's, read under the caller's action scope, or none; flags telling
+  the caller whether it is the owner, the author or the changer; never a staff subject.
+- No function is added to the closed system-read list.
+
+**New controls ADR-0003-C47, ADR-0003-C48 and ADR-0003-C49** (table below). This adds rules and
+restates none, so it is not a deviation. ADR-0003-C33, C41, C42, C44, C45 and C46 are unchanged;
+the session-exempt, role-free and non-CRM lists are unchanged, and no action operation is marked
+non-CRM.
+
+**Why.** ACC-4 gives a rep its own customers' actions; ACC-5 and PRH-6 let the manager create
+actions from its own notes and close any action but edit none of a rep's; ACT-1 makes the
+customer's owner the owner of a manager-created action and CUS-10 keeps that owner through a
+reassignment, so it is stored and cannot be the visibility rule. The customer rule (C41) would let
+the manager edit any action; the note rule (C46) would let no one but the author move it.
+Approved by the human at gate 1 of EKO-4-04 on 2026-12-01 (Issue #312, D-1: every
+recommendation accepted, G-1..G-12 A and Q-A..Q-F A); the text is that of
+[`EKO-4-04-actions-adr0003-adr0005-addendum-draft-2026-12-01.md`](EKO-4-04-actions-adr0003-adr0005-addendum-draft-2026-12-01.md).
+
+**ADR-0003-C47, ADR-0003-C48 and ADR-0003-C49.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0003-C47 | With customers, notes and actions of reps A and B stored, notes of a caller holding `manager` on A's customer, and an action owned by A planted on a customer B owns: every action read and list, and every history read, answers a caller holding `rep` without `manager` exactly the actions of the customers it owns, the planted action included for B and excluded for A, and a caller holding `manager` every action; another owner's action, or a note, customer or action list of another owner, named by identifier, answers equal to the same request on a well-formed identifier that exists nowhere (status, body, headers other than `Eko-Correlation-Id`); an action is created only from a note whose `author_subject` is the caller's subject inside its note scope: rep B naming A's note gets the missing-note answer, a caller holding `manager` naming A's note and rep A naming the manager's note on A's customer get 403 `{"detail":"not permitted"}`, and nothing is stored; a stored action's customer is its note's `customer_id`, its status To do, its `author_subject` the caller's subject, its `owner_subject` the caller's subject when the caller's token lacked `manager` and the customer's `owner_subject` when it held it, its mark set exactly when it held `manager`, and no history row exists for it; a body naming an owner, an author, a status, a mark, a time or Overdue is a 422 and stores nothing; a mark rewritten in the database changes no answer or refusal but the mark itself; administrator-only and role-less callers get 403 on every action operation; the action and `action_status_change` tables are owned tables of the ADR-0003-C35 check, none of their foreign keys has a cascading action, and removing the scope from the statement of the action read, the action list, the history read or the note lookup of a create fails a test. |
+| ADR-0003-C48 | For a status change of an action named by identifier, on every pair of stored and target status: the action's owner, holding `rep`, `rep` and `manager`, or `manager` alone, has exactly the glossary transitions accepted; a caller holding `manager` that is not the owner has exactly To do → Done or Cancelled and In progress → Done or Cancelled accepted, and a target of To do or In progress answered 403 `{"detail":"not permitted"}`; a caller holding `rep` without `manager` that can read the action but does not own it gets 403 `{"detail":"not permitted"}`; a rep naming another owner's customer's action gets the missing-action answer; a transition outside the glossary, the same status included, is answered 409 with a fixed detail; after any refused change the action row and its history are byte-equal; each accepted change adds exactly one history row holding from-status, to-status, the caller's subject, a mark set exactly when the caller's token held `manager` and the clock's instant, and alters no other column of the action; of two interleaved changes from In progress to Done and to Cancelled, one is accepted and the other refused, and no history row holds a pair outside the glossary; the ownership and scope conditions and the stored status are applied in the statement that writes the row, so removing any of them from that statement alone, with any read that checks it kept, fails a test or is recorded as a redundant layer by QA. |
+| ADR-0003-C49 | For the edit of an action named by identifier: a caller that is both its `owner_subject` and its `author_subject` changes its description and due date, and its identifier, note, customer, status, owner, author, mark, creation instant and history are byte-equal afterwards; a caller that can read the action and is not both, a caller holding `manager` on a rep's action, a rep on a manager-created action it owns and a caller holding `manager` on an action it authored included, gets 403 `{"detail":"not permitted"}` and the action is byte-equal; a rep naming another owner's customer's action gets the missing-action answer; a body naming anything but the description and the due date is a 422 and changes nothing; the conditions and the scope are applied in the statement that writes the row, so removing either from that statement alone fails a test or is recorded as a redundant layer by QA. |
