@@ -64,6 +64,9 @@ ACTION_STATUS_CHANGE_KEYS = frozenset(
 )
 ACTION_STATUSES = ("to_do", "in_progress", "done", "cancelled")
 TRANSITION_REFUSED_DETAIL = "transition not allowed"
+# EKO-4-05 (Issue #313, K-04): the exact keys of the reminders answer, the count beside the entries;
+# each entry is an action answer with `ACTION_KEYS` (the draft addendum's ADR-0005 text).
+REMINDERS_KEYS = frozenset({"count", "items"})
 # EKO-3-04 (Q-6 A): the query parameters a frontend type says it sends. Judged as a request, except
 # that an optional parameter it does not send passes: a query parameter left out is just absent.
 QUERY = "query"
@@ -134,6 +137,8 @@ CHECKED: tuple[Pair, ...] = (
     Pair(ACTIONS, "ActionList", "ActionList", RESPONSE),
     Pair(ACTIONS, "ActionStatusChange", "ActionStatusChangeOut", RESPONSE),
     Pair(ACTIONS, "ActionHistory", "ActionHistory", RESPONSE),
+    # EKO-4-05 (Issue #313, K-04): the reminders answer, the count beside the action entries.
+    Pair(ACTIONS, "ActionReminders", "ActionReminders", RESPONSE),
 )
 
 # K-03: exported types with no schema behind them, keyed by file and name. Adding one is an edit

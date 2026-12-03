@@ -214,6 +214,15 @@ export const messages = {
       change: (from: string, to: string) => `${from} → ${to}`,
     },
   },
+  // EKO-4-05: the caller's due actions on the landing screen and their count on the "/" item.
+  reminders: {
+    title: "Przypomnienia",
+    intro: "Twoje zadania z terminem na dziś i zaległe.",
+    nothingDue: "Nic nie czeka na dziś",
+    nothingDueExplanation: "Nie masz zadań z terminem na dziś ani zaległych.",
+    loadFailed: "Nie udało się wczytać przypomnień.",
+    badge: (count: number) => `Zadania na dziś i zaległe: ${String(count)}`,
+  },
   dashboard: "Pulpit",
   dashboardIntro: "Pierwsze funkcje pojawią się w kolejnych wydaniach.",
   welcomeTitle: "Eko CRM działa",

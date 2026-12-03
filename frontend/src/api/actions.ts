@@ -3,9 +3,9 @@ import { apiRequest } from "./client";
 import { isCustomerId } from "./customers";
 
 // Shapes of backend/app/api/actions.py (ActionCreate, ActionStatusIn, ActionOut, ActionList,
-// ActionStatusChangeOut, ActionHistory), written by hand and checked against the OpenAPI document
-// by the backend's contract check (EKO-1-35). Answers are read as unknown until each item passes
-// its parser; a list holding an item outside the contract is a failure, never a partial list.
+// ActionStatusChangeOut, ActionHistory, ActionReminders), written by hand and checked against the
+// OpenAPI document by the backend's contract check (EKO-1-35). Answers are read as unknown until
+// each item passes its parser; a list holding an item outside the contract is a failure, never a partial list.
 // Overdue, the manager mark and the caller flags are the server's and are never recomputed here.
 // The description and the names go into no URL and no browser storage (ADR-0005-C13, C26).
 
@@ -42,6 +42,13 @@ export interface Action {
 
 // In the server's order, which is not part of the contract (D-1); this client never reorders it.
 export interface ActionList {
+  items: Action[];
+}
+
+// The caller's due actions (EKO-4-05, G-2 A): `count` is the server's and equals `items`; the
+// entries are in the server's order (G-5 A) and are shown as given, never filtered here.
+export interface ActionReminders {
+  count: number;
   items: Action[];
 }
 
@@ -82,6 +89,8 @@ type ChangeResult =
   | { kind: "notFound" }
   | { kind: "transitionRefused" }
   | { kind: "failed" };
+
+type RemindersResult = { kind: "read"; count: number; actions: Action[] } | { kind: "failed" };
 
 type HistoryResult =
   | { kind: "read"; changes: ActionStatusChange[] }
@@ -214,6 +223,21 @@ export function listNoteActions(noteId: string): Promise<ListResult> {
     return Promise.resolve({ kind: "notFound" });
   }
   return readList(`/api/notes/${noteId}/actions`, (action) => action.note_id === noteId);
+}
+
+// Every refusal (401, 403, 503, any other) and every answer outside the contract is one failure:
+// the screen never turns it into "nothing due" or a count of its own (K-06).
+export async function readReminders(): Promise<RemindersResult> {
+  const response = await apiRequest("/api/reminders");
+  if (response.kind !== "ok" || !isRecord(response.body)) {
+    return { kind: "failed" };
+  }
+  const { count } = response.body;
+  const actions = parseItems(response.body, parseAction);
+  if (actions === null || typeof count !== "number" || count !== actions.length) {
+    return { kind: "failed" };
+  }
+  return { kind: "read", count, actions };
 }
 
 function rejectedField(entry: unknown): RejectedField {

@@ -37,6 +37,9 @@ class ActionStatus(StrEnum):
 
 # The statuses a manager that does not own an action may set (ACC-5, G-4 A).
 CLOSING = frozenset({ActionStatus.DONE, ActionStatus.CANCELLED})
+# The statuses an action is still open in, the complement of `CLOSING`: only these can be due
+# (ACT-4), as only these can be Overdue.
+OPEN = frozenset(ActionStatus) - CLOSING
 
 # The glossary's transitions (ACT-2), as the statuses each target may be reached from. A change to
 # the same status is no transition.

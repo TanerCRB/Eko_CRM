@@ -5,12 +5,14 @@ import { messages } from "../../i18n/pl";
 import { formatInstant } from "../../time/warsaw";
 import { ActionForm } from "./ActionForm";
 import { ActionsList } from "./ActionsList";
+import { useRemindersWritten } from "./remindersContext";
 import { useActions } from "./useActions";
 
 // The actions of one note, read only when asked for, as the customer's notes are (EKO-4-03
 // A-F02), with the one-action form on a note the answer says the caller wrote
 // (`authored_by_caller`), never decided from the session's roles; the server decides every create
-// (ADR-0003-C47). After a write the list is read again, so what is shown is always the server's.
+// (ADR-0003-C47). After a write the list and the reminders are read again (EKO-4-05 K-07), so what
+// is shown is always the server's.
 export function NoteActions({ note }: { note: Note }) {
   const [shown, setShown] = useState(false);
   const regionId = useId();
@@ -34,10 +36,13 @@ export function NoteActions({ note }: { note: Note }) {
 function NoteActionsRegion({ note }: { note: Note }) {
   const { state, reread, refresh } = useActions({ kind: "note", noteId: note.id });
   const [notice, setNotice] = useState<string | null>(null);
+  const remindersWritten = useRemindersWritten();
 
+  // Reached only on a write the server accepted; a refusal never calls it.
   function saved(text: string) {
     setNotice(text);
     reread();
+    remindersWritten();
   }
 
   return (

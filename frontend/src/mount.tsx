@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { RemindersProvider } from "./features/actions/RemindersProvider";
 import { AccountPanel } from "./features/session/AccountPanel";
 import { LOGIN_FAILED_PATH, LoginFailed } from "./features/session/LoginFailed";
 import { SessionGate } from "./features/session/SessionGate";
@@ -22,7 +23,9 @@ export function mount(page: Document): () => void {
         <SessionGate>
           {(session) => (
             <SessionContext value={session}>
-              <App account={<AccountPanel session={session} />} />
+              <RemindersProvider>
+                <App account={<AccountPanel session={session} />} />
+              </RemindersProvider>
             </SessionContext>
           )}
         </SessionGate>
