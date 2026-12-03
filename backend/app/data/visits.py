@@ -408,13 +408,6 @@ class VisitStore:
         return None if row is None else _visit(row)
 
 
-def _in_customer_scope(scope: VisibilityScope) -> ColumnElement[bool]:
-    """The caller's scope, on the visit's customer as it is before the reassignment writes it."""
-    if isinstance(scope, AllRecords):
-        return true()
-    return _customer_owned_by(scope)
-
-
 def reassign_future_visits(
     connection: Connection,
     scope: VisibilityScope,
@@ -436,7 +429,7 @@ def reassign_future_visits(
             VisitRow.cancelled.is_(False),
             VisitRow.ends_at > now,
             VisitRow.owner_subject != target,
-            _in_customer_scope(scope),
+            exists().where(CustomerRow.id == VisitRow.customer_id, _customer_visible(scope)),
         )
         .values(owner_subject=target)
         .returning(VisitRow.id, literal_column("old.owner_subject", Text))

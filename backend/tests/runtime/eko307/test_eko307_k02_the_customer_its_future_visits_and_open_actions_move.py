@@ -17,6 +17,7 @@ import pytest
 
 from tests.runtime.eko201.conftest import Browser, FakeClock
 from tests.runtime.eko301.conftest import MANAGER, REP_A, REP_B, Crm
+from tests.runtime.eko305.conftest import archive
 from tests.runtime.eko307.conftest import (
     NOW,
     REP_C,
@@ -219,3 +220,37 @@ def test_k02_edge_reassigning_to_the_current_owner_changes_nothing(scene: Scene)
     moved(reassign(scene.manager, [scene.v.customer], REP_B))
     assert snapshot(scene.crm.pg) == before
     assert marks(scene.crm.pg) == {}
+
+
+def test_k02_edge_a_customer_archived_through_the_endpoint_moves_what_the_archive_left(
+    scene: Scene,
+) -> None:
+    """C-1 A with EKO-4-06 merged first (the EKO-3-07 addendum, "#317 first"): the archive endpoint
+    cancels X's future visits and open actions; reassigning X then moves the customer and only a
+    future visit and open action that still exist afterwards. What the archive cancelled stays with
+    the old owner, byte-equal, with no transfer mark."""
+    pg, x = scene.crm.pg, scene.x
+    archived = archive(scene.rep_a, x.customer)
+    assert archived.status_code == 200, archived.text[:300]
+    assert archived.json()["archived"] is True
+    cancelled_by_archive = {
+        visit_id for visit_id in x.future if read_visit(scene.manager, visit_id).json()["state"]
+        == "cancelled"
+    }  # fmt: skip
+    assert cancelled_by_archive == x.future
+    survivor_start = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
+    survivor = plant_visit(pg, REP_A, x.customer, survivor_start, survivor_start.replace(hour=10))
+    open_after = plant_action(pg, x.notes["on_customer"], REP_A, REP_A, status=TO_DO)
+    before = Before(scene.crm)
+    moved(reassign(scene.manager, [x.customer], REP_B))
+    expected = expected_owners(before, REP_B, [])
+    expected["customer"][x.customer] = REP_B
+    expected["visit"][survivor] = REP_B
+    expected["action"][open_after] = REP_B
+    assert {table: owners(pg, table) for table in OWNER_TABLES} == expected
+    for table in OWNER_TABLES:
+        assert without_owner(pg, table) == before.rows[table], table
+    assert set(marks(pg)) == {survivor}
+    [(still_archived,)] = pg.rows("SELECT archived_at IS NOT NULL FROM customer WHERE id = %s",
+                                  (x.customer,))  # fmt: skip
+    assert still_archived

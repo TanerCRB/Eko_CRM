@@ -29,6 +29,10 @@ crm = eko404.crm
 
 # Every owned table (ADR-0003-C35), each row keyed by its identifier.
 OWNED_TABLES = ("customer", "customer_contact", "visit", "note", "action", "action_status_change")
+# The tables an archive must leave as they are or write only as its effects, with the column each
+# row is keyed by: the owned tables, and since EKO-3-07 the calendar-transfer marks, which an
+# archive never writes (the EKO-3-07 addendum, "#317 first").
+WATCHED_TABLES = {**dict.fromkeys(OWNED_TABLES, "id"), "visit_calendar_transfer": "visit_id"}
 
 
 def plant_visit(
@@ -112,12 +116,12 @@ def change_rows_of(pg: Postgres, action_id: str) -> list[dict[str, Any]]:
 
 
 def owned_rows(pg: Postgres) -> dict[str, dict[str, str]]:
-    """Every row of every owned table, each as its text, keyed by table and identifier."""
+    """Every row of every watched table, each as its text, keyed by table and identifier."""
     found: dict[str, dict[str, str]] = {}
     with pg.connect() as connection:
-        for table in OWNED_TABLES:
-            query = sql.SQL("SELECT id::text, to_jsonb(t)::text FROM {} t").format(
-                sql.Identifier(table)
+        for table, key in WATCHED_TABLES.items():
+            query = sql.SQL("SELECT {}::text, to_jsonb(t)::text FROM {} t").format(
+                sql.Identifier(key), sql.Identifier(table)
             )
             found[table] = dict(connection.execute(query).fetchall())
     return found
@@ -126,14 +130,14 @@ def owned_rows(pg: Postgres) -> dict[str, dict[str, str]]:
 def changed_rows(
     before: dict[str, dict[str, str]], after: dict[str, dict[str, str]]
 ) -> dict[str, set[str]]:
-    """Per owned table, the identifiers of the rows added, removed or changed."""
+    """Per watched table, the identifiers of the rows added, removed or changed."""
     return {
         table: {
             row_id
             for row_id in before[table].keys() | after[table].keys()
             if before[table].get(row_id) != after[table].get(row_id)
         }
-        for table in OWNED_TABLES
+        for table in WATCHED_TABLES
     }
 
 
