@@ -80,11 +80,71 @@ def author_a_note(staff: Staff, subject: str) -> None:
     )
 
 
+def _note_of_no_copy(staff: Staff) -> str:
+    """A note on a customer, both of a subject with no copy, so neither refers to the subject an
+    action names."""
+    customer_id, note_id = str(uuid.uuid4()), str(uuid.uuid4())
+    staff.pg.rows(
+        "INSERT INTO customer (id, name, country, owner_subject) "
+        "VALUES (%s, 'Ferma K05 akcja', 'PL', %s) RETURNING id",
+        (customer_id, NO_COPY),
+    )
+    staff.pg.rows(
+        "INSERT INTO note (id, customer_id, author_subject, text, by_manager, created_at) "
+        "VALUES (%s, %s, %s, 'Notatka K05 akcja', false, '2026-11-30T09:00:00Z') RETURNING id",
+        (note_id, customer_id, NO_COPY),
+    )
+    return note_id
+
+
+def _plant_action(staff: Staff, owner: str, author: str) -> str:
+    action_id = str(uuid.uuid4())
+    staff.pg.rows(
+        "INSERT INTO action (id, note_id, customer_id, owner_subject, author_subject, "
+        "description, status, by_manager, created_at) SELECT %s, n.id, n.customer_id, %s, %s, "
+        "'Akcja K05', 'to_do', false, '2026-11-30T09:00:00Z' FROM note n WHERE n.id = %s "
+        "RETURNING id",
+        (action_id, owner, author, _note_of_no_copy(staff)),
+    )
+    return action_id
+
+
+def own_an_action(staff: Staff, subject: str) -> None:
+    """An action `subject` owns and did not write, from a note on a customer of a subject with no
+    copy: only `action.owner_subject` refers to `subject` (EKO-4-04, ADR-0005-C26). Planted
+    through SQL, since no operation makes an action owned by another subject than the customer's
+    owner."""
+    staff.login(subject, ["rep"], "Olga Testowa")
+    _plant_action(staff, subject, NO_COPY)
+
+
+def author_an_action(staff: Staff, subject: str) -> None:
+    """An action `subject` wrote and does not own: only `action.author_subject` refers to it."""
+    staff.login(subject, ["manager"], "Olga Testowa")
+    _plant_action(staff, NO_COPY, subject)
+
+
+def change_an_action(staff: Staff, subject: str) -> None:
+    """A status change `subject` made on an action it neither owns nor wrote: only
+    `action_status_change.changer_subject` refers to it."""
+    staff.login(subject, ["manager"], "Olga Testowa")
+    action_id = _plant_action(staff, NO_COPY, NO_COPY)
+    staff.pg.rows(
+        "INSERT INTO action_status_change (id, action_id, position, from_status, to_status, "
+        "changer_subject, by_manager, changed_at) VALUES (%s, %s, 1, 'to_do', 'done', %s, true, "
+        "'2026-11-30T10:00:00Z') RETURNING id",
+        (str(uuid.uuid4()), action_id, subject),
+    )
+
+
 # Each column of the reference set and how a test makes a record that refers to a subject there.
 REFERRING: dict[str, Callable[[Staff, str], None]] = {
     "customer.owner_subject": own_a_customer,
     "visit.owner_subject": own_a_visit,
     "note.author_subject": author_a_note,
+    "action.owner_subject": own_an_action,
+    "action.author_subject": author_an_action,
+    "action_status_change.changer_subject": change_an_action,
 }
 
 

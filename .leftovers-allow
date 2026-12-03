@@ -55,3 +55,6 @@ docs/architecture/decisions/EKO-3-12-engine-log-records-adr0005-addendum-draft-2
 # EKO-4-03: the ADR-0003/ADR-0005 notes addendum keeps "draft" in its name deliberately -
 # the path is quoted in the Issue body and the gate-1 decision on #296 (human, 2026-11-30); same convention as EKO-4-02.
 docs/architecture/decisions/EKO-4-03-notes-adr0003-adr0005-addendum-draft-2026-11-30.md
+# EKO-4-04: the ADR-0003/ADR-0005 actions addendum keeps "draft" in its name deliberately -
+# the path is quoted in the gate-1 decision D-1 on #312 (human, 2026-12-01); same convention as EKO-4-03.
+docs/architecture/decisions/EKO-4-04-actions-adr0003-adr0005-addendum-draft-2026-12-01.md

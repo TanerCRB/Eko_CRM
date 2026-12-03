@@ -55,6 +55,13 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/api/visits/{visit_id}/notes"): {"text": "Notatka Odmowa"},
     ("POST", f"{CUSTOMERS}/{{customer_id}}/notes"): {"text": "Notatka Odmowa"},
     ("PUT", "/api/notes/{note_id}"): {"text": "Notatka Odmowa"},
+    # EKO-4-04: a valid action create, edit and status change; no refused caller reaches them.
+    ("POST", "/api/actions"): {
+        "note_id": "5a1e0404-0000-4000-8000-00000000c034",
+        "description": "Akcja Odmowa",
+    },
+    ("PUT", "/api/actions/{action_id}"): {"description": "Akcja Odmowa"},
+    ("POST", "/api/actions/{action_id}/status"): {"status": "done"},
 }
 BODIES: dict[str, dict[str, Any]] = {
     "not-json": {

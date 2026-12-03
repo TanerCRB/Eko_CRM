@@ -82,6 +82,10 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/api/visits/{visit_id}/notes"): {"json": {"text": "Notatka Trasa"}},
     ("POST", "/api/customers/{customer_id}/notes"): {"json": {"text": "Notatka Trasa"}},
     ("PUT", "/api/notes/{note_id}"): {"json": {"text": "Notatka Trasa"}},
+    # EKO-4-04: an action's edit and a glossary transition from To do; the create's body names the
+    # caller's own note, so it is built per call.
+    ("PUT", "/api/actions/{action_id}"): {"json": {"description": "Akcja Trasa"}},
+    ("POST", "/api/actions/{action_id}/status"): {"json": {"status": "in_progress"}},
 }
 CUSTOMER_PARAMETER = "{customer_id}"
 # EKO-4-01: a visit's identifier in its path, and the create that names an owned customer.
@@ -89,6 +93,9 @@ VISIT_PARAMETER = "{visit_id}"
 VISIT_CREATE = ("POST", "/api/visits")
 # EKO-4-03: a note's identifier in its path; the caller's own note on its own customer.
 NOTE_PARAMETER = "{note_id}"
+# EKO-4-04: an action's identifier in its path, and the create that names the caller's own note.
+ACTION_PARAMETER = "{action_id}"
+ACTION_CREATE = ("POST", "/api/actions")
 
 
 def visit_body(customer_id: str) -> dict[str, Any]:
@@ -103,16 +110,24 @@ def call(
     customer_id: str | None = None,
     visit_id: str | None = None,
     note_id: str | None = None,
+    action_id: str | None = None,
 ) -> int:
     concrete = (
         path.replace(CUSTOMER_PARAMETER, customer_id or str(uuid.uuid4()))
         .replace(VISIT_PARAMETER, visit_id or str(uuid.uuid4()))
         .replace(NOTE_PARAMETER, note_id or str(uuid.uuid4()))
+        .replace(ACTION_PARAMETER, action_id or str(uuid.uuid4()))
     )
     valid = VALID_BODIES.get((method, path), {})
     if (method, path) == VISIT_CREATE:
         valid = visit_body(customer_id or str(uuid.uuid4()))
+    if (method, path) == ACTION_CREATE:
+        valid = action_body(note_id or str(uuid.uuid4()))
     return browser.send(method, concrete, **valid).status_code
+
+
+def action_body(note_id: str) -> dict[str, Any]:
+    return {"json": {"note_id": note_id, "description": "Akcja Trasa"}}
 
 
 def existing_customer(browser: Browser) -> str:
@@ -303,20 +318,28 @@ def test_k01_every_protected_operation_answers_per_session_state(
             stub.refresh_mode = "refuse" if scenario == "refused" else "error"
         owned = visit = None
         needs_customer = any(
-            p in path for p in (CUSTOMER_PARAMETER, VISIT_PARAMETER, NOTE_PARAMETER)
+            p in path
+            for p in (CUSTOMER_PARAMETER, VISIT_PARAMETER, NOTE_PARAMETER, ACTION_PARAMETER)
         )
-        if scenario == "valid" and (needs_customer or (method, path) == VISIT_CREATE):
+        needs_note = NOTE_PARAMETER in path or ACTION_PARAMETER in path
+        creates = (method, path) in (VISIT_CREATE, ACTION_CREATE)
+        if scenario == "valid" and (needs_customer or creates):
             owned = existing_customer(browser)
         if scenario == "valid" and VISIT_PARAMETER in path and owned is not None:
             made = browser.send("POST", "/api/visits", **visit_body(owned))
             assert made.status_code == 201, made.text
             visit = made.json()["id"]
         note = None
-        if scenario == "valid" and NOTE_PARAMETER in path and owned is not None:
+        if scenario == "valid" and owned is not None and (needs_note or creates):
             written = browser.send("POST", f"/api/customers/{owned}/notes", json={"text": "Trasa"})
             assert written.status_code == 201, written.text
             note = written.json()["id"]
-        status = call(browser, method, path, owned, visit, note)
+        action = None
+        if scenario == "valid" and ACTION_PARAMETER in path and note is not None:
+            made = browser.send("POST", "/api/actions", **action_body(note))
+            assert made.status_code == 201, made.text
+            action = made.json()["id"]
+        status = call(browser, method, path, owned, visit, note, action)
         if scenario == "valid":
             assert status not in {401, 403, 404, 405, 503}, (method, path, status)
             assert status < 400, (method, path, status)

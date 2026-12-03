@@ -1730,3 +1730,21 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   capability and mutation rows, the qualified EKO-3-08 K-06 row and the sensitive-paths rows of
   `backend/app/domain/ownership.py`, `backend/tests/support/ownership_checks.py` and
   `backend/tests/support/retention_checks.py` are in this documentation PR.
+
+- [ ] **EKO-4-04** — Let users create actions from notes and move them through statuses (#312).
+  *Done when:* server and frontend tests prove: an action exists only from a note, its
+  author creates it (description required, due date optional), owner defaults to the note’s
+  author, and a manager-created action (from the manager’s own note) is owned by the customer’s
+  owner and shown as the manager’s; only glossary transitions are accepted (every other
+  one rejected by the server, stored status unchanged); every accepted status change records who made
+  it and when (full history, not only the latest); manager can close (Done or Cancelled) a
+  rep’s action but cannot edit it or move it otherwise (contrast: refused); Overdue is
+  computed at read time and never stored (contrast: due today, no due date, Done and Cancelled
+  are not Overdue); rep never reads or changes another rep’s action or note (answers as
+  non-existent); action text appears in no log line; notes, visits and customers stored
+  earlier read as before.
+  **Out of scope (explicit):** reminders and due-today count (EKO-4-05); archive and
+  reassignment effects on actions (EKO-4-06, EKO-3-07); deleting actions; manually changing
+  an action’s owner; comments, attachments, priorities; dashboard; erasure; an idempotent create
+  and detecting conflict between concurrent status changes (last committed change wins).
+  After EKO-4-03.

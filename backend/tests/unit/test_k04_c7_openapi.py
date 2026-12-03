@@ -38,17 +38,23 @@ def test_k04_c23_api_prefix_holds_exactly_health_the_four_auth_routes_and_custom
 ) -> None:
     paths = client.get("/openapi.json").json()["paths"]
     assert sorted(paths) == [
+        "/api/actions",
+        "/api/actions/{action_id}",
+        "/api/actions/{action_id}/history",
+        "/api/actions/{action_id}/status",
         "/api/auth/callback",
         "/api/auth/login",
         "/api/auth/logout",
         "/api/auth/session",
         "/api/customers",
         "/api/customers/{customer_id}",
+        "/api/customers/{customer_id}/actions",
         "/api/customers/{customer_id}/archive",
         "/api/customers/{customer_id}/notes",
         "/api/customers/{customer_id}/restore",
         "/api/health",
         "/api/notes/{note_id}",
+        "/api/notes/{note_id}/actions",
         "/api/reference/voivodeships",
         "/api/reps",
         "/api/visits",
@@ -78,3 +84,11 @@ def test_k04_c23_api_prefix_holds_exactly_health_the_four_auth_routes_and_custom
     assert sorted(paths["/api/visits/{visit_id}/notes"]) == ["get", "post"]
     assert sorted(paths["/api/customers/{customer_id}/notes"]) == ["get", "post"]
     assert sorted(paths["/api/notes/{note_id}"]) == ["put"]
+    # EKO-4-04 (Issue #312): create and list actions, read, edit, change the status of and read the
+    # history of one, list a note's and a customer's; no delete.
+    assert sorted(paths["/api/actions"]) == ["get", "post"]
+    assert sorted(paths["/api/actions/{action_id}"]) == ["get", "put"]
+    assert sorted(paths["/api/actions/{action_id}/status"]) == ["post"]
+    assert sorted(paths["/api/actions/{action_id}/history"]) == ["get"]
+    assert sorted(paths["/api/notes/{note_id}/actions"]) == ["get"]
+    assert sorted(paths["/api/customers/{customer_id}/actions"]) == ["get"]
