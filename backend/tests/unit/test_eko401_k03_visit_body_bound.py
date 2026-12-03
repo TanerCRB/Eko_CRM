@@ -55,6 +55,8 @@ def test_k03_edge_the_app_refuses_to_build_with_a_limit_below_the_largest_visit_
     monkeypatch.setattr(main, "LARGEST_CREATE_BODY", 0)
     # EKO-4-03: so is the note bound, set aside for the same reason.
     monkeypatch.setattr(main, "LARGEST_NOTE_BODY", 0)
+    # EKO-4-04: so is the action bound, set aside for the same reason.
+    monkeypatch.setattr(main, "LARGEST_ACTION_BODY", 0)
     monkeypatch.setattr(main, "REQUEST_BODY_LIMIT", LARGEST_VISIT_BODY - 1)
     with pytest.raises(SystemExit):
         main.create_app()
@@ -67,5 +69,6 @@ def test_k03_edge_contrast_the_app_builds_with_the_limit_at_the_largest_visit_bo
 ) -> None:
     monkeypatch.setattr(main, "LARGEST_CREATE_BODY", 0)
     monkeypatch.setattr(main, "LARGEST_NOTE_BODY", 0)
+    monkeypatch.setattr(main, "LARGEST_ACTION_BODY", 0)
     monkeypatch.setattr(main, "REQUEST_BODY_LIMIT", LARGEST_VISIT_BODY)
     main.create_app()

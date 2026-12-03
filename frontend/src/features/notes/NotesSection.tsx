@@ -3,6 +3,7 @@ import { addCustomerNote, addVisitNote, editNote, type Note, type NoteInput } fr
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { NoteCard } from "../../components/NoteCard";
+import { NoteActions } from "../actions/NoteActions";
 import { messages } from "../../i18n/pl";
 import { formatInstant } from "../../time/warsaw";
 import { NoteForm, type RefusalTexts } from "./NoteForm";
@@ -142,7 +143,10 @@ export function NotesSection({ owner, canAdd }: NotesSectionProps) {
       {state.kind === "listed" && state.notes.length > 0 ? (
         <ol className="note-list" aria-label={messages.note.list}>
           {state.notes.map((note) => (
-            <li key={note.id}>{card(note)}</li>
+            <li key={note.id}>
+              {card(note)}
+              <NoteActions note={note} />
+            </li>
           ))}
         </ol>
       ) : null}

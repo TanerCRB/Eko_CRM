@@ -17,8 +17,21 @@ from collections.abc import Mapping
 
 # EKO-4-01 (ADR-0003-C42): the visit table is an owned table, its owner its own `owner_subject`.
 # EKO-4-03 (ADR-0003-C45): the note table is an owned table, its owner its customer's owner.
-OWNED_MODELS = frozenset({"CustomerRow", "CustomerContactRow", "VisitRow", "NoteRow"})
-OWNED_TABLES = frozenset({"customer", "customer_contact", "visit", "note"})
+# EKO-4-04 (ADR-0003-C47): the action table and its status-history table are owned tables, their
+# scope owner the action's customer's owner.
+OWNED_MODELS = frozenset(
+    {
+        "CustomerRow",
+        "CustomerContactRow",
+        "VisitRow",
+        "NoteRow",
+        "ActionRow",
+        "ActionStatusChangeRow",
+    }
+)
+OWNED_TABLES = frozenset(
+    {"customer", "customer_contact", "visit", "note", "action", "action_status_change"}
+)
 # Owned table names that are also the name of a field of another record (the customer contact's
 # `note`, CUS-1, since EKO-3-01, a request field outside `data` and a contact column inside it):
 # the bare name, quoted or as an identifier, is not counted as a reference to the table; its model

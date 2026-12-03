@@ -1789,3 +1789,56 @@ rule, bounded where it may go. Approved by the human at gate 1 of EKO-4-03 on 20
 | Control | Acceptance criterion |
 |---|---|
 | ADR-0005-C25 | With a marker display name, in NFC and NFD, in the copy of a note's author: across every note create, edit, read and list, successful and refused, by reps A and B, a caller holding `manager`, one holding `rep` and `manager`, an administrator-only and a role-less caller, the marker appears only as the author name of that note in an answer to a caller whose scope holds the note, and in no other answer, error body, header, URL or in-process log record at DEBUG; an author with no copy, or a copy holding no name, gives that note's answer no name; no note answer carries a staff subject; rewriting the copy's `rep` item changes no note answer; `note.author_subject` is in the reference set held in the code and in the test. |
+
+### 2026-12-01 — The action subjects in the reference set; the items of an action; staff display names in an action answer
+
+**Status:** Accepted 2026-12-01 (gate 1 of EKO-4-04, Issue #312).
+
+**What it adds.** From this date:
+
+- The reference set of the addendum of 2026-11-22 is exactly `customer.owner_subject`,
+  `visit.owner_subject`, `note.author_subject`, `action.owner_subject`, `action.author_subject`
+  and `action_status_change.changer_subject`. ADR-0005-C21 holds for each of them. The
+  retention's reference read reads the action and history tables; the closed system-read list is
+  unchanged.
+- The action description stays **PD-C3**. **PD-C4** also holds an action's note and customer
+  links, its creation instant and its manager mark, and a status change's from-status,
+  to-status, instant, manager mark and position (`action_status_change.position`, the order in
+  which an action's status changes were recorded; see the gate-3 note below). No category is
+  added.
+- `action.note_id` and `action.customer_id` are `NOT NULL`, each a foreign key with no cascading
+  action, and `action_status_change.action_id` is `NOT NULL` with no cascading action, so erasure
+  finds every action and status change by its customer and its note (*Erasure*,
+  ADR-0005-C14). Overdue is never stored.
+- **A staff display name also appears** in an action answer, as the name of that action's owner
+  and of its author, and in a status-change answer, as the name of its changer, each read under
+  the caller's scope for that action. The rest of the closed list of the addendum of 2026-11-30
+  is unchanged.
+
+**New control ADR-0005-C26.** This adds items and rules and restates none, so it is not a
+deviation. Every other rule and control of this decision is unchanged.
+
+**Why.** The addendum of 2026-11-22 has the task that adds a `_subject` column name it at its
+gate 1; without it an owner's, author's or changer's name is deleted 180 days after the last
+login while its actions still show it. The addendum of 2026-11-30 closes the list of answers
+that show a staff name and makes each addition a gate-1 decision recorded here. Approved by the
+human at gate 1 of EKO-4-04 on 2026-12-01 (Issue #312, D-1: every recommendation accepted,
+Q-D A and Q-F A among them); the text is that of
+[`EKO-4-04-actions-adr0003-adr0005-addendum-draft-2026-12-01.md`](EKO-4-04-actions-adr0003-adr0005-addendum-draft-2026-12-01.md),
+with the one addition the gate-3 note below records.
+
+**Gate-3 note, 2026-12-03 (EKO-4-04, Issue #312).** `action_status_change.position` was added to
+the PD-C4 item above at gate 3, in the documentation PR that appends this addendum, because the
+text accepted at gate 1 missed it: the column was added in implementation to keep the recording
+order of an action's status changes (gate-2 backend assumption A-03), and revision
+`backend/migrations/versions/0013_actions.py` classifies it PD-C4 in its docstring, with the
+other columns of a status change ("a status change, its order, who made it and when"). The
+human accepted this fix at gate 2 on 2026-12-03, when merging
+[PR #314](https://github.com/TanerCRB/Eko_CRM/pull/314). It adds no category and changes no
+other item or control.
+
+**ADR-0005-C26.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0005-C26 | With marker display names, in NFC and NFD, in the copies of an action's owner, its author and a status change's changer: across every action create, edit, status change, read, list and history read, successful and refused, by reps A and B, a caller holding `manager`, one holding `rep` and `manager`, an administrator-only and a role-less caller, each marker appears only as that name of that action or change in an answer to a caller whose scope holds the action, and in no other answer, error body, header, URL or in-process log record at DEBUG; a description marker in NFC and NFD appears only in that action's own answers; no action or history answer carries a staff subject; `action.owner_subject`, `action.author_subject` and `action_status_change.changer_subject` are in the reference set held in the code and in the test, and a copy whose subject only one of them holds is kept past 180 days after its last login; after `alembic upgrade head` no column of the action or history table holds Overdue. |

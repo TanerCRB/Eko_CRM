@@ -2,9 +2,11 @@
 *Europe/Warsaw days*, ADR-0002-C8).
 
 The one domain function that resolves a wall time a user typed (a local date and a local time,
-no offset) to an instant, and the one that turns a run of Warsaw calendar dates into a half-open
-instant range. Both use `zoneinfo` only: no fixed offset, and no time-zone arithmetic is left to
-the database, which receives the range's two instants. Every instant returned is UTC.
+no offset) to an instant, the one that turns a run of Warsaw calendar dates into a half-open
+instant range, and the one that gives an instant's Warsaw calendar date, "today" for the injected
+clock's instant (ADR-0002 *Now, today*, ADR-0002-C14). All use `zoneinfo` only: no fixed offset,
+no process zone, and no time-zone arithmetic is left to the database, which receives instants or
+dates as parameters. Every instant returned is UTC.
 """
 
 from dataclasses import dataclass
@@ -103,3 +105,11 @@ def period_of(first: date, last: date) -> Period:
     except OverflowError:
         raise PeriodRefused("last", OUTSIDE) from None
     return Period(starts, ends)
+
+
+def today_of(instant: datetime) -> date:
+    """The Europe/Warsaw calendar date of `instant`: "today" when `instant` is the injected clock's
+    now (ADR-0002-C14). Its day range is `period_of(today, today)`."""
+    if instant.utcoffset() is None:
+        raise ValueError("an instant needs its offset")
+    return instant.astimezone(WARSAW).date()

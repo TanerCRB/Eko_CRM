@@ -36,7 +36,34 @@ REFERENCE = "frontend/src/api/reference.ts"
 REPS = "frontend/src/api/reps.ts"
 VISITS = "frontend/src/api/visits.ts"
 NOTES = "frontend/src/api/notes.ts"
+ACTIONS = "frontend/src/api/actions.ts"
 REQUEST, RESPONSE = "request", "response"
+# EKO-4-04 (Issue #312, K-05): the exact keys of an action answer and of a status-change answer,
+# the status values and the detail of a refused transition, the contract the SPA's actions client
+# mirrors. Neither key set holds a staff subject (ADR-0005-C26): people are named by display
+# name, an "is the caller" flag and the manager mark only.
+ACTION_KEYS = frozenset(
+    {
+        "id",
+        "note_id",
+        "customer_id",
+        "description",
+        "due_date",
+        "status",
+        "overdue",
+        "created_at",
+        "by_manager",
+        "owner_name",
+        "author_name",
+        "owned_by_caller",
+        "authored_by_caller",
+    }
+)
+ACTION_STATUS_CHANGE_KEYS = frozenset(
+    {"from_status", "to_status", "changed_at", "by_manager", "changer_name", "changed_by_caller"}
+)
+ACTION_STATUSES = ("to_do", "in_progress", "done", "cancelled")
+TRANSITION_REFUSED_DETAIL = "transition not allowed"
 # EKO-3-04 (Q-6 A): the query parameters a frontend type says it sends. Judged as a request, except
 # that an optional parameter it does not send passes: a query parameter left out is just absent.
 QUERY = "query"
@@ -99,6 +126,14 @@ CHECKED: tuple[Pair, ...] = (
     Pair(NOTES, "NoteInput", "NoteIn", REQUEST),
     Pair(NOTES, "Note", "NoteOut", RESPONSE),
     Pair(NOTES, "NoteList", "NoteList", RESPONSE),
+    # EKO-4-04 (Issue #312, K-05, K-06): the actions client. Its result unions are not exported,
+    # it sends no edit, and its 422 is the shared HTTPValidationError.
+    Pair(ACTIONS, "ActionInput", "ActionCreate", REQUEST),
+    Pair(ACTIONS, "ActionStatusInput", "ActionStatusIn", REQUEST),
+    Pair(ACTIONS, "Action", "ActionOut", RESPONSE),
+    Pair(ACTIONS, "ActionList", "ActionList", RESPONSE),
+    Pair(ACTIONS, "ActionStatusChange", "ActionStatusChangeOut", RESPONSE),
+    Pair(ACTIONS, "ActionHistory", "ActionHistory", RESPONSE),
 )
 
 # K-03: exported types with no schema behind them, keyed by file and name. Adding one is an edit

@@ -1731,6 +1731,169 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   `backend/app/domain/ownership.py`, `backend/tests/support/ownership_checks.py` and
   `backend/tests/support/retention_checks.py` are in this documentation PR.
 
+- [x] **EKO-4-04** — Let users create actions from notes and move them through statuses (#312).
+  *Done when:* server and frontend tests prove: an action exists only from a note, its
+  author creates it (description required, due date optional), owner defaults to the note’s
+  author, and a manager-created action (from the manager’s own note) is owned by the customer’s
+  owner and shown as the manager’s; only glossary transitions are accepted (every other
+  one rejected by the server, stored status unchanged); every accepted status change records who made
+  it and when (full history, not only the latest); manager can close (Done or Cancelled) a
+  rep’s action but cannot edit it or move it otherwise (contrast: refused); Overdue is
+  computed at read time and never stored (contrast: due today, no due date, Done and Cancelled
+  are not Overdue); rep never reads or changes another rep’s action or note (answers as
+  non-existent); action text appears in no log line; notes, visits and customers stored
+  earlier read as before.
+  **Out of scope (explicit):** reminders and due-today count (EKO-4-05); archive and
+  reassignment effects on actions (EKO-4-06, EKO-3-07); deleting actions; manually changing
+  an action’s owner; comments, attachments, priorities; dashboard; erasure; an idempotent create
+  and detecting conflict between concurrent status changes (last committed change wins);
+  searching or paging actions; several actions created in one form submission (G-1 A); a defined
+  order of action lists, the screen keeping the server's order with no sort or tie rule asserted
+  (the last three added from the Issue's Out of scope list at gate 1, 2026-12-01, D-1).
+  After EKO-4-03.
+  **Done 2026-12-03:** merged in [PR #314](https://github.com/TanerCRB/Eko_CRM/pull/314) as `7b7243a` on 2026-12-03 at 08:00 UTC by the human, from
+  the operator's account (TanerCRB; the repository has one account, so the gate-2 rule "one person"
+  holds); verified at `93c59cf`, the round 2 fix, after the first verified commit `76a9d62` (QA's
+  checkpoints `534097a` and `76a9d62` on the developer checkpoint `9e85f24`, which is QA's mutation
+  base; `9e85f24` itself is the developer's layer fix on `68b87a1`) and the round 1 fix, verified at
+  `536805e` (the developer fix `2ac73c3`, QA's second mutation base, with QA's test on top); the
+  branch never took `main`, and the merged head `2583b0a` adds one cost-register row only after
+  `93c59cf`. Tests: backend `backend/tests/runtime/eko404/` (K-01..K-05, K-07; 134 runtime tests on
+  real PostgreSQL with OIDC-stub tokens, 14 of them in QA's `test_eko404_qa_contrasts.py`),
+  `backend/tests/unit/test_eko404_k02_description_bound.py` (K-02),
+  `backend/tests/unit/test_eko404_k05_warsaw_today.py` (K-05, ADR-0002-C14),
+  `backend/tests/unit/test_eko404_qa_k05_today_in_a_child_process_zone.py` (QA's, K-05),
+  `backend/tests/unit/test_eko404_k05_action_answer_keys.py` (K-05),
+  `backend/tests/static/test_eko404_k07_action_tables_revision.py` (K-07) and
+  `backend/tests/static/test_eko404_adr0003_c47_action_is_an_owned_table.py` (ADR-0003-C47, the
+  action tables in the C35 check), and the six action pairs (`ActionInput`, `ActionStatusInput`,
+  `Action`, `ActionList`, `ActionStatusChange`, `ActionHistory`) in
+  `backend/tests/support/frontend_contract.py`; existing tests amended for the new facts only, each
+  judged clean by the Guardian and the weakening check (the head pins `0012` to `0013`, the planted
+  test revision `t_planted_0013.py` renamed to `t_planted_0014.py` and the 12 test revisions chained
+  onto `0013`, the eight action operations added to the route walks, the admin-surface and OpenAPI
+  lists and the C34 walk, the action tables added to `OWNED_TABLES` and `OWNED_MODELS` and to the
+  table lists of the eko309 and eko312 K-06 tests, the three action subjects added to the
+  retention planters of `backend/tests/runtime/eko308/test_eko308_k05_display_name_retention.py`
+  and to `HELD` in `backend/tests/static/test_eko308_adr0005_c20_reference_set.py`,
+  `LARGEST_ACTION_BODY` set aside in the visit body-bound test, and in the round 2 fix
+  `action_status_change, action` in the eko306 truncate); frontend
+  `frontend/tests/features/actions/eko404-k06-note-actions.test.tsx`,
+  `eko404-k06-status-control.test.tsx`, `eko404-k06-follow-ups.test.tsx`,
+  `frontend/tests/api/actions.eko404-k06-client.test.ts` (K-06),
+  `frontend/tests/features/actions/eko404-qa-status-control-guard.test.tsx` (QA's), and from the
+  round 1 fix `frontend/tests/features/actions/eko404-r01-refusal-rereads.test.tsx` and
+  `eko404-qa-r01-refusal-lifecycle.test.tsx` (QA's). Counts: at the merged head the backend unit
+  tests and static checks passed 3529 and both runtime jobs 2121 passed with 0 skipped; frontend 802
+  at `536805e`. Gate 1 (2026-12-01, D-1): every recommendation accepted (the Story's G-1..G-5 A, the
+  Analyst's G-6..G-12 A, the Architect's Q-A..Q-F A): one action per form submission, any number per
+  note through repeated submissions (G-1 A); the owner edits description and due date and the
+  manager is refused (G-2 A); on a manager-created action the owner rep changes its status and the
+  manager closes it (G-3 A); the manager only moves to Done or Cancelled, on any action, its own
+  included (G-4 A); actions allowed on an archived customer's notes, EKO-4-06 deciding what
+  archiving does (G-5 A); an action read under the note scope of its customer's owner, by join
+  (G-6 A); a past due day accepted and the action Overdue at once (G-7 A); a transition judged
+  against the status in the statement that writes it, so the history never holds a pair outside the
+  glossary (G-8 A); an edit needs the caller to be both owner and author, so nobody edits the text of
+  a manager-created action (G-9 A); a description bound of 1 000 characters of the stored form
+  (G-10 A); no history row at creation (G-11 A); the manager's Follow-ups screen lists every action
+  with an owner column (G-12 A); the scope owner is the customer's owner by join and
+  `action.owner_subject` stores the ACT-1 owner and never decides visibility (Q-A A); a caller that
+  can read the action but may not make the change is told 403 `not permitted` (Q-B A); the
+  permission 403 before the transition 409 (Q-C A); owner, author and changer display names,
+  ADR-0005-C26 (Q-D A); the history in a separate owned table (Q-E A); the draft addendum accepted
+  for implementation (Q-F A: new controls ADR-0003-C47, C48, C49 and ADR-0005-C26,
+  `action.owner_subject`, `action.author_subject` and `action_status_change.changer_subject` in the
+  ADR-0005-C21 reference set, `action` and `action_status_change` in the ADR-0003-C35 owned tables)
+  and appended to ADR-0003 and ADR-0005 with this entry; no deviation, and `adr-deviation` was not
+  applied; the scope was first locked at fingerprint `f4abaa93`, and re-locked at `4e0962a9` after
+  D-1 added the Out of scope line on list order. Gate 2 (2026-12-03, recorded after the merge at
+  fingerprint `19fed74a`): every developer assumption accepted as recommended, backend A-01..A-04
+  (action lists oldest first by `created_at`, then `id`, not part of the contract and with no test;
+  an owner-author edits an action in any status, Done and Cancelled included; two changes at one
+  instant keep their recording order through a per-action `position`, `max + 1` serialized by the
+  row lock of the status update, with `UNIQUE(action_id, position)` as backstop; a database CHECK
+  on every stored status value, the allowed pairs enforced in code only) and frontend A-01, A-02 and
+  A-04..A-09 (a note's actions loaded only when opened; the create form offered only on a note whose
+  answer says `authored_by_caller`; a `rep` session not owning the action offered no status control;
+  the status history behind a per-card toggle read from `GET /api/actions/{id}/history`; the
+  Follow-ups screen at `/zadania` reached by a "Zadania" link on the dashboard; no client-side check
+  of description or due day; the status wording Do zrobienia / W toku / Wykonane / Anulowane as a
+  named button group; a 403 or a failure on a status change re-reading nothing, while a 409 or a 404
+  re-reads the list), frontend A-03 (a stale status after a 409) having been withdrawn in fix round
+  1; the human also accepted on the same terms the API shape (the eight operations, `note_id` in the
+  create body, the separate history read, `POST /api/actions/{id}/status`, the 409 detail
+  `transition not allowed`), the absence of an SPA form for editing an action's text, and the fix of
+  the ADR-0005 addendum's PD-C4 list in this documentation PR (`action_status_change.position`,
+  below); no finding was left open and no exception was recorded (below). QA ran
+  EKO-4-04/M-01..M-41 (with M-18b, M-21b, M-23b and M-39b) and M-F01..M-F10 against `9e85f24`, and in
+  fix round 1 M-F11..M-F20 and re-runs of M-F04 and M-F06 against `2ac73c3`, and returned PROOF
+  HOLDS both times: every mutation was killed by the final suite except M-18b (the history ordered
+  by `changed_at` alone), which survived as equivalent on PostgreSQL 18, rows with equal sort keys
+  coming back in recording order, is not a schema mutation, is unreachable at the HTTP boundary and
+  is recorded in the PR's *Mutation* section with no exception; M-03 (the note scope dropped from the
+  create insert only), M-22 (the scope dropped from the edit), M-41 (409 judged before 403), M-34 (the
+  source note's timestamp overwritten), the schema-class M-37, M-38 and M-39b (the status CHECKs, and
+  `UNIQUE(action_id, position)` dropped from the migration and the model together; `alembic check`
+  ignores CHECK constraints), M-32 (a process-local "today", which survived on the Windows host in
+  Europe/Warsaw), M-F04 (the status control's in-flight ref), and in fix round 1 M-F14 (the remembered
+  refusal not cleared after an accepted change) and M-F16 (the attempt guard of `useActions`)
+  survived the developers' suites and are killed only by QA's added tests; the schema-class
+  mutations M-37..M-40 and M-39b are all killed. Verdicts: QA PROOF HOLDS (at `9e85f24`, QA's files
+  committed on top as `534097a` and `76a9d62`; at `2ac73c3` in fix round 1, QA's file committed as
+  `536805e`), Invariant Guardian PASS (at `76a9d62` with no finding; on the round 1 fix diff
+  `76a9d62..536805e`; on the round 2 fix diff, at `93c59cf`), Reviewer STOP at `76a9d62` (R-01,
+  Medium: after a refused status change, 409 or 404, the card kept the old status and kept offering
+  changes that would be refused again, the developer's assumption A-03 never accepted) and PASS at
+  `536805e` on the fix diff, Security Auditor PASS at `76a9d62` (no finding; risk classes auth,
+  personal-data, pipeline and schema; not rerun, the round 1 fix touching only
+  `frontend/src/features/actions/`). Round 1 (Reviewer R-01): the fix `2ac73c3` (developer-frontend)
+  adds `refresh()` beside `reread()` in `useActions`, so after a 409 or a 404 the list is read again
+  while the last answer stays shown, the card then shows the stored status and offers only the
+  transitions allowed from it, and a refused action that has left the caller's scope has its message
+  shown once above the list; QA reran on the fix (M-F11..M-F20, M-F04, M-F06). Round 2: CI at
+  `f7f13ae` was red in both runtime jobs with 24 setup errors, because the `side` fixture of
+  `backend/tests/runtime/eko306/test_eko306_k02_same_rules_as_create.py` truncated `note` and
+  `customer` without the new action tables whose foreign keys refuse the truncate; this was this
+  task's defect, the developer's local proof having run the eko404 runtime tests and the head-pin
+  tests and not the whole runtime selection; the fix `93c59cf` (developer-backend, tests only) lists
+  `action_status_change, action` in that truncate, with no cascade and no assertion touched, and the
+  full runtime selection then ran locally with 2109 passed and 4 skipped; QA, the Reviewer and the
+  Auditor were not rerun, no mutated mechanism having changed. CI: at the merged head `2583b0a` all
+  nine required checks completed green before the merge, the runtime jobs at 15:44Z and 16:02Z on
+  2026-12-02. Recorded exceptions: none. Follow-ups: none; no evaluator reported a finding but R-01,
+  which round 1 fixed. Not proven by this task: the database rewrite of an action's or a history row's
+  manager mark, which ADR-0003-C47 names, is not tested (the code reads the mark for display only;
+  the Reviewer's and the developer's note); the "UTC" and "America/New_York" process-zone parameters
+  of the K-02 and K-05 runtime files change nothing on a Windows host (no `time.tzset`), so zone
+  independence on any host rests on QA's child-process test and on the Linux CI run; one interleaving
+  only (In progress to Done against In progress to Cancelled), and `UNIQUE(action_id, position)` is
+  reached by no HTTP scenario and pinned only by QA's SQL test; ordering by `changed_at` alone cannot
+  be told apart from ordering by `position` (M-18b); an upgrade rewrite that loses precision (M-36)
+  is caught only by the static revision test, the runtime upgrade test planting whole-second
+  instants; except QA's moved-clock test, K-07 runs at a single instant; a write missing its scope
+  (M-03, M-21b, M-22) is rolled back by the scoped read-back but answers 500 instead of 404, so the
+  read-back limits the damage and does not replace the scope (QA's observation); `RETURNING
+  old.status` and every runtime proof run on PostgreSQL 18 only; the previous release running on
+  schema `0013` (only the shipped app before and after the upgrade was run) and the containerised
+  composition with Keycloak (in-process app with OIDC-stub tokens only); A-01 (list order) has no
+  test and A-02 is shown for an In progress action, not a Done one; the SPA has no form to edit an
+  action's text (the edit is proven on the server only); the SPA runs in jsdom with typed stubs under
+  `TZ=America/New_York`, not against the running backend or in a real browser, its same-tick guard
+  tests depend on React 19 applying discrete-event updates in a microtask, and P2 visual fidelity is
+  not claimed; after the round 1 fix, a failed re-read loses the message above the list, a stale
+  card's buttons can be clicked during the refresh, out-of-order refreshes are not raced, and a
+  failed status change other than a 403 is not tested; the manager's `GET /api/actions` is unpaged
+  (out of scope); erasure, archive and reassignment effects on actions are not built (out of scope),
+  and the actions and their history stay while their foreign keys do not cascade. The draft
+  `docs/architecture/decisions/EKO-4-04-actions-adr0003-adr0005-addendum-draft-2026-12-01.md` stays
+  as printed; its accepted text is appended to ADR-0003 and ADR-0005 as dated addenda, the ADR-0005
+  one with `action_status_change.position` added to its PD-C4 list as a dated gate-3 note, and the
+  capability and mutation rows, the qualified rows touched by the action tables and the
+  backend "today", and the sensitive-paths rows of `backend/app/domain/ownership.py`,
+  `backend/tests/support/ownership_checks.py` and `backend/tests/support/retention_checks.py` are in
+  this documentation PR.
+
 - [ ] **EKO-4-05** — Show in-app reminders for due actions (#313).
   *Done when:* server and frontend tests prove: after login the user sees a count and a list
   of their actions that are due today or earlier and not Done or Cancelled; an action with no

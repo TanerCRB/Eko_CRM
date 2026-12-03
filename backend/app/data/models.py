@@ -1,12 +1,13 @@
 """Every mapped table is imported here, so Alembic's autogenerate and `alembic check` see it."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Identity,
@@ -226,7 +227,73 @@ class NoteRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+# The glossary's action statuses (ACT-2), as stored; `app.domain.actions` names them.
+_ACTION_STATUSES = "'to_do', 'in_progress', 'done', 'cancelled'"
+
+
+class ActionRow(Base):
+    """An action created from a note (ACT-1); an owned table whose scope owner is its customer's
+    owner, applied by join (ADR-0003-C47). `owner_subject` is the ACT-1 owner: it decides who
+    changes the action and never who reads it. Revision 0013. Read and written only through
+    `app.data.actions`, under a scope.
+
+    `id` is a UUIDv4 the application generates (ADR-0006). No column has a default: the creation
+    instant comes from the application's clock (ADR-0002-C13), the owner, author and mark from the
+    caller. Overdue has no column: it is computed when the action is read (ACT-3).
+    """
+
+    __tablename__ = "action"
+    __table_args__ = (CheckConstraint(f"status IN ({_ACTION_STATUSES})", name="status"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    # Never null, no cascading action: erasure finds every action by its note (ADR-0005-C14).
+    note_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("note.id"), index=True)
+    # The note's customer, read in the inserting statement; never a request value.
+    customer_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("customer.id"), index=True)
+    # Both stored as received and compared exactly (ADR-0003).
+    owner_subject: Mapped[str] = mapped_column(Text(collation="C"))
+    author_subject: Mapped[str] = mapped_column(Text(collation="C"))
+    # Trimmed NFC, at most 1 000 characters (G-10 A); PD-C3.
+    description: Mapped[str] = mapped_column(Text)
+    # A Europe/Warsaw calendar date with no time of day; NULL when none (ADR-0002 *Now, today*).
+    due_date: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(Text(collation="C"))
+    # Whether the token verified for the creating request held `manager`; shown only.
+    by_manager: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ActionStatusChangeRow(Base):
+    """One accepted status change of an action (ACT-2), reached only through its action; an owned
+    table under its action's scope (ADR-0003-C47). Revision 0013. A refused change writes none.
+
+    `position` orders one action's changes as they were recorded, so two changes at the same
+    instant keep their order; it is computed in the inserting statement, never by a sequence.
+    """
+
+    __tablename__ = "action_status_change"
+    __table_args__ = (
+        CheckConstraint(f"from_status IN ({_ACTION_STATUSES})", name="from_status"),
+        CheckConstraint(f"to_status IN ({_ACTION_STATUSES})", name="to_status"),
+        UniqueConstraint("action_id", "position"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    # Never null, no cascading action: erasure finds every change by its action (ADR-0005-C14).
+    action_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("action.id"))
+    position: Mapped[int] = mapped_column(Integer)
+    from_status: Mapped[str] = mapped_column(Text(collation="C"))
+    to_status: Mapped[str] = mapped_column(Text(collation="C"))
+    # The changing caller's subject, stored as received and compared exactly (ADR-0003).
+    changer_subject: Mapped[str] = mapped_column(Text(collation="C"))
+    # Whether the token verified for the changing request held `manager`; shown only.
+    by_manager: Mapped[bool] = mapped_column(Boolean)
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 __all__ = [
+    "ActionRow",
+    "ActionStatusChangeRow",
     "AppSession",
     "Base",
     "CustomerContactRow",
