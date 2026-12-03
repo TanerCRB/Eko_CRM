@@ -12,6 +12,11 @@ A create or an edit that succeeds is then looked up for likely duplicates (EKO-3
 after its commit, under the caller's visibility scope (A-2 A), never the creation or the
 reference scope. A refusal never reaches the lookup. A failure of the lookup alone answers the
 save without it (G-4 A).
+
+A reassignment (EKO-3-07, CUS-10) is the manager's: who may call it is decided once, by the route's
+manager check on the token verified for the request, before the body is read; nothing here reads a
+role. The customers are selected under the caller's visibility scope, and the one instant that
+decides which visits are future is read once from the injected clock (ADR-0002-C13).
 """
 
 import logging
@@ -30,7 +35,10 @@ from app.domain.customers import (
     CustomerSummary,
     HeldValues,
     NipTaken,
+    NotReassigned,
+    Reassignment,
     Saved,
+    TargetRefused,
     Unchanged,
 )
 from app.domain.ownership import creation_scope, reference_scope, visibility_scope
@@ -97,6 +105,19 @@ def archive_customer(
 def restore_customer(store: CustomerStore, caller: Caller, customer_id: UUID) -> Customer:
     """Active again; restoring an active customer succeeds and changes nothing (K-04)."""
     return _found(store.restore(visibility_scope(caller), customer_id))
+
+
+def reassign_customers(
+    store: CustomerStore, caller: Caller, reassignment: Reassignment, clock: Clock
+) -> None:
+    """The named customers, their future visits and their open actions to the target, all or
+    nothing (C-3 A): a refused target is 409, any named customer outside the scope or nowhere the
+    missing customer's 404, and either changes nothing."""
+    refused = store.reassign(visibility_scope(caller), reassignment, clock.now())
+    if refused is NotReassigned.TARGET:
+        raise TargetRefused
+    if refused is NotReassigned.MISSING:
+        raise CustomerNotFound
 
 
 def list_customers(

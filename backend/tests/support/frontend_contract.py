@@ -64,6 +64,9 @@ ACTION_STATUS_CHANGE_KEYS = frozenset(
 )
 ACTION_STATUSES = ("to_do", "in_progress", "done", "cancelled")
 TRANSITION_REFUSED_DETAIL = "transition not allowed"
+# EKO-3-07 (Issue #318, K-04): the one detail of the 409 for every refused reassignment target,
+# the same whatever the target was, so the SPA shows a refusal without learning why.
+REASSIGN_TARGET_REFUSED_DETAIL = "target not accepted"
 # EKO-3-04 (Q-6 A): the query parameters a frontend type says it sends. Judged as a request, except
 # that an optional parameter it does not send passes: a query parameter left out is just absent.
 QUERY = "query"
@@ -134,6 +137,9 @@ CHECKED: tuple[Pair, ...] = (
     Pair(ACTIONS, "ActionList", "ActionList", RESPONSE),
     Pair(ACTIONS, "ActionStatusChange", "ActionStatusChangeOut", RESPONSE),
     Pair(ACTIONS, "ActionHistory", "ActionHistory", RESPONSE),
+    # EKO-3-07 (Issue #318, K-07): the manager's reassignment request. The 204 has no body, and the
+    # 409 and 422 are read through the shared `Problem` and `ValidationProblem`.
+    Pair(CUSTOMERS, "ReassignmentInput", "ReassignmentIn", REQUEST),
 )
 
 # K-03: exported types with no schema behind them, keyed by file and name. Adding one is an edit

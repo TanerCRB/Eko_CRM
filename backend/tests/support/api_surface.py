@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import FastAPI, routing
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
+from starlette.responses import Response
 
 from app.main import create_app
 from tests.support.synthetic_auth import SYNTHETIC_AUTH_SETTINGS
@@ -161,8 +162,21 @@ def judged_routes(app: FastAPI) -> list[str]:
     ]
 
 
+def no_content(route: APIRoute) -> bool:
+    """A route that answers 204 with no body (EKO-3-07, decision D-2 on Issue #318): its success
+    status is 204, it declares no response model, and its response class is the plain `Response`,
+    which serializes nothing. FastAPI refuses a response model on 204, so rule 9 has no shape to
+    judge there. Any other status, or a body-carrying class such as `JSONResponse`, is judged."""
+    return (
+        route.status_code == 204
+        and route.response_model is None
+        and (route.response_class is Response)
+    )
+
+
 def route_response_problems(app: FastAPI) -> list[str]:
-    """Checklist rule 9, response half: every route's response is a Pydantic model.
+    """Checklist rule 9, response half: every route's response is a Pydantic model, except a
+    route that answers 204 with no body (`no_content`).
 
     FastAPI takes `response_model` from the return annotation unless one is given, and drops it
     for a `Response` subclass: so a bare `JSONResponse`, `dict` or `Any` is no model. Routes
@@ -172,6 +186,8 @@ def route_response_problems(app: FastAPI) -> list[str]:
     framework = _framework_paths(app)
     for context in route_contexts(app):
         if isinstance(context.route, APIRoute):
+            if no_content(context.route):
+                continue
             model = context.route.response_model
             if not (isinstance(model, type) and issubclass(model, BaseModel)):
                 for name in _route_names(context):

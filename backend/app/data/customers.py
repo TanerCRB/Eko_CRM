@@ -12,7 +12,15 @@ scope, the identifier and the state the change needs, so the state is judged on 
 scoped statement locks: a change never lands on a customer whose state changed before the write
 (ADR-0003 addendum draft of EKO-3-05, Q-3 A). Contacts are replaced only through the identifier
 that scoped `UPDATE` returned. No change writes `owner_subject` or `dataset_key`, and only
-archive and restore write `archived_at` (ADR-0003-C41, D-8 Y-2 A).
+archive and restore write `archived_at` (ADR-0003-C41, D-8 Y-2 A); only a reassignment writes
+`owner_subject`.
+
+A reassignment (EKO-3-07; the addendum's ADR-0003-C52) is one transaction held here: the target is
+judged by the staff display-name copy in it, the named customers are locked under the caller's
+scope in ascending identifier order, then their future visits, their open actions and the
+customers themselves are written, and the transfer marks are inserted last. The visit and action
+statements come from their own modules and run on this connection; a failure of any statement
+leaves every row and mark as it was.
 
 A taken NIP is decided by the database's unique constraint on `nip`, never by a read before the
 insert or the update (ADR-0002 *NIP uniqueness*; gate 1 of EKO-3-03; ADR-0003-C40): its
@@ -58,9 +66,12 @@ from sqlalchemy import (
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from app.data.actions import reassign_open_actions
 from app.data.database import Database
 from app.data.models import NIP_UNIQUE, CustomerContactRow, CustomerRow
 from app.data.sessions import StorageUnavailable
+from app.data.staff import accepts_target
+from app.data.visits import mark_for_transfer, reassign_future_visits
 from app.domain.customers import (
     Address,
     Contact,
@@ -74,6 +85,8 @@ from app.domain.customers import (
     LikelyDuplicate,
     MatchRule,
     NipTaken,
+    NotReassigned,
+    Reassignment,
     StateFilter,
     TaxId,
     Unchanged,
@@ -545,6 +558,45 @@ class CustomerStore:
             found = _find(connection, scope, customer_id)
             connection.commit()
         return found
+
+    def reassign(
+        self, scope: VisibilityScope, reassignment: Reassignment, now: datetime
+    ) -> NotReassigned | None:
+        """The named customers, their future visits and their open actions owned by the target,
+        and each moved visit marked for calendar transfer, in one transaction; `None` when done.
+        Judged in the order the addendum fixes, each refusal leaving everything as it was: the
+        target's copy (`TARGET`), then every named customer under the scope (`MISSING`). A
+        customer the target already owns is not written (G-3 A); an archived one is moved and
+        stays archived (C-1 A)."""
+        if now.utcoffset() is None:
+            raise ValueError("an instant needs its offset")
+        target = reassignment.target
+        with self._connection() as connection:
+            if not accepts_target(connection, target):
+                return NotReassigned.TARGET
+            # The lock order shared with an archive (EKO-4-06 draft C51): customers first, among
+            # themselves by identifier, so two overlapping reassignments cannot deadlock.
+            locked = connection.execute(
+                select(CustomerRow.id, CustomerRow.owner_subject)
+                .where(CustomerRow.id.in_(reassignment.customer_ids), _visible(scope))
+                .order_by(CustomerRow.id)
+                .with_for_update()
+            ).all()
+            if len(locked) != len(reassignment.customer_ids):
+                return NotReassigned.MISSING
+            moving = [customer_id for customer_id, owner in locked if owner != target]
+            if not moving:
+                return None
+            moved_visits = reassign_future_visits(connection, scope, moving, target, now)
+            reassign_open_actions(connection, scope, moving, target)
+            connection.execute(
+                update(CustomerRow)
+                .where(CustomerRow.id.in_(moving), _visible(scope))
+                .values(owner_subject=target)
+            )
+            mark_for_transfer(connection, moved_visits, now)
+            connection.commit()
+        return None
 
     def find_all(self, scope: VisibilityScope, search: CustomerSearch) -> list[CustomerSummary]:
         """Every customer in the scope that the search selects, in one statement: the owner

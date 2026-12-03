@@ -43,7 +43,7 @@ def plant_visit(backup_lab: BackupLab, customer_id: str) -> str:
 def test_k01_no_visit_identifier_is_issued_twice_after_a_restore(backup_lab: BackupLab) -> None:
     backup_lab.lab.at_head()
     [[revision]] = backup_lab.sql("SELECT version_num FROM alembic_version")
-    assert revision == "0013"
+    assert revision == "0014"
     customer_id = backup_lab.plant_customer(OWNER)
     before = {plant_visit(backup_lab, customer_id) for _ in range(3)}
     names_before = set_names(backup_lab.double)

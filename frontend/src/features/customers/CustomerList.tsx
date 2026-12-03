@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { countryName } from "../../api/countries";
-import { listCustomers, type CustomerListQuery, type ListResult } from "../../api/customers";
+import {
+  listCustomers,
+  type CustomerListQuery,
+  type CustomerSummary,
+  type ListResult,
+} from "../../api/customers";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { messages } from "../../i18n/pl";
@@ -8,6 +13,7 @@ import { followLink } from "../../routing/location";
 import { holdsManager, useSession } from "../session/sessionContext";
 import { ownerOptions } from "./ownerOptions";
 import { customerPath, NEW_CUSTOMER_PATH } from "./paths";
+import { ReassignCustomers } from "./ReassignCustomers";
 import { useReps } from "./useReps";
 
 type StateFilter = NonNullable<CustomerListQuery["state"]>;
@@ -44,6 +50,49 @@ const SEARCH_DELAY_MS = 300;
 // The server's bound after trimming (G-6 A); the field cuts a longer term instead of a 422.
 const SEARCH_MAX_LENGTH = 254;
 
+interface CustomerLineProps {
+  customer: CustomerSummary;
+  selectable: boolean;
+  checked: boolean;
+  onToggle: (id: string) => void;
+}
+
+// Memoised, so selecting one of up to 500 customers re-renders that line only.
+const CustomerLine = memo(function CustomerLine({
+  customer,
+  selectable,
+  checked,
+  onToggle,
+}: CustomerLineProps) {
+  return (
+    <li className="customer-line">
+      {selectable ? (
+        <input
+          type="checkbox"
+          aria-label={messages.customer.select(customer.name)}
+          checked={checked}
+          onChange={() => {
+            onToggle(customer.id);
+          }}
+        />
+      ) : null}
+      <a
+        className="customer-link"
+        href={customerPath(customer.id)}
+        onClick={(event) => {
+          followLink(event, customerPath(customer.id));
+        }}
+      >
+        {customer.name}
+      </a>
+      <small>{countryName(customer.country)}</small>
+      {customer.archived ? (
+        <span className="customer-archived-mark">{messages.customer.archivedMark}</span>
+      ) : null}
+    </li>
+  );
+});
+
 // The plain list (C-2 A), its search and a manager's owner selector (EKO-3-08): what the server
 // answered, in its order; the SPA filters nothing, and the term and owner stay in this component's
 // memory, never in the location (ADR-0005-C13). The selector is a convenience: the server decides
@@ -57,8 +106,12 @@ export function CustomerList() {
     filter: undefined,
     attempt: 0,
   });
-  const reps = useReps(holdsManager(useSession()));
+  const manager = holdsManager(useSession());
+  const reps = useReps(manager);
   const options = useMemo(() => (reps === null ? null : ownerOptions(reps)), [reps]);
+  // The customers a manager selected for reassignment, by identifier, among those now listed; a new
+  // list request empties it, so nothing hidden by a search or filter is ever sent (EKO-3-07).
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Read by the delayed search too, whose closure may predate the last request.
   const requested = useRef("");
@@ -113,11 +166,13 @@ export function CustomerList() {
     }
     requested.current = term;
     setState({ kind: "loading" });
+    setSelected(new Set());
     setRequest((current) => ({ ...current, term, attempt: 0 }));
   }
 
   function chooseOwner(owner: string) {
     setState({ kind: "loading" });
+    setSelected(new Set());
     setRequest((current) => ({ ...current, owner, attempt: 0 }));
   }
 
@@ -126,10 +181,30 @@ export function CustomerList() {
       return;
     }
     setState({ kind: "loading" });
+    setSelected(new Set());
     setRequest((current) => ({ ...current, filter, attempt: 0 }));
   }
 
   const shownFilter = request.filter ?? "active";
+
+  function reread() {
+    setState({ kind: "loading" });
+    setSelected(new Set());
+    setRequest((current) => ({ ...current, attempt: current.attempt + 1 }));
+  }
+
+  const toggle = useCallback((id: string) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) {
+        next.add(id);
+      }
+      return next;
+    });
+  }, []);
+
+  const listed = state.kind === "listed" ? state.customers : [];
+  const allSelected = listed.length > 0 && listed.every((customer) => selected.has(customer.id));
 
   const rejected = state.kind === "rejected";
 
@@ -230,16 +305,20 @@ export function CustomerList() {
           </small>
         ) : null}
       </form>
+      {manager ? (
+        <ReassignCustomers
+          selected={listed.filter((customer) => selected.has(customer.id))}
+          options={options}
+          onReassigned={reread}
+        />
+      ) : null}
       {state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
       {state.kind === "failed" ? (
         <div className="form-alert" role="alert">
           <p>{messages.customer.listFailed}</p>
           <Button
             label={messages.customer.retry}
-            onClick={() => {
-              setState({ kind: "loading" });
-              setRequest((current) => ({ ...current, attempt: current.attempt + 1 }));
-            }}
+            onClick={reread}
           />
         </div>
       ) : null}
@@ -267,24 +346,28 @@ export function CustomerList() {
           />
         )
       ) : null}
+      {manager && listed.length > 0 ? (
+        <label>
+          <input
+            type="checkbox"
+            checked={allSelected}
+            onChange={() => {
+              setSelected(allSelected ? new Set() : new Set(listed.map((customer) => customer.id)));
+            }}
+          />{" "}
+          {messages.customer.selectAll}
+        </label>
+      ) : null}
       {state.kind === "listed" && state.customers.length > 0 ? (
         <ul className="customer-list" aria-label={messages.customer.list}>
           {state.customers.map((customer) => (
-            <li key={customer.id} className="customer-line">
-              <a
-                className="customer-link"
-                href={customerPath(customer.id)}
-                onClick={(event) => {
-                  followLink(event, customerPath(customer.id));
-                }}
-              >
-                {customer.name}
-              </a>
-              <small>{countryName(customer.country)}</small>
-              {customer.archived ? (
-                <span className="customer-archived-mark">{messages.customer.archivedMark}</span>
-              ) : null}
-            </li>
+            <CustomerLine
+              key={customer.id}
+              customer={customer}
+              selectable={manager}
+              checked={selected.has(customer.id)}
+              onToggle={toggle}
+            />
           ))}
         </ul>
       ) : null}

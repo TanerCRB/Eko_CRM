@@ -38,7 +38,8 @@ EXEMPT = frozenset({"/api/auth/login", "/api/auth/callback", "/api/health"})
 # restore (Q-5 on Issue #253); EKO-4-01 visit create, read, list and period list (Issue #268);
 # EKO-4-02 visit edit, reschedule and cancel (A-5 A, A-6 on Issue #279); EKO-4-03 note create
 # and list on a visit and on a customer, and note edit (Issue #296); EKO-4-04 action create, list,
-# read, edit, status change and history, and a note's and a customer's actions (Issue #312).
+# read, edit, status change and history, and a note's and a customer's actions (Issue #312);
+# EKO-3-07 the manager's reassignment of customers (Issue #318).
 PRODUCT = frozenset(
     {
         ("GET", "/api/health"),
@@ -75,6 +76,7 @@ PRODUCT = frozenset(
         ("GET", "/api/actions/{action_id}/history"),
         ("GET", "/api/notes/{note_id}/actions"),
         ("GET", "/api/customers/{customer_id}/actions"),
+        ("POST", "/api/customers/reassign"),
     }
 )
 HIDDEN = "/api/eko202-hidden"

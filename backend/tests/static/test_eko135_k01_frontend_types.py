@@ -152,6 +152,8 @@ def test_eko135_k01_checked_set_is_g_c() -> None:
         (ACTIONS, "ActionList", "ActionList"),
         (ACTIONS, "ActionStatusChange", "ActionStatusChangeOut"),
         (ACTIONS, "ActionHistory", "ActionHistory"),
+        # EKO-3-07 (Issue #318, K-07): the manager's reassignment request.
+        (CUSTOMERS, "ReassignmentInput", "ReassignmentIn"),
     }
 
 

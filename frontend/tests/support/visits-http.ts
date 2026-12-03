@@ -59,8 +59,12 @@ export function deferred<T>() {
   return { promise, resolve };
 }
 
+// A customer in the caller's scope, whose name the answer carries (EKO-3-07 G-6 A makes it
+// nullable in general), so a test can look the name up on screen.
+export type NamedVisitCustomer = VisitCustomer & { name: string };
+
 // Synthetic values only (ADR-0005).
-export const FARM: VisitCustomer = {
+export const FARM: NamedVisitCustomer = {
   id: "4d0e1b2a-3c4d-4e5f-8a6b-7c8d9e0f1a2b",
   name: "Gospodarstwo Pod Lipą",
   street: "Polna 7",
@@ -70,7 +74,7 @@ export const FARM: VisitCustomer = {
   county: null,
 };
 
-export const ORCHARD: VisitCustomer = {
+export const ORCHARD: NamedVisitCustomer = {
   id: "5e1f2c3b-4d5e-4f6a-9b7c-8d9e0f1a2b3c",
   name: "Sad Zielony Jar",
   street: null,
@@ -82,14 +86,14 @@ export const ORCHARD: VisitCustomer = {
 
 let sequence = 0;
 
-export function visit(
+export function visit<C extends VisitCustomer = NamedVisitCustomer>(
   starts_at: string,
   ends_at: string,
   state: Visit["state"],
-  customer: VisitCustomer = FARM,
+  customer: C | NamedVisitCustomer = FARM,
   own_address: string | null = null,
   moved = false,
-): Visit {
+): Visit & { customer: C | NamedVisitCustomer } {
   sequence += 1;
   const id = `0a1b2c3d-0000-4000-8000-${String(sequence).padStart(12, "0")}`;
   return { id, customer, starts_at, ends_at, own_address, state, moved };

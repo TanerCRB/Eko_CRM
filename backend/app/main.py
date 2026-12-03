@@ -53,7 +53,7 @@ from app.core.settings import AuthSettings, Settings, load_settings
 from app.data.database import Database
 from app.data.sessions import SessionStore, StorageUnavailable
 from app.domain.actions import ActionNotFound, TransitionRefused
-from app.domain.customers import CustomerArchived, CustomerNotFound, NipTaken
+from app.domain.customers import CustomerArchived, CustomerNotFound, NipTaken, TargetRefused
 from app.domain.notes import NoteNotFound
 from app.domain.ownership import NotPermitted
 from app.domain.visits import VisitCancelled, VisitHeld, VisitNotFound
@@ -317,6 +317,15 @@ async def _transition_refused(request: Request, exc: Exception) -> Response:
     return _problem(409, TRANSITION_REFUSED)
 
 
+# EKO-3-07 (K-04): one detail for every refused reassignment target; it names no subject.
+TARGET_REFUSED = "target not accepted"
+
+
+async def _target_refused(request: Request, exc: Exception) -> Response:
+    # Judged after the body and before any customer (the EKO-3-07 addendum's answer order).
+    return _problem(409, TARGET_REFUSED)
+
+
 async def _nip_taken(request: Request, exc: Exception) -> Response:
     # The reference is set only by the service, for an all-records caller (ADR-0003-C38).
     existing = exc.existing if isinstance(exc, NipTaken) else None
@@ -452,6 +461,7 @@ def create_app() -> FastAPI:
         app.add_exception_handler(VisitCancelled, _visit_cancelled)
         app.add_exception_handler(TransitionRefused, _transition_refused)
         app.add_exception_handler(NipTaken, _nip_taken)
+        app.add_exception_handler(TargetRefused, _target_refused)
         install_request_handling(app)
         return app
     except Exception:

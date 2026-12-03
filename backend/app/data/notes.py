@@ -3,15 +3,19 @@ EKO-4-03 addendum's ADR-0003-C45 and C46).
 
 Every function here takes a scope as a required argument and applies it in the statement that
 selects or writes the rows. A note's owner is its customer's owner, so the note scope compares
-`customer.owner_subject` of the note's customer, joined in the same statement; never the note's
-author and never its visit's owner. A note outside the scope is never loaded, so "not visible" and
-"missing" are the same `None`.
+`customer.owner_subject` of the note's customer, joined in the same statement; never its visit's
+owner. Since EKO-3-07 (ADR-0003-C45 as restated, G-7 A) a caller holding `rep` without `manager`
+also reads a note it authored on a visit it owns, which is how the previous owner of a reassigned
+customer keeps its own notes on its own past visits. A note outside the scope is never loaded, so
+"not visible" and "missing" are the same `None`.
 
 A note on a visit is written on a visit the own-records scope selects (`visit.owner_subject`, as
-ADR-0003-C44 selects a visit to change), and its customer is that visit's `customer_id`, read in
-the transaction that inserts the note; a note on a customer is written on a customer the
-visibility scope selects. An edit's `UPDATE` carries the note scope and the authorship condition
-together; only when it wrote nothing is the reason asked, under the same scope.
+ADR-0003-C44 selects a visit to change) and, for a caller holding `rep` without `manager`, whose
+customer it owns (G-10 A); its customer is that visit's `customer_id`, read in the transaction that
+inserts the note; a note on a customer is written on a customer the visibility scope selects. An
+edit's `UPDATE` carries the customer's scope and the authorship condition together, so a note the
+caller reads only as its author on its own visit is never written; only when it wrote nothing is
+the reason asked, under the note scope.
 
 The author's display name is read from the copy in the note's own statement, so it reaches only a
 caller whose scope holds the note (ADR-0005-C25); the copy's role item is never read. Identifiers
@@ -26,14 +30,28 @@ from contextlib import contextmanager
 from datetime import UTC
 from typing import Any
 
-from sqlalchemy import ColumnElement, Connection, Row, Select, exists, insert, select, true, update
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Row,
+    Select,
+    and_,
+    exists,
+    insert,
+    or_,
+    select,
+    true,
+    update,
+)
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import aliased
 
 from app.data.database import Database
 from app.data.models import CustomerRow, NoteRow, StaffDisplayNameRow, VisitRow
 from app.data.sessions import StorageUnavailable
+from app.data.visits import visit_visible, visit_writable
 from app.domain.notes import Note, NotEdited, NoteDraft
-from app.domain.ownership import AllRecords, AuthoredBy, OwnedBy, VisibilityScope
+from app.domain.ownership import AllRecords, AuthoredBy, OwnCustomer, OwnedBy, VisibilityScope
 
 logger = logging.getLogger(__name__)
 
@@ -50,11 +68,25 @@ def _customer_visible(scope: VisibilityScope) -> ColumnElement[bool]:
     return CustomerRow.owner_subject == scope.subject
 
 
-def _visit_visible(scope: VisibilityScope) -> ColumnElement[bool]:
-    """The visit scope, on the visit's own owner (ADR-0003-C42)."""
+# The note's visit inside a correlated condition; an alias, so a statement joining the visit
+# table does not correlate it away.
+_Visit = aliased(VisitRow)
+
+
+def note_visible(scope: VisibilityScope) -> ColumnElement[bool]:
+    """The note scope (ADR-0003-C45 as restated by EKO-3-07, G-7 A), on a statement joining the
+    note's customer: a caller holding `rep` without `manager` reads the notes of the customers it
+    owns, of every author, and the notes it authored on a visit it owns; every note for
+    `manager`. Reading a visit does not by itself make its notes readable."""
     if isinstance(scope, AllRecords):
         return true()
-    return VisitRow.owner_subject == scope.subject
+    on_own_visit = exists().where(
+        _Visit.id == NoteRow.visit_id, _Visit.owner_subject == scope.subject
+    )
+    return or_(
+        CustomerRow.owner_subject == scope.subject,
+        and_(NoteRow.author_subject == scope.subject, on_own_visit),
+    )
 
 
 def _shown(scope: VisibilityScope, through_visit: bool = False) -> Select[Any]:
@@ -76,10 +108,8 @@ def _shown(scope: VisibilityScope, through_visit: bool = False) -> Select[Any]:
         .outerjoin(StaffDisplayNameRow, StaffDisplayNameRow.subject == NoteRow.author_subject)
     )
     if through_visit:
-        return statement.join(VisitRow, VisitRow.id == NoteRow.visit_id).where(
-            _visit_visible(scope)
-        )
-    return statement.where(_customer_visible(scope))
+        return statement.join(VisitRow, VisitRow.id == NoteRow.visit_id).where(visit_visible(scope))
+    return statement.where(note_visible(scope))
 
 
 def _listed(scope: VisibilityScope, parent: ColumnElement[bool]) -> Select[Any]:
@@ -142,16 +172,23 @@ class NoteStore:
             raise StorageUnavailable from None
 
     def create_on_visit(
-        self, scope: OwnedBy, author: AuthoredBy, visit_id: uuid.UUID, draft: NoteDraft
+        self,
+        scope: OwnedBy,
+        customer: OwnCustomer | None,
+        author: AuthoredBy,
+        visit_id: uuid.UUID,
+        draft: NoteDraft,
     ) -> Note | None:
-        """A note on the visit the own-records scope selects, linked to that visit's customer as
-        read in the same transaction; `None`, storing nothing, when the scope selects none. No
-        visit or customer state refuses it (G-5 A)."""
+        """A note on the visit the own-records scope and the customer condition select, linked to
+        that visit's customer as read in the same transaction; `None`, storing nothing, when they
+        select none. No visit or customer state refuses it (G-5 A)."""
         note_id = new_identifier()
         with self._connection() as connection:
             customer_id = connection.execute(
                 select(VisitRow.customer_id).where(
-                    VisitRow.id == visit_id, VisitRow.owner_subject == scope.subject
+                    VisitRow.id == visit_id,
+                    VisitRow.owner_subject == scope.subject,
+                    visit_writable(scope, customer),
                 )
             ).scalar_one_or_none()
             if customer_id is None:
@@ -200,7 +237,7 @@ class NoteStore:
         note on another owner's customer is not listed; `None` when the visit is not readable."""
         with self._connection() as connection:
             visible = connection.execute(
-                select(VisitRow.id).where(VisitRow.id == visit_id, _visit_visible(scope))
+                select(VisitRow.id).where(VisitRow.id == visit_id, visit_visible(scope))
             ).first()
             if visible is None:
                 return None
@@ -227,7 +264,9 @@ class NoteStore:
         self, scope: VisibilityScope, author: AuthoredBy, note_id: uuid.UUID, text: str
     ) -> Note | NotEdited:
         """The note's text, written by one `UPDATE` that selects the note by identifier under the
-        note scope and its author together (ADR-0003-C46). Nothing but the text is written."""
+        customer's scope and its author together (ADR-0003-C46 as restated by EKO-3-07): a note the
+        caller reads only as its author on its own visit is not written. Nothing but the text is
+        written. `NOT_AUTHOR` for a note inside the note scope that this rule refuses."""
         with self._connection() as connection:
             in_scope = exists().where(
                 CustomerRow.id == NoteRow.customer_id, _customer_visible(scope)

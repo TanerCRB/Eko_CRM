@@ -41,6 +41,15 @@ class AuthoredBy:
 
 
 @dataclass(frozen=True)
+class OwnCustomer:
+    """The condition a visit write adds to the own-records scope for a caller holding `rep`
+    without `manager` (ADR-0003-C44, C45 as restated by EKO-3-07, G-10 A): the visit's customer's
+    owner must be `subject` too. It never widens a scope."""
+
+    subject: str
+
+
+@dataclass(frozen=True)
 class ActionOwner:
     """Who a new action's owner is (ACT-1, ADR-0003-C47): the caller's `subject`, or, when
     `of_customer`, the scope owner of the note's customer, read in the statement that inserts the
@@ -106,6 +115,24 @@ def visit_creation_scope(caller: Caller) -> OwnedBy:
     return creation_scope(caller)
 
 
+def visit_customer_condition(caller: Caller) -> OwnCustomer | None:
+    """What a visit change, a visit cancel and a note on a visit also need, beyond the visit being
+    the caller's own: for a caller holding `rep` without `manager`, that the visit's customer is
+    its own too, so a rep never writes through a visit it keeps only as the previous owner of a
+    reassigned customer (G-10 A). A caller holding `manager` is unchanged."""
+    if caller.has_manager_rights:
+        return None
+    return OwnCustomer(caller.subject)
+
+
+def refused_write_scope(caller: Caller) -> VisibilityScope:
+    """The scope a write refused under the own-records scope is looked up under: the caller's
+    visibility scope. A record it can still read, as the previous owner of a visit or as the owner
+    of the visit's customer, is answered 403 `not permitted`; one it cannot read, the missing
+    record's 404 (ADR-0003-C44, C45, C46 as restated by EKO-3-07, G-10 A)."""
+    return visibility_scope(caller)
+
+
 def visit_change_scope(caller: Caller) -> OwnedBy:
     """Changing a visit needs `rep`, and only the visit's owner changes it: the visit is selected
     under the caller's own records for every caller, `manager` included, so the visibility scope
@@ -115,11 +142,11 @@ def visit_change_scope(caller: Caller) -> OwnedBy:
 
 
 def not_permitted_scope(caller: Caller) -> AllRecords | None:
-    """For a caller whose visibility scope is all records, the scope a record refused for being
-    outside its own records is looked up under: the customer a visit create names (gate 1 A-2 A
-    of EKO-4-01) and the visit a change names (ADR-0003-C44), so a record it can read is answered
-    403 `not permitted`, not the missing record's 404. Nothing for any other caller, which is
-    never told whether such a record exists."""
+    """For a caller whose visibility scope is all records, the scope a customer a visit create
+    names, refused for being outside its own records, is looked up under (gate 1 A-2 A of
+    EKO-4-01), so a customer it can read is answered 403 `not permitted`, not the missing
+    record's 404. Nothing for any other caller, which is never told whether such a customer
+    exists. A refused visit or note write is looked up under `refused_write_scope`."""
     scope = visibility_scope(caller)
     return scope if isinstance(scope, AllRecords) else None
 
@@ -133,9 +160,10 @@ def visit_note_scope(caller: Caller) -> OwnedBy:
 
 def note_scope(caller: Caller) -> VisibilityScope:
     """Reading a note, writing one on a customer, and the scope a note edit is judged under: the
-    visibility scope, applied to the note's customer's owner, never to its author or its visit's
-    owner (ADR-0003-C45). A caller holding `manager`, with or without `rep`, reaches every
-    customer; a rep without `manager` its own."""
+    visibility scope, applied to the note's customer's owner, never to its visit's owner; for a
+    rep without `manager`, a read also reaches a note it authored on a visit it owns, and a write
+    never does (ADR-0003-C45, C46 as restated by EKO-3-07, G-7 A, G-10 A). A caller holding
+    `manager`, with or without `rep`, reaches every customer; a rep without `manager` its own."""
     return visibility_scope(caller)
 
 
@@ -180,6 +208,15 @@ def owner_filter(raw: str) -> str | None:
     whether anyone holds that subject, and it only narrows a scope: it never becomes one."""
     if raw == "":
         return None
+    if not OWNER_SUBJECT.fullmatch(raw):
+        raise ValueError(f"not an owner subject: 1 to {OWNER_LIMIT} printable ASCII characters")
+    return raw
+
+
+def reassignment_target(raw: str) -> str:
+    """A reassignment's target as sent, judged on the owner form alone and compared byte-wise,
+    never trimmed or folded. Whether a rep holds it is the copy's to say, in the writing
+    transaction (G-5 A). The message never repeats the value."""
     if not OWNER_SUBJECT.fullmatch(raw):
         raise ValueError(f"not an owner subject: 1 to {OWNER_LIMIT} printable ASCII characters")
     return raw

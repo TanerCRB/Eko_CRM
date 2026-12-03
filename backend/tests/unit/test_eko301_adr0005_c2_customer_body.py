@@ -4,7 +4,9 @@ backend logs.
 
 The access dependency answers before the body is decoded (ADR-0003 addendum of EKO-3-01,
 section 4), so the request must come from a caller that holds `rep`: the dependency is overridden
-to that caller here, on the shipped `create_app()`, and the walk covers every body route.
+to that caller here, on the shipped `create_app()`, and the walk covers every body route. The caller
+also holds `manager` since EKO-3-07 (D-3 on Issue #318), so the manager-only reassignment's body
+is judged too.
 Contrast: without the override the same requests never reach validation.
 """
 
@@ -18,7 +20,11 @@ from tests.unit.test_adr0005_c2_validation_input_not_logged import Output, c2_pr
 
 __all__ = ["output"]
 
-REP = Caller(subject="5a1e0301-0000-4000-8000-0000000000c2", name=None, roles=frozenset({Role.REP}))
+REP = Caller(
+    subject="5a1e0301-0000-4000-8000-0000000000c2",
+    name=None,
+    roles=frozenset({Role.REP, Role.MANAGER}),
+)
 
 
 def as_rep() -> Caller:

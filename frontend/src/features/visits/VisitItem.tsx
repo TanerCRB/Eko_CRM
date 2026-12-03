@@ -3,6 +3,7 @@ import { StatusBadge } from "../../components/StatusBadge";
 import { messages } from "../../i18n/pl";
 import { followLink } from "../../routing/location";
 import { formatInstantTime } from "../../time/warsaw";
+import { customerLabel } from "./customerLabel";
 import { visitPath } from "./paths";
 import { VisitActions } from "./VisitActions";
 import "../../styles/visits.css";
@@ -11,6 +12,9 @@ import "../../styles/visits.css";
 export function shownAddress(visit: Visit): string {
   if (visit.own_address !== null) {
     return visit.own_address;
+  }
+  if (visit.customer.name === null) {
+    return messages.visit.addressWithheld;
   }
   const { street, postal_code, town } = visit.customer;
   const place = [postal_code, town].filter((part) => part !== null && part !== "").join(" ");
@@ -43,7 +47,7 @@ export function OpenVisitLink({ visit }: { visit: Visit }) {
     <a
       className="text-link"
       href={path}
-      aria-label={messages.visit.actionOn(messages.visit.open, visit.customer.name, timeRange(visit))}
+      aria-label={messages.visit.actionOn(messages.visit.open, customerLabel(visit), timeRange(visit))}
       onClick={(event) => {
         followLink(event, path);
       }}
@@ -68,7 +72,7 @@ export function VisitItem({ visit, level = 3, onChanged }: VisitItemProps) {
     <li className={`agenda-row is-${visit.state}`}>
       <p className="agenda-time">{timeRange(visit)}</p>
       <div className="agenda-detail">
-        <Heading>{visit.customer.name}</Heading>
+        <Heading>{customerLabel(visit)}</Heading>
         <p>{shownAddress(visit)}</p>
         <VisitFlags visit={visit} />
         <OpenVisitLink visit={visit} />

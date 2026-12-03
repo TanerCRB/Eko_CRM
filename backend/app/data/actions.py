@@ -26,7 +26,7 @@ here logs a value of a row.
 
 import logging
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC
 from typing import Any
@@ -63,6 +63,7 @@ from app.data.models import (
     NoteRow,
     StaffDisplayNameRow,
 )
+from app.data.notes import note_visible
 from app.data.sessions import StorageUnavailable
 from app.domain.actions import (
     Action,
@@ -260,11 +261,12 @@ class ActionStore:
                 insert(ActionRow).from_select(columns, selected).returning(ActionRow.id)
             ).scalar_one_or_none()
             if written is None:
-                # Asked under the same note scope: a note outside it is missing whoever wrote it.
+                # Asked under the note scope: a note outside it is missing whoever wrote it; one the
+                # caller reads only as its author on its own visit is not permitted (G-10 A).
                 visible = connection.execute(
                     select(NoteRow.id)
                     .join(CustomerRow, CustomerRow.id == NoteRow.customer_id)
-                    .where(NoteRow.id == note_id, _customer_visible(scope))
+                    .where(NoteRow.id == note_id, note_visible(scope))
                 ).first()
                 return NotWritten.MISSING if visible is None else NotWritten.NOT_PERMITTED
             found = _read_back(connection, scope, written)
@@ -443,3 +445,27 @@ def _unchanged(
     if changer.owner_only and not owned[0]:
         return NotWritten.NOT_PERMITTED
     return NotWritten.TRANSITION
+
+
+# The statuses an action moves with its customer in: To do and In progress (G-2 A).
+_OPEN = sorted(status.value for status in (ActionStatus.TO_DO, ActionStatus.IN_PROGRESS))
+
+
+def reassign_open_actions(
+    connection: Connection, scope: VisibilityScope, customer_ids: Sequence[uuid.UUID], target: str
+) -> None:
+    """Every action of the named customers in To do or In progress, whoever owns it and whose
+    owner is not `target`, owned by `target` from now on (G-2 A; the EKO-3-07 addendum,
+    ADR-0003-C52). Selected by customer, never by previous owner; nothing but the owner is written
+    and no status change is recorded. On the reassignment's connection, after its visits and
+    before its customer statement; never commits."""
+    connection.execute(
+        update(ActionRow)
+        .where(
+            ActionRow.customer_id.in_(customer_ids),
+            ActionRow.status.in_(_OPEN),
+            ActionRow.owner_subject != target,
+            _in_scope(scope),
+        )
+        .values(owner_subject=target)
+    )

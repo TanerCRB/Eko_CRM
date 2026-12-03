@@ -202,6 +202,25 @@ class VisitRow(Base):
     cancelled: Mapped[bool] = mapped_column(Boolean, server_default=false())
 
 
+class VisitCalendarTransferRow(Base):
+    """A visit a reassignment moved to a new owner, due for the move of its calendar event
+    (ADR-0006 *Reassignment (CUS-10)*, the EKO-3-07 addendum's ADR-0006-C27; G-4 A). Revision 0014.
+    Not an owned table: written only inside a reassignment's scoped transaction, read by no
+    operation until EKO-5-06. One row per visit, kept as first written: the owner whose calendar
+    would hold the event. The new owner is the visit's current `owner_subject`, never stored here.
+    No column holds a customer value; no column has a default the database evaluates.
+    """
+
+    __tablename__ = "visit_calendar_transfer"
+
+    # No cascading action: nothing in the schema deletes a mark with its visit.
+    visit_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("visit.id"), primary_key=True)
+    # The visit's `owner_subject` before the reassignment, stored as it was; PD-C4 (ADR-0005-C27).
+    from_owner_subject: Mapped[str] = mapped_column(Text(collation="C"))
+    # The reassignment's instant, from the application's clock (ADR-0002-C13); PD-C4.
+    reassigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class NoteRow(Base):
     """A note on a visit or a customer (NOT-1, NOT-2); an owned table whose owner is its customer's
     owner, applied by join: it stores no owner of its own (ADR-0003-C45). Revision 0012. Read and
@@ -302,5 +321,6 @@ __all__ = [
     "NoteRow",
     "SchemaRevisionLineage",
     "StaffDisplayNameRow",
+    "VisitCalendarTransferRow",
     "VisitRow",
 ]
