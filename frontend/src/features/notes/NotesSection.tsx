@@ -13,6 +13,8 @@ interface NotesSectionProps {
   owner: NotesOwner;
   // Whether this screen offers the add form; the server still decides every add (ADR-0003-C45).
   canAdd: boolean;
+  // Bumped by the screen when it changed these notes' actions elsewhere (an archive, EKO-4-06 R-01).
+  actionsRevision?: number;
 }
 
 // Each refused write has its own text: 403 `not permitted`, not found, and a failure (K-07); the
@@ -54,7 +56,7 @@ function contextOf(owner: NotesOwner, note: Note): string | undefined {
 // with the add form where the screen offers it and an edit only on a note whose answer says the
 // caller wrote it (`authored_by_caller`, D-1 Q-E A), never from the session's roles. After a
 // write the list is read again, so what is shown is always the server's.
-export function NotesSection({ owner, canAdd }: NotesSectionProps) {
+export function NotesSection({ owner, canAdd, actionsRevision = 0 }: NotesSectionProps) {
   const { state, reread } = useNotes(owner);
   const [editing, setEditing] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -145,7 +147,7 @@ export function NotesSection({ owner, canAdd }: NotesSectionProps) {
           {state.notes.map((note) => (
             <li key={note.id}>
               {card(note)}
-              <NoteActions note={note} />
+              <NoteActions note={note} revision={actionsRevision} />
             </li>
           ))}
         </ol>

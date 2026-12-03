@@ -72,6 +72,9 @@ export function CustomerDetail({ id, created, createdDuplicates }: CustomerDetai
   const [confirmingArchive, setConfirmingArchive] = useState(false);
   const [pending, setPending] = useState<Change | null>(null);
   const changeInFlight = useRef(false);
+  // A confirmed archive cancelled the customer's open actions on the server (EKO-4-06), so the
+  // action lists already shown read them again; a restore reopens none, so it leaves them.
+  const [actionsRevision, setActionsRevision] = useState(0);
 
   useEffect(() => {
     if (!needsRead) {
@@ -101,6 +104,9 @@ export function CustomerDetail({ id, created, createdDuplicates }: CustomerDetai
     setPending(null);
     if (result.kind === "changed" && result.customer.archived === (which === "archive")) {
       setState({ kind: "found", customer: result.customer });
+      if (which === "archive") {
+        setActionsRevision((last) => last + 1);
+      }
       const text =
         which === "archive" ? messages.customer.archivedNotice : messages.customer.restoredNotice;
       setNotice({ kind: "status", text });
@@ -207,7 +213,7 @@ export function CustomerDetail({ id, created, createdDuplicates }: CustomerDetai
               }}
             />
           ) : null}
-          <CustomerNotes customerId={state.customer.id} />
+          <CustomerNotes customerId={state.customer.id} actionsRevision={actionsRevision} />
         </>
       ) : (
         <div className="page-heading">
