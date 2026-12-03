@@ -26,9 +26,9 @@ import {
 
 const ARCHIVE_TITLE = "Zarchiwizować tego klienta?";
 const ARCHIVE_CONSEQUENCE =
-  "Klient zniknie z listy aktywnych klientów. Jego dane pozostaną zapisane i możesz go później przywrócić.";
+  "Klient zniknie z listy aktywnych klientów. Jego zaplanowane wizyty i otwarte akcje zostaną anulowane. Wcześniejsze wizyty, notatki i zakończone akcje pozostaną zapisane. Możesz później przywrócić klienta, ale przywrócenie nie wznowi anulowanych wizyt ani akcji.";
 const ARCHIVED_NOTICE = "Klient zarchiwizowany. Możesz go przywrócić.";
-const RESTORED_NOTICE = "Klient przywrócony. Jest znowu na liście aktywnych klientów.";
+const RESTORED_NOTICE = "Klient przywrócony. Jest znowu na liście aktywnych klientów. Anulowane wizyty i akcje nie zostały wznowione.";
 const ACTIVE_STATE = "Klient aktywny";
 const ARCHIVED_STATE = "Klient zarchiwizowany";
 
@@ -214,7 +214,7 @@ describe("K-07 restore: an answer with archived: true offers restore", () => {
   });
 });
 
-describe("K-07 floor (G-1 A): the archive and restore texts name no visits and no actions", () => {
+describe("K-07 floor (G-1 A, extended by EKO-4-06 K-07): only the archived notice still names no visits and no actions", () => {
   it("the confirmation and both notices contain neither 'wizyt' nor 'zada'", async () => {
     const user = userEvent.setup({ delay: null });
     const { calls } = await openCustomer(stored, {
@@ -232,9 +232,13 @@ describe("K-07 floor (G-1 A): the archive and restore texts name no visits and n
     shown.push((await screen.findByText(RESTORED_NOTICE)).textContent);
 
     expect(writes(calls)).toHaveLength(2);
-    for (const text of shown) {
-      expect(text).not.toBe("");
-      expect(text.toLowerCase()).not.toMatch(/wizyt|zada/);
+    const [confirmation = "", archivedNotice = "", restoredNotice = ""] = shown;
+    expect(archivedNotice).not.toBe("");
+    expect(archivedNotice.toLowerCase()).not.toMatch(/wizyt|zada/);
+    // EKO-4-06 K-07 extends the confirmation and the restore notice with the true effects.
+    for (const text of [confirmation, restoredNotice]) {
+      expect(text.toLowerCase()).toMatch(/wizyt/);
+      expect(text.toLowerCase()).toMatch(/akcj/);
     }
   });
 });

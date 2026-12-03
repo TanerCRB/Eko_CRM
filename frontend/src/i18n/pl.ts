@@ -345,10 +345,10 @@ export const messages = {
     archive: "Archiwizuj klienta",
     archiveTitle: "Zarchiwizować tego klienta?",
     archiveConsequence:
-      "Klient zniknie z listy aktywnych klientów. Jego dane pozostaną zapisane i możesz go później przywrócić.",
+      "Klient zniknie z listy aktywnych klientów. Jego zaplanowane wizyty i otwarte akcje zostaną anulowane. Wcześniejsze wizyty, notatki i zakończone akcje pozostaną zapisane. Możesz później przywrócić klienta, ale przywrócenie nie wznowi anulowanych wizyt ani akcji.",
     back: "Wróć",
     archivedNotice: "Klient zarchiwizowany. Możesz go przywrócić.",
-    restoredNotice: "Klient przywrócony. Jest znowu na liście aktywnych klientów.",
+    restoredNotice: "Klient przywrócony. Jest znowu na liście aktywnych klientów. Anulowane wizyty i akcje nie zostały wznowione.",
     archiveFailed: "Nie udało się zarchiwizować klienta. Spróbuj ponownie.",
     stateFilter: "Status klienta",
     activeFilter: "Aktywni",

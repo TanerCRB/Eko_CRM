@@ -18,6 +18,10 @@ scope and the owner-and-author condition. Only when a write wrote nothing is the
 the same scope. Every write is read back under its scope before the commit, so a write that cannot
 be read back is rolled back (the EKO-4-08 pattern).
 
+The one write that selects actions by their customer is the cancellation an archive makes
+(EKO-4-06, ADR-0003-C51): statements that commit nothing, run in the archive's transaction by
+`app.data.customers`, under the action scope without C48's owner condition.
+
 The display names are read from the copy in the action's own statement, so they reach only a caller
 whose scope holds the action (ADR-0005-C26); the copy's role item is never read. Identifiers are
 UUIDv4 values generated here (ADR-0006); instants arrive from the service's injected clock. Nothing
@@ -28,7 +32,7 @@ import logging
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import (
@@ -73,7 +77,9 @@ from app.domain.actions import (
     NotWritten,
     StatusChange,
     StatusChangeDraft,
+    sources_of,
 )
+from app.domain.customers import Archiver
 from app.domain.ownership import (
     ActionEditor,
     ActionOwner,
@@ -187,6 +193,54 @@ def _read_back(connection: Connection, scope: VisibilityScope, action_id: uuid.U
         # commit, so leaving the block rolls the write back.
         raise RuntimeError("a written action could not be read back")
     return found
+
+
+def cancel_on_archive(
+    connection: Connection,
+    scope: VisibilityScope,
+    customer_id: uuid.UUID,
+    archiver: Archiver,
+    at: datetime,
+) -> None:
+    """In the open transaction of the archive that moved `customer_id` from active to archived,
+    every action of that customer in a status Cancelled may be reached from (To do, In progress)
+    set to Cancelled by one `UPDATE`, whoever owns the action, so the status is judged against the
+    one that statement finds (G-8 A); then, for each, one status change from the status it
+    replaced, by the archiving caller, at `at`. Nothing is committed here (ADR-0003-C51, Q-C A).
+    The customer is selected under the archive's own scope in the same statement, never under the
+    owner condition of C48. Each history row is inserted under the lock that `UPDATE` took on its
+    action, so its next position cannot be taken by a concurrent change."""
+    if at.utcoffset() is None:
+        raise ValueError("an instant needs its offset")
+    target = ActionStatus.CANCELLED
+    replaced: Sequence[Row[Any]] = connection.execute(
+        update(ActionRow)
+        .where(
+            ActionRow.customer_id == customer_id,
+            ActionRow.status.in_(sorted(s.value for s in sources_of(target))),
+            _in_scope(scope),
+        )
+        .values(status=target.value)
+        .returning(ActionRow.id, literal_column("old.status"))
+    ).all()
+    for action_id, from_status in sorted(replaced):
+        next_position = (
+            select(func.coalesce(func.max(ActionStatusChangeRow.position), 0) + 1)
+            .where(ActionStatusChangeRow.action_id == action_id)
+            .scalar_subquery()
+        )
+        connection.execute(
+            insert(ActionStatusChangeRow).values(
+                id=new_identifier(),
+                action_id=action_id,
+                position=next_position,
+                from_status=from_status,
+                to_status=target.value,
+                changer_subject=archiver.subject,
+                by_manager=archiver.by_manager,
+                changed_at=at,
+            )
+        )
 
 
 class ActionStore:

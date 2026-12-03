@@ -456,6 +456,16 @@ class Edited:
 
 
 @dataclass(frozen=True)
+class Archiver:
+    """Who archives a customer, as the status change of each action the archive cancels records
+    it (ACT-2; gate 1 G-3 A of EKO-4-06, ADR-0003-C51): the verified caller's subject and its mark,
+    set exactly when its token held `manager`; never a request value."""
+
+    subject: str
+    by_manager: bool
+
+
+@dataclass(frozen=True)
 class LikelyDuplicate:
     """Another customer inside the caller's visibility scope that a saved customer matches: its
     identifier and the rules it matched, never a value of it (EKO-3-09 A-6 A)."""

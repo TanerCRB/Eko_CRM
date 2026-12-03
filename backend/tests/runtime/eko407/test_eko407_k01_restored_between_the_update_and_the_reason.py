@@ -20,7 +20,7 @@ from sqlalchemy import Connection, Engine, event
 
 from tests.runtime.eko201.conftest import Browser, FakeClock
 from tests.runtime.eko301.conftest import REP_A, Crm
-from tests.runtime.eko305.conftest import archive
+from tests.runtime.eko305.conftest import read_json
 from tests.runtime.eko401.conftest import (
     RESTORE_FIRST,
     customer,
@@ -30,6 +30,7 @@ from tests.runtime.eko401.conftest import (
     visit_body,
 )
 from tests.runtime.eko402.conftest import DAY, change_body, edit, ok, reschedule, times_body
+from tests.runtime.eko406.conftest import plant_archived
 from tests.support.pg_instance import Postgres
 
 pytestmark = pytest.mark.runtime
@@ -98,7 +99,10 @@ class Scene:
         created = planned(self.rep_a, visit_body(self.customer_id, (DAY, "10:00"), (DAY, "11:00")))
         assert (created["state"], created["moved"]) == ("planned", False)
         self.visit_id: str = created["id"]
-        assert archive(self.rep_a, self.customer_id).status_code == 200
+        # Archived past the application: since EKO-4-06 the archive cancels the Planned visit,
+        # so this state is the A-2 legacy one or the #319 race (A-3 A).
+        plant_archived(crm.pg, self.customer_id, BEFORE)
+        assert read_json(self.rep_a, self.customer_id)["archived"] is True
         assert self.archived()
 
     def raw(self) -> str:

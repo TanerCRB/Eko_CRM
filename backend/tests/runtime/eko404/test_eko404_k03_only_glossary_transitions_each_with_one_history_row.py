@@ -167,8 +167,9 @@ def test_k03_contrast_in_progress_to_done_accepted_done_to_in_progress_refused(
 
 
 def test_k03_edge_the_action_of_an_archived_customer_changes_status(scene: Scene) -> None:
-    action_id = scene.action()
     assert archive(scene.rep_a, scene.customer_a).status_code == 200
+    # Created after the archive (G-5 A; EKO-4-06 G-7 A, A-3 A): the archive cancels open actions.
+    action_id = scene.action()
     assert ok(change(scene.rep_a, action_id, DONE))["status"] == DONE
     assert len(items(history(scene.rep_a, action_id))) == 1
 
