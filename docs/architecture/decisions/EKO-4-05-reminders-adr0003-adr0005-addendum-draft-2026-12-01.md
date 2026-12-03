@@ -5,12 +5,13 @@
 decision (ADR-0003, ADR-0005) as a dated addendum (date = human acceptance) in this task's gate-3
 documentation PR. This file is never itself appended to or edited inside an accepted text.
 Precondition: these texts build on the EKO-4-04 addendum texts (ADR-0003-C47, C48, C49 and
-ADR-0005-C26, file EKO-4-04-actions-adr0003-adr0005-addendum-draft-2026-12-01.md on branch
-EKO-4-04-actions), which at the date of this draft are accepted for implementation at gate 1 of
-EKO-4-04 (Issue #312, D-1 Q-F) and are not yet appended to ADR-0003 or ADR-0005 on `main`. They
-are appended after those, never before; "the addendum of <EKO-4-04 acceptance date>" below names
-them. If the EKO-4-04 texts change before they are appended, this draft is re-read against the
-appended text before any code of EKO-4-05 is written. -->
+ADR-0005-C26, file EKO-4-04-actions-adr0003-adr0005-addendum-draft-2026-12-01.md). Re-read
+2026-12-03 against `main` at 4ef006b: those texts are appended to ADR-0003 and ADR-0005 as the
+addenda of 2026-12-01 (ADR-0003 "Actions as owned records: ..."; ADR-0005 "The action subjects in
+the reference set; ...") by EKO-4-04's gate-3 documentation PR #315, with their control numbers
+unchanged and one dated gate-3 note in ADR-0005 (`action_status_change.position` added to PD-C4),
+which this draft does not touch. These texts are appended after those, never before; "the
+addendum of 2026-12-01" below names them. -->
 
 ## Context
 
@@ -42,12 +43,16 @@ What the accepted decisions already settle:
   "action descriptions"; *The user's browser*: the SPA "holds personal data only in the memory of
   an open page" and "Every API response carrying personal data is sent with
   `Cache-Control: no-store`" (ADR-0005-C12).
-- The EKO-4-04 texts (accepted for implementation, not yet appended): the action scope owner is the
-  customer's owner, by join; "The action's owner (ACT-1) ... never decides visibility"; ADR-0003-C47
-  "every action read and list ... answers ... a caller holding `manager` every action"; Overdue is
-  computed on every read against "today" as a bind parameter; ADR-0005-C26 adds "an action answer,
-  as the name of that action's owner and of its author" to the closed list of answers carrying a
-  staff display name.
+- The ADR-0003 and ADR-0005 addenda of 2026-12-01 (EKO-4-04, appended 2026-12-03): the action
+  scope owner is "the owner of the action's customer (`customer.owner_subject` of
+  `action.customer_id`)"; "The action's owner of ACT-1 is a value of the record,
+  `action.owner_subject`; it decides who changes the action and never decides visibility";
+  ADR-0003-C47 "every action read and list ... answers ... a caller holding `manager` every
+  action"; ADR-0005: "Overdue is never stored", and "A staff display name also appears in an action
+  answer, as the name of that action's owner and of its author". That Overdue is computed on every
+  read against "today", and that "today" is a bind parameter wherever the comparison is made in a
+  statement, is section 5 of the EKO-4-04 draft's *Decision*, which applies ADR-0002 *Now, today*;
+  it is not in the appended text. EKO-4-04 computes Overdue in the application, not in a statement.
 
 What they leave open:
 
@@ -70,8 +75,8 @@ What they leave open:
 
 ### 1. The reminders read is an action list narrowed to the caller's own due actions (ADR-0003; adds a rule)
 
-- The reminders read applies the caller's action scope of the addendum of <EKO-4-04 acceptance
-  date> in its statement. Within that scope, joined by AND in the same statement, it selects the
+- The reminders read applies the caller's action scope of the addendum of 2026-12-01 in its
+  statement. Within that scope, joined by AND in the same statement, it selects the
   actions whose `owner_subject` or `author_subject` is the caller's subject, whose status is To do
   or In progress, and whose due date is set and is not after "today" (ADR-0002 *Now, today*: the
   Europe/Warsaw date of the injected clock's instant, a bind parameter). One "today" is taken for
@@ -91,7 +96,7 @@ What they leave open:
 ### 2. A reminders entry is an action answer; nothing is stored about a read (ADR-0005; records the gate-1 decision, adds no item)
 
 - Each entry of the reminders answer is an action answer in the sense of the addendum of
-  <EKO-4-04 acceptance date>: the same fields, read under the same scope, for the same caller at
+  2026-12-01: the same fields, read under the same scope, for the same caller at
   the same instant. The closed list of answers carrying a staff display name is unchanged; no
   other answer is added to it.
 - The reminders read stores nothing about having been read, shown, seen or dismissed: no column, no
@@ -129,8 +134,8 @@ manager-only answer breaks, the scope/selection split is decided in code only, a
 > **Status:** Accepted <acceptance date> (gate 1 of EKO-4-05, Issue #313).
 >
 > **What it adds.** The addendum of 2026-11-20 lets a list take request values that select records
-> within the scope; the addendum of <EKO-4-04 acceptance date> makes actions owned records whose
-> scope owner is the customer's owner. From this date:
+> within the scope; the addendum of 2026-12-01 makes actions owned records whose scope owner is
+> the customer's owner. From this date:
 >
 > - The reminders read applies the caller's action scope in its statement and, joined by AND in the
 >   same statement, selects the actions whose `owner_subject` or `author_subject` is the caller's
@@ -167,8 +172,7 @@ manager-only answer breaks, the scope/selection split is decided in code only, a
 > **What it adds.** From this date:
 >
 > - Each entry of the reminders answer (ADR-0003 addendum of <acceptance date>) is an action answer
->   in the sense of the addendum of <EKO-4-04 acceptance date>, read under the caller's action
->   scope. The closed list of answers carrying a staff display name is unchanged; ADR-0005-C26 holds
+>   in the sense of the addendum of 2026-12-01, read under the caller's action scope. The closed list of answers carrying a staff display name is unchanged; ADR-0005-C26 holds
 >   for the reminders read as an action list.
 > - Nothing is stored about a reminders read having been made, shown, seen or dismissed, in the
 >   database or in the browser beyond the memory of the open page. No category or item is added.
