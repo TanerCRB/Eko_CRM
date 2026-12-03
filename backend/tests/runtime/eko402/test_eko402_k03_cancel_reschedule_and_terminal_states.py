@@ -19,7 +19,7 @@ import pytest
 from tests.runtime.eko201.conftest import Browser, FakeClock
 from tests.runtime.eko301.conftest import REP_A, Crm
 from tests.runtime.eko303.conftest import END_WAITING, waiting_inserts
-from tests.runtime.eko305.conftest import archive
+from tests.runtime.eko305.conftest import read_json
 from tests.runtime.eko401.conftest import (
     RESTORE_FIRST,
     all_visits,
@@ -46,6 +46,7 @@ from tests.runtime.eko402.conftest import (
     reschedule,
     times_body,
 )
+from tests.runtime.eko406.conftest import plant_archived
 
 pytestmark = pytest.mark.runtime
 
@@ -249,7 +250,10 @@ def test_k03_edge_the_cancelled_visit_is_still_selected_by_its_last_start(scene:
 
 def test_k03_edge_an_archived_customers_visit_is_cancelled_but_not_moved(scene: Scene) -> None:
     moving, cancelling = scene.visit(), scene.visit()
-    assert archive(scene.rep_a, scene.customer_id).status_code == 200
+    # Archived past the application: since EKO-4-06 the archive cancels its Planned visits, so a
+    # Planned visit of an archived customer is the A-2 legacy state or the #319 race (A-3 A).
+    plant_archived(scene.crm.pg, scene.customer_id, scene.clock.now())
+    assert read_json(scene.rep_a, scene.customer_id)["archived"] is True
     before = scene.raw(moving)
     assert [
         status_and_json(edit(scene.rep_a, moving, change_body((DAY, "12:00"), (DAY, "13:00")))),

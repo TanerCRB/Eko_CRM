@@ -12,7 +12,9 @@ scope, the identifier and the state the change needs, so the state is judged on 
 scoped statement locks: a change never lands on a customer whose state changed before the write
 (ADR-0003 addendum draft of EKO-3-05, Q-3 A). Contacts are replaced only through the identifier
 that scoped `UPDATE` returned. No change writes `owner_subject` or `dataset_key`, and only
-archive and restore write `archived_at` (ADR-0003-C41, D-8 Y-2 A).
+archive and restore write `archived_at` (ADR-0003-C41, D-8 Y-2 A). An archive that moves a
+customer to archived cancels its Planned visits and open actions in that same transaction, through
+the statements `app.data.visits` and `app.data.actions` build (EKO-4-06, ADR-0003-C51).
 
 A taken NIP is decided by the database's unique constraint on `nip`, never by a read before the
 insert or the update (ADR-0002 *NIP uniqueness*; gate 1 of EKO-3-03; ADR-0003-C40): its
@@ -58,11 +60,13 @@ from sqlalchemy import (
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from app.data import actions, visits
 from app.data.database import Database
 from app.data.models import NIP_UNIQUE, CustomerContactRow, CustomerRow
 from app.data.sessions import StorageUnavailable
 from app.domain.customers import (
     Address,
+    Archiver,
     Contact,
     ContactKind,
     Customer,
@@ -509,14 +513,21 @@ class CustomerStore:
         return tuple(found)
 
     def archive(
-        self, scope: VisibilityScope, customer_id: uuid.UUID, at: datetime
+        self, scope: VisibilityScope, customer_id: uuid.UUID, at: datetime, archiver: Archiver
     ) -> Customer | None:
         """The customer archived at `at`. One already archived keeps its row, its instant
-        included, so a repeat changes nothing (K-04); nothing else of the row is written."""
+        included, so a repeat changes nothing (K-04); nothing else of the row is written.
+
+        Only when this call's scoped `UPDATE` moved the customer from active to archived, judged
+        by the row it returned, are its Planned visits and open actions cancelled, with a status
+        change by `archiver` at `at` for each action, in the same transaction as the archived
+        state and its read-back (EKO-4-06, ADR-0003-C51): a failure of any statement leaves all
+        of it unwritten, and a repeat or a refused archive writes no visit, action or history.
+        Locks follow C51's order: the customer row, its visits, its actions, then the history."""
         if at.utcoffset() is None:
             raise ValueError("an instant needs its offset")
         with self._connection() as connection:
-            connection.execute(
+            moved: uuid.UUID | None = connection.execute(
                 update(CustomerRow)
                 .where(
                     CustomerRow.id == customer_id,
@@ -524,7 +535,11 @@ class CustomerStore:
                     CustomerRow.archived_at.is_(None),
                 )
                 .values(archived_at=at)
-            )
+                .returning(CustomerRow.id)
+            ).scalar_one_or_none()
+            if moved is not None:
+                visits.cancel_on_archive(connection, scope, moved, at)
+                actions.cancel_on_archive(connection, scope, moved, archiver, at)
             found = _find(connection, scope, customer_id)
             connection.commit()
         return found

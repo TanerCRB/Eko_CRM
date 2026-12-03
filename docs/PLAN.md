@@ -1907,3 +1907,18 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   and reminder preferences; lead-time reminders; dashboard counts; archive effects on actions
   (EKO-4-06); creating or changing actions (EKO-4-04); live polling for other users' changes.
   After EKO-4-04.
+
+- [ ] **EKO-4-06** — Apply archiving to a customer's visits and actions (#317).
+  *Done when:* tests prove: archiving a customer cancels only that customer's future visits
+  (without the reschedule prompt, Moved not set) and sets its open actions (To do, In progress)
+  to Cancelled with a status-history row; its past visits, notes and Done actions remain
+  unchanged; restoring reopens none of them; no other customer's records change (contrast: another
+  customer of the same rep, and another rep's); the archive and its effects are one outcome
+  (a failed part leaves the customer active and every record unchanged); a repeat archive changes
+  nothing further; a rep archiving another rep's customer gets the not-found answer and nothing
+  changes; the SPA archive confirmation and restore message state the true effects; no Google
+  call is made.
+  **Out of scope (explicit):** removal from Google and the Unsynchronised flag (EKO-5-02);
+  reassignment effects (EKO-3-07); reminder list and due-today count (EKO-4-05); dashboard counts;
+  automatic reopening on restore; erasure and retention; a stored archive-cancel reason.
+  After EKO-3-05, EKO-4-04.

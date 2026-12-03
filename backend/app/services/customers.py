@@ -22,6 +22,7 @@ from app.data.customers import CustomerStore
 from app.data.sessions import StorageUnavailable
 from app.domain.caller import Caller
 from app.domain.customers import (
+    Archiver,
     Customer,
     CustomerArchived,
     CustomerDraft,
@@ -33,6 +34,7 @@ from app.domain.customers import (
     Saved,
     Unchanged,
 )
+from app.domain.notes import manager_mark
 from app.domain.ownership import creation_scope, reference_scope, visibility_scope
 
 logger = logging.getLogger(__name__)
@@ -90,8 +92,13 @@ def _warned(
 def archive_customer(
     store: CustomerStore, caller: Caller, customer_id: UUID, clock: Clock
 ) -> Customer:
-    """Archived at the clock's instant; a repeat succeeds and keeps the first instant (K-04)."""
-    return _found(store.archive(visibility_scope(caller), customer_id, clock.now()))
+    """Archived at the clock's instant, read once: the archived state, the Planned cut-off of
+    its visits and the instant of each action it cancels (EKO-4-06, ADR-0002-C13). A repeat
+    succeeds, keeps the first instant (K-04) and cancels nothing further. The caller archives
+    under its visibility scope, and is recorded with its manager mark as the changer of each
+    action cancelled (G-3 A)."""
+    archiver = Archiver(caller.subject, manager_mark(caller))
+    return _found(store.archive(visibility_scope(caller), customer_id, clock.now(), archiver))
 
 
 def restore_customer(store: CustomerStore, caller: Caller, customer_id: UUID) -> Customer:
