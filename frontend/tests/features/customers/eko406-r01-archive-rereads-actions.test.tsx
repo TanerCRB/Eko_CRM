@@ -201,3 +201,45 @@ describe("R-01 contrast: an archive that did not happen, and a restore, send no 
     expect(actionReads(calls)).toBe(1);
   });
 });
+
+// QA (EKO-4-06 R-01): the end state above is reached even if the list read before the archive stays
+// on screen until the second read answers. Holding that read shows what the rep sees meanwhile: no
+// card still claiming To do / In progress and no button offering a change from a status the server
+// no longer holds. Contrast: the same held read, once answered, shows the Cancelled cards.
+describe("R-01 while the second read is pending: no stale open status stays on screen", () => {
+  it("between a confirmed archive and the answer to the second read no card shows To do or In progress", async () => {
+    let release: (reply: ActionReply) => void = () => undefined;
+    const held = new Promise<ActionReply>((resolve) => {
+      release = resolve;
+    });
+    let served = 0;
+    const reads = () => {
+      served += 1;
+      return served === 1 ? Promise.resolve(open) : held;
+    };
+    const { calls, user } = await openWithActions(
+      customer,
+      { [`POST ${ARCHIVE_URL}`]: { status: 200, body: archivedCustomer } },
+      reads,
+    );
+    expect(statusOf(toDo.description)).toBe(LABEL.to_do);
+
+    await confirmArchive(user);
+
+    expect(await screen.findByText(ARCHIVED_NOTICE)).toBeVisible();
+    await vi.waitFor(() => {
+      expect(actionReads(calls)).toBe(2);
+    });
+    expect(screen.queryByRole("article", { name: toDo.description })).toBeNull();
+    expect(screen.queryByRole("article", { name: inProgress.description })).toBeNull();
+    expect(screen.queryByText(LABEL.to_do, { selector: ".badge" })).toBeNull();
+    expect(screen.queryByText(LABEL.in_progress, { selector: ".badge" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Zmień status" })).toBeNull();
+
+    release(cancelledByArchive);
+
+    await screen.findAllByText(LABEL.cancelled, { selector: ".badge" });
+    expect(statusOf(toDo.description)).toBe(LABEL.cancelled);
+    expect(statusOf(inProgress.description)).toBe(LABEL.cancelled);
+  });
+});
