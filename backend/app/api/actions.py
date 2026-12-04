@@ -1,7 +1,8 @@
 """Actions: create one from a note, read one, list the caller's, a note's or a customer's, read an
 action's status history, change its status and edit it (EKO-4-04; ACT-1, ACT-2, ACT-3, ACC-4,
 ACC-5, ACC-6, ACC-8, PRH-4, PRH-6; the EKO-4-04 addenda's ADR-0003-C47, C48, C49 and
-ADR-0005-C26).
+ADR-0005-C26); and read the caller's reminders, its own due actions with their count (EKO-4-05;
+ACT-4; the draft addendum's ADR-0003-C50).
 
 The handlers pass the caller value inward and decide nothing about ownership. A create's body is
 the note's identifier, the description and an optional due date; an edit's the description and the
@@ -170,6 +171,22 @@ class ActionList(BaseModel):
         return cls(items=[ActionOut.of(action) for action in shown])
 
 
+class ActionReminders(BaseModel):
+    """The caller's reminders (ACT-4): the actions it owns or authored that are `to_do` or
+    `in_progress` with a due day of today or earlier in Warsaw, earliest due day first, then the
+    oldest created. `count` is the number of `items`; there is no paging."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    count: int
+    items: list[ActionOut]
+
+    @classmethod
+    def of(cls, shown: list[ShownAction]) -> "ActionReminders":
+        items = [ActionOut.of(action) for action in shown]
+        return cls(count=len(items), items=items)
+
+
 class ActionStatusChangeOut(BaseModel):
     """One accepted status change. `by_manager` is true when the changer held `manager`;
     `changer_name` is a display name, `null` when there is none; `changed_by_caller` tells whether
@@ -246,6 +263,17 @@ def create_action(
 def list_actions(caller: CurrentCaller, store: Store, clock: CurrentClock) -> ActionList:
     """Every action the caller may read: the Follow-ups list (G-12 A)."""
     return ActionList.of(service.list_actions(store, caller, clock))
+
+
+@router.get(
+    "/reminders",
+    operation_id="action_reminders",
+    response_model=ActionReminders,
+    responses={status: _REFUSALS[status] for status in (401, 403, 503)},
+)
+def read_reminders(caller: CurrentCaller, store: Store, clock: CurrentClock) -> ActionReminders:
+    """The caller's own due actions and their count, computed at this read (ACT-3, ACT-4)."""
+    return ActionReminders.of(service.due_actions(store, caller, clock))
 
 
 @router.get(

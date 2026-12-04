@@ -64,6 +64,9 @@ ACTION_STATUS_CHANGE_KEYS = frozenset(
 )
 ACTION_STATUSES = ("to_do", "in_progress", "done", "cancelled")
 TRANSITION_REFUSED_DETAIL = "transition not allowed"
+# EKO-4-05 (Issue #313, K-04): the exact keys of the reminders answer, the count beside the entries;
+# each entry is an action answer with `ACTION_KEYS` (the draft addendum's ADR-0005 text).
+REMINDERS_KEYS = frozenset({"count", "items"})
 # EKO-3-07 (Issue #318, K-04): the one detail of the 409 for every refused reassignment target,
 # the same whatever the target was, so the SPA shows a refusal without learning why.
 REASSIGN_TARGET_REFUSED_DETAIL = "target not accepted"
@@ -137,6 +140,8 @@ CHECKED: tuple[Pair, ...] = (
     Pair(ACTIONS, "ActionList", "ActionList", RESPONSE),
     Pair(ACTIONS, "ActionStatusChange", "ActionStatusChangeOut", RESPONSE),
     Pair(ACTIONS, "ActionHistory", "ActionHistory", RESPONSE),
+    # EKO-4-05 (Issue #313, K-04): the reminders answer, the count beside the action entries.
+    Pair(ACTIONS, "ActionReminders", "ActionReminders", RESPONSE),
     # EKO-3-07 (Issue #318, K-07): the manager's reassignment request. The 204 has no body, and the
     # 409 and 422 are read through the shared `Problem` and `ValidationProblem`.
     Pair(CUSTOMERS, "ReassignmentInput", "ReassignmentIn", REQUEST),

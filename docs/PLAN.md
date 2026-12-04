@@ -1894,6 +1894,141 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   `backend/tests/support/ownership_checks.py` and `backend/tests/support/retention_checks.py` are in
   this documentation PR.
 
+- [x] **EKO-4-05** — Show in-app reminders for due actions (#313).
+  *Done when:* server and frontend tests prove: after login the user sees a count and a list
+  of their actions that are due today or earlier and not Done or Cancelled; an action with no
+  due date never appears and an action due tomorrow does not (contrast: due today and due
+  yesterday do); the day boundary is the Europe/Warsaw day, proven with a frozen clock and the
+  process zone set to UTC and to America/New_York; the answer is computed at read time and
+  changes nothing stored; a rep never sees another rep's action in the list or the count; the
+  list and count refresh when the Warsaw day changes or a status change moves an action out
+  of due, without a reload; no e-mail, push or Google call is made.
+  **Out of scope (explicit):** e-mail, push and SMS reminders (non-goal 12); snooze, dismiss
+  and reminder preferences; lead-time reminders; dashboard counts; archive effects on actions
+  (EKO-4-06); creating or changing actions (EKO-4-04); live polling for other users' changes;
+  follow-up #275 (not absorbed); searching or paging the reminders; erasure of actions with a
+  customer; the order among actions with the same due day and creation instant; the device
+  clock's skew at the Warsaw midnight; P2's open follow-ups column on My day and its complete
+  button; the reminder effects of reassigning a customer (EKO-3-07) (the last four added from
+  the Issue's Out of scope list at gate 1, 2026-12-02, D-1; the Issue's EKO-4-04 line was amended by
+  D-2 on 2026-12-03 so that an accepted status change or create on the Follow-ups screen or in
+  a note's action list triggers a reminders read, changing none of their own behavior).
+  After EKO-4-04.
+  **Done 2026-12-04:** merged in [PR #323](https://github.com/TanerCRB/Eko_CRM/pull/323) as `36ecbfb` on 2026-12-04 at 14:42 UTC by the human, from
+  the operator's account (TanerCRB; the repository has one account, so the gate-2 rule "one person"
+  holds); verified at `d7a3026` (QA's checkpoint on the implementation checkpoint `7819e51`, QA's
+  mutation base), then, after two merges of `main` into the task branch, at `0eb3b1a` (QA's
+  re-verification test on the merge `ff57133`, which brought EKO-4-06, #321) and at `c0ff035` (QA's
+  re-verification test on the merge `de5bd22`, which brought the EKO-4-06 re-read fix, #324); the
+  merged head `c2076a2` adds only the merge of the EKO-4-06 gate-3 documentation after `c0ff035`.
+  Tests: backend `backend/tests/runtime/eko405/` (K-01..K-05; 52 runtime tests on real PostgreSQL 18
+  with OIDC-stub tokens and a fixed injected clock, 1 of them in QA's
+  `test_eko405_qa_k03_archive_through_the_api_leaves_the_reminders.py`, the shared K-03 world and the
+  `answered()`/`due_ids()` carriers in its `conftest.py`, EKO-4-04's fixtures bound by import) and
+  QA's `backend/tests/unit/test_eko405_qa_k02_reminders_today_in_a_child_process_zone.py`; frontend
+  `frontend/tests/api/actions.eko405-k06-client.test.ts`,
+  `frontend/tests/features/actions/eko405-k05-no-notifications.test.tsx`,
+  `eko405-k06-reminders.test.tsx`, `eko405-k07-rereads.test.tsx` and QA's
+  `eko405-k07-qa-note-list-refusals.test.tsx` and `eko405-k07-qa-create-on-a-frozen-day.test.tsx`,
+  and QA's `frontend/tests/features/customers/eko405-k07-qa-archive-no-reminders-read.test.tsx` (80
+  eko405 tests in 7 files), with `frontend/tests/support/reminders-http.ts`; existing tests amended
+  for the new operation only, each judged clean by the Guardian and the weakening check: `GET
+  /api/reminders` added to the path list of `backend/tests/unit/test_k04_c7_openapi.py` and to the
+  no-session walk `backend/tests/runtime/test_eko202_no_session_walk.py`, the `ActionReminders`
+  pair to `backend/tests/support/frontend_contract.py` and to the pinned set of
+  `backend/tests/static/test_eko135_k01_frontend_types.py`, and, by the human's decision D-3, the
+  route walk `backend/tests/runtime/eko201/test_eko201_k01_route_walk.py` exiting each walked
+  operation's two clients at the end of the operation, so each application's pool is closed (the
+  walk had kept two applications open per operation until teardown, and the one more operation
+  pushed its `[signature]` scenario over the `eko_app` role's connection limit, `FATAL: too many
+  connections for role "eko_app"`), with no assertion, scenario or walked operation changed; no
+  EKO-4-04 test file changed. Counts: locally at `d7a3026` the backend default suite passed 3533,
+  the eko405 runtime selection 51 and the frontend 880; at `0eb3b1a` the eko405 runtime selection
+  52, the default suite 3533 and the frontend 884; at `c0ff035` the 8 eko405 and eko406-r01 frontend
+  files 85, the full frontend suite of 891 timing out under machine load on the local host (every
+  failing file green alone), CI being the authority. Gate 1 (2026-12-02, D-1): every recommendation
+  accepted (the Story's G-1..G-5 A, the Analyst's G-6 A and G-7 A, the Architect's Q-A..Q-C A):
+  "their actions" are the actions the caller owns or authored, inside the EKO-4-04 action read scope
+  (G-1 A); one count and one list of actions due today or earlier, Overdue marked on the entries (G-2
+  A); an always-present, non-dismissable reminders area with no stored seen state (G-3 A); a re-read
+  at the Warsaw day change and after the user's own status change, with no polling (G-4 A); the
+  earliest due day first, then the oldest creation instant (G-5 A); the count a badge on the sidebar
+  navigation item and the full list on the `/` landing screen (G-6 A); P2's manager badge counting
+  every action read as a prototype simplification (G-7 A); a new control ADR-0003-C50 for the
+  reminders read, C47 unchanged (Q-A A); a short ADR-0005 addendum with no new control (Q-B A); the
+  draft addendum accepted for implementation (Q-C A) and appended to ADR-0003 and ADR-0005 with this
+  entry; the four Out of scope lines the Analyst proposed added; no deviation. D-2 (2026-12-03), on
+  the impact map re-read against `main` after EKO-4-04 merged: K-07 option (b), the reminders read
+  again after every accepted status change and every accepted create made in the SPA, on the
+  Follow-ups screen and in a note's action list, the Analyst amending the Definition of done, the
+  Out of scope line on the EKO-4-04 screens, K-06 and K-07; K-06 option (i), the badge on the
+  existing "/" sidebar item, no navigation destination added; C50 kept its number. D-3 (2026-12-03),
+  on implementation questions, every recommendation A: the route-walk failure diagnosed locally
+  before any push (above); an administrator-only session makes no reminders read and shows neither
+  the area nor the badge, display only (frontend A-01); the reminders state in a provider in
+  `frontend/src/mount.tsx`, inside the SessionGate's per-subject fragment, instead of `App.tsx`,
+  still above the route switch and per user; the contract pair given to developer-backend. The
+  scope was first locked at fingerprint `e33994e0`, re-locked at `1de2c8f2` after D-1 and at
+  `e7137351` after D-2, and held at the verified SHA. Gate 2 (2026-12-04): the developer's backend
+  assumptions A-01 (`GET /api/reminders`, `action_reminders`, answering `{"count", "items":
+  [ActionOut]}`, a path outside `/actions/`), A-02 (the identifier as a third tiebreak, not
+  asserted), A-03 (an unknown query value ignored, 200 with the same set) and A-04 (401, 403 and 503
+  declared, no 404) and the frontend assumptions A-02 (no retry control after a failed read, see
+  #322), A-03 (a count differing from the list fails closed), A-04 (the badge's number hidden from
+  assistive technology, described as "Zadania na dziś i zaległe: N", the link's name staying
+  "Pulpit"), A-05 (the area's copy, above the welcome panel), A-06 (the last answer shown while a
+  re-read is pending) and A-07 (navigation tested as `/` → `/zadania` → `/` → `/klienci` → `/`)
+  accepted by the merge; the Reviewer's R-01 deferred to #322; no exception was recorded (below). QA
+  ran its B01..B24 and F01..F28 (with B08a/b, B19b/c, F03a/b and F18a/b), recorded in QA's order
+  as EKO-4-05/M-EKO-4-05-01..27, 30..57, 60 and 61 in the mutation register, against `7819e51`, re-cut the fourteen whose mechanism lives in
+  `backend/app/data/actions.py` against `ff57133` and added B25 and E01 (M-EKO-4-05-28, 29), and
+  re-cut seven K-07 frontend mutations against `de5bd22` and added F26a and F26b (M-EKO-4-05-58,
+  59), returning PROOF HOLDS each time: every mutation was killed by the final suite except
+  M-EKO-4-05-20 and 21 (the service's role refusal swallowed; the route listed as non-CRM), which
+  survived as redundant layers, removing both being killed (M-EKO-4-05-22), and M-EKO-4-05-40 (the
+  client's `typeof count` check), which survived as equivalent; M-EKO-4-05-11 ("today" from the
+  process zone) survived the developers' suite on the Windows host and is killed by QA's
+  child-process test and by the runtime file under `TZ=EST5EDT`; M-EKO-4-05-52 (a create re-reading
+  only when the SPA judges it due) and M-EKO-4-05-56 (the note list's stale-refusal refresh
+  re-reading) survived the developers' suite and are killed only by QA's frozen-day and note-list
+  refusal tests; M-EKO-4-05-58 and 59 (the EKO-4-06 archive re-read also reading the reminders) are
+  killed only by QA's archive test. Verdicts: QA PROOF HOLDS (at `7819e51`, QA's files committed on
+  top as `d7a3026`; at `ff57133`, QA's test committed as `0eb3b1a`; at `de5bd22`, QA's test committed
+  as `c0ff035`), Invariant Guardian PASS (at `d7a3026` with no finding, the route-walk edit judged a
+  harness resource release; at `ff57133` and `de5bd22` on the merge resolutions), Reviewer PASS at
+  `d7a3026` with R-01 (Low: a single failed reminders read leaves the area failed with no retry until
+  the next accepted write, the Warsaw midnight or a reload), Security Auditor PASS at `d7a3026` (no
+  finding; risk classes auth, personal-data and pipeline; not rerun on the merges of `main`), no
+  item UNDECIDABLE for any evaluator. CI: at the merged head `c2076a2` all nine required checks
+  completed green before the merge, the runtime jobs at 14:13Z and 14:31Z on 2026-12-04. Recorded
+  exceptions: none. Follow-up: #322 (no retry after a failed reminders read, the Reviewer's R-01);
+  no other evaluator finding is left open. Not proven by this task: concurrency (nothing shows the
+  read consistent under concurrent writes); the order of ties on the due day and the creation
+  instant (out of scope); the role refusal's three layers one by one (only their union is guarded,
+  M-EKO-4-05-20..22); zone independence of the SQL bind and the route on a host without
+  `time.tzset` other than under `TZ=` set at process start, QA's child-process test proving the
+  service only; the reminders' consistency with an archive in the open SPA: a confirmed archive
+  cancels the customer's open actions on the server (EKO-4-06) but reads no reminders, so the badge
+  and the list keep counting them until the next accepted write, the Warsaw midnight or a reload, K-07
+  as written and pinned by QA's archive test; the API-archive contrast covers the owning rep's
+  archive only; changes by other users or sessions show only on the next read (no polling); the
+  device-clock skew at the Warsaw midnight; the SPA runs in jsdom with typed stubs, K-07's counts
+  taken without StrictMode and after a 20 ms settle, P2 visual fidelity not claimed, the pending
+  window of a re-read (A-06) pinned by no test, and no browser interface other than the
+  notification, push and service-worker ones and storage checked; the log proof is the in-process
+  capture and the outbound guard sees Python sockets only; the OIDC stub runs in process, not
+  Keycloak; the `ActionReminders` RESPONSE pair checks compatibility, not that every key is
+  mirrored; the route walk passed in isolation, while the whole eko201 directory was not reliably
+  green on the local Windows host (the eko138 timing tests flaky with and without this change).
+  The draft
+  `docs/architecture/decisions/EKO-4-05-reminders-adr0003-adr0005-addendum-draft-2026-12-01.md`
+  stays as printed; its accepted texts are appended to ADR-0003 and ADR-0005 as dated addenda of
+  2026-12-02, the ADR-0003 one after the addendum of 2026-12-03 (ADR-0003-C51), keeping the number
+  ADR-0003-C50 that the code and tests cite; the capability and mutation rows, the qualified rows of
+  the backend "today" (row 123) and the archive's action effects (row 128), and the sensitive-paths
+  sentence for `backend/app/domain/ownership.py` (`OwnedOrAuthored`, `reminder_selection`) are in
+  this documentation PR.
+
 - [x] **EKO-4-06** — Apply archiving to a customer's visits and actions (#317).
   *Done when:* tests prove: archiving a customer cancels only that customer's future visits
   (without the reschedule prompt, Moved not set) and sets its open actions (To do, In progress)

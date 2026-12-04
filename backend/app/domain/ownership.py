@@ -76,6 +76,15 @@ class ActionEditor:
     subject: str
 
 
+@dataclass(frozen=True)
+class OwnedOrAuthored:
+    """The selection the reminders read adds inside the caller's action scope (G-1 A of EKO-4-05):
+    the actions whose owner or author is `subject`. It is not a visibility scope and never widens
+    or replaces one."""
+
+    subject: str
+
+
 # ADR-0003 addendum of EKO-3-04 (Q-3 A): the OpenID Connect bound on `sub`, printable ASCII only.
 OWNER_LIMIT = 255
 OWNER_SUBJECT = re.compile(rf"[\x21-\x7e]{{1,{OWNER_LIMIT}}}")
@@ -200,6 +209,12 @@ def action_editor(caller: Caller) -> ActionEditor:
     """Only a caller that is both the action's owner and its author edits it, whatever its roles
     (ADR-0003-C49, G-2 A, G-9 A)."""
     return ActionEditor(caller.subject)
+
+
+def reminder_selection(caller: Caller) -> OwnedOrAuthored:
+    """The caller's own actions for its reminders: those it owns or authored, whatever its roles
+    (G-1 A); always applied inside `action_scope`, never instead of it."""
+    return OwnedOrAuthored(caller.subject)
 
 
 def owner_filter(raw: str) -> str | None:

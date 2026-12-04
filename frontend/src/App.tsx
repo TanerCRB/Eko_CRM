@@ -2,6 +2,8 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { AppShell } from "./components/AppShell";
 import { messages } from "./i18n/pl";
 import { FOLLOW_UPS_PATH } from "./features/actions/paths";
+import { RemindersArea } from "./features/actions/RemindersArea";
+import { useReminders, type RemindersState } from "./features/actions/remindersContext";
 import { CUSTOMERS_PATH } from "./features/customers/paths";
 import { isVisitsPath, MY_DAY_PATH, VISITS_PATH } from "./features/visits/paths";
 import { followLink, navigateTo, useLocationPath } from "./routing/location";
@@ -28,8 +30,18 @@ function DestinationLink({ href, label }: { href: string; label: string }) {
   );
 }
 
+// The server's count on the "/" item (G-6 A, D-2 (i)), only once a read answered; nothing due, a
+// read still pending and a failed read all carry no badge.
+function dashboardBadge(state: RemindersState | undefined) {
+  if (state?.kind !== "read" || state.count === 0) {
+    return undefined;
+  }
+  return { count: state.count, description: messages.reminders.badge(state.count) };
+}
+
 export function App({ account }: AppProps = {}) {
   const path = useLocationPath();
+  const reminders = useReminders();
   const customersActive = path === CUSTOMERS_PATH || path.startsWith(`${CUSTOMERS_PATH}/`);
   const visitsActive = isVisitsPath(path);
   const followUpsActive = path === FOLLOW_UPS_PATH;
@@ -47,7 +59,14 @@ export function App({ account }: AppProps = {}) {
   return (
     <AppShell
       section={section}
-      navigationItems={[{ href: "/", label: messages.dashboard, current: dashboardActive }]}
+      navigationItems={[
+        {
+          href: "/",
+          label: messages.dashboard,
+          current: dashboardActive,
+          badge: dashboardBadge(reminders?.state),
+        },
+      ]}
       onNavigate={navigateTo}
       account={account}
     >
@@ -57,6 +76,7 @@ export function App({ account }: AppProps = {}) {
             <h1>{messages.dashboard}</h1>
             <p>{messages.dashboardIntro}</p>
           </div>
+          {reminders === null ? null : <RemindersArea state={reminders.state} />}
           <section className="welcome-panel" aria-labelledby="welcome-title">
             <h2 id="welcome-title">{messages.welcomeTitle}</h2>
             <p>{messages.welcomeBody}</p>

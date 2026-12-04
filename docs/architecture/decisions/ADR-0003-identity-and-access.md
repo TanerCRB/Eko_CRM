@@ -1765,3 +1765,51 @@ recommendation accepted, G-1..G-7 A, A-1..A-4 A and Q-A..Q-F A); the text is tha
 |---|---|
 | ADR-0003-C51 | Setup: with the injected clock fixed, rep A's customer X holds visits starting later, under way, ending exactly at the instant, ending one microsecond after it, Held, and cancelled earlier (one of them Moved), and actions in To do, In progress, Done and Cancelled. Rep A's customer W and rep B's customer V hold the same. Then: an archive of X by rep A, by a caller holding `manager` without `rep`, and by one holding both, each on a fresh copy, sets `cancelled` on exactly the visits of X that were not cancelled and end after the instant, with every other column of those rows byte-equal; it sets exactly the To do and In progress actions of X to Cancelled, each with exactly one new history row holding its previous status, the caller's subject, a mark set exactly when the caller's token held `manager`, and the instant equal to X's `archived_at`; every other row of every owned table is byte-equal, W's and V's included; a visit or action of X whose `owner_subject` is not X's owner is cancelled in the same way; rep B's archive of X answers equal to the same request on a well-formed identifier that exists nowhere (status, body, headers other than `Eko-Correlation-Id`) and changes no row; administrator-only and role-less callers get 403 and change no row; a repeat archive and a restore change no visit, action or history row; with a database error injected on the archive's last write, and on its visit write, the answer is an error, X reads active and every row is byte-equal, and the same archive sent again applies every effect once; removing from the effect statements the condition on the archived customer, the dependence on the archive statement's result, or the instant, fails a test. |
 | ADR-0003-C42 (restated) | As ADR-0003-C42 of 2026-11-26, its clause "archiving a customer changes no visit list" reading "archiving a customer adds no visit to and removes no visit from any visit read or list; a visit it cancels (ADR-0003-C51) is read and listed as a cancelled visit"; every other clause unchanged. |
+
+### 2026-12-02 — The reminders read: an action list narrowed to the caller's own due actions
+
+**Status:** Accepted 2026-12-02 (gate 1 of EKO-4-05, Issue #313).
+
+**What it adds.** The addendum of 2026-11-20 lets a list take request values that select records
+within the scope; the addendum of 2026-12-01 makes actions owned records whose scope owner is
+the customer's owner. From this date:
+
+- The reminders read applies the caller's action scope in its statement and, joined by AND in the
+  same statement, selects the actions whose `owner_subject` or `author_subject` is the caller's
+  subject, whose status is To do or In progress, and whose due date is set and not after "today"
+  of *Now, today, and Europe/Warsaw days* in ADR-0002, one value for the whole read, the same one
+  that decides each entry's Overdue.
+- The owner-or-author condition is a selection within the scope, never a visibility scope: it is
+  not an `OwnedBy` or `AllRecords` value and never replaces or widens the action scope;
+  `action.owner_subject` still never decides visibility. The caller's subject comes from the caller
+  value only; no request value names or changes the owner, author, day or status selected.
+- The answer holds the selected actions and their count, the number of those entries, and no
+  count, flag or other trace of any other action. With nothing selected it is the same success with
+  no entries and a count of zero.
+- The read needs `rep` or `manager`; administrator-only and role-less callers get 403, a request
+  without a session 401. It writes no row. No function is added to the closed system-read list.
+
+**New control ADR-0003-C50** (table below). This adds a rule and restates none, so it is not a
+deviation. ADR-0003-C33, C47, C48 and C49 are unchanged; the session-exempt, role-free and non-CRM
+lists are unchanged, and the reminders read is not marked non-CRM.
+
+**Numbering.** This addendum is appended after the addendum of 2026-12-03 on the effects of
+archiving a customer (ADR-0003-C51), whose gate-3 documentation PR was merged first and which left
+ADR-0003-C50 reserved for this one; it keeps the number C50 that the draft, the EKO-4-05 code and
+its tests use.
+
+**Why.** ACT-4 reminds a user of "their" actions: for a manager that is what it owns or created,
+not every action it may read (ACC-5), so the read narrows C47's scope by the caller's own subject.
+A subject comparison on `action.owner_subject` that stood in for the scope would show a rep the
+action it owns on another rep's customer, which EKO-4-04 keeps out of its reads; a count taken over
+another selection than the list is the trace the addendum of 2026-11-28 forbids. Approved by the
+human at gate 1 of EKO-4-05 on 2026-12-02 (Issue #313, D-1: every recommendation accepted,
+G-1..G-7 A and Q-A..Q-C A; confirmed without change on 2026-12-03, D-2, when the impact map was
+re-read against `main` after EKO-4-04 merged); the text is that of
+[`EKO-4-05-reminders-adr0003-adr0005-addendum-draft-2026-12-01.md`](EKO-4-05-reminders-adr0003-adr0005-addendum-draft-2026-12-01.md).
+
+**ADR-0003-C50.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0003-C50 | With customers, notes and actions of reps A and B stored, an action created by a caller holding `manager` without `rep` from its own note on A's customer (owner A), actions created by a caller holding `rep` and `manager` on its own customer and on B's customer (owner B), an action owned and authored by A planted on a customer B owns, and, for each, actions in each status, with no due date and due before, on and after the clock's Europe/Warsaw day: the reminders read answers each caller exactly the actions inside its action scope whose `owner_subject` or `author_subject` is its subject, whose status is To do or In progress and whose due day is not after that day, and a count equal to the number of those entries; the planted action is in no caller's answer; the `manager`-only caller's answer holds only the actions it owns or authored; rep A's answer equals (status, body, headers other than `Eko-Correlation-Id`) its answer in the same world without B's customers and actions; a request value naming a subject, an owner, an author, a day or a status changes neither the entries nor the count; each entry's Overdue equals that of the same action's by-identifier read at the same instant; administrator-only and role-less callers get 403 and a request without a session 401; every application table is byte-equal after any reminders read, successful or refused; removing the action scope from the reminders statement while keeping the owner-or-author condition, or dropping that condition while keeping the scope, fails a test. |

@@ -1842,3 +1842,25 @@ other item or control.
 | Control | Acceptance criterion |
 |---|---|
 | ADR-0005-C26 | With marker display names, in NFC and NFD, in the copies of an action's owner, its author and a status change's changer: across every action create, edit, status change, read, list and history read, successful and refused, by reps A and B, a caller holding `manager`, one holding `rep` and `manager`, an administrator-only and a role-less caller, each marker appears only as that name of that action or change in an answer to a caller whose scope holds the action, and in no other answer, error body, header, URL or in-process log record at DEBUG; a description marker in NFC and NFD appears only in that action's own answers; no action or history answer carries a staff subject; `action.owner_subject`, `action.author_subject` and `action_status_change.changer_subject` are in the reference set held in the code and in the test, and a copy whose subject only one of them holds is kept past 180 days after its last login; after `alembic upgrade head` no column of the action or history table holds Overdue. |
+
+### 2026-12-02 — The reminders entries are action answers; nothing is stored about a read
+
+**Status:** Accepted 2026-12-02 (gate 1 of EKO-4-05, Issue #313).
+
+**What it adds.** From this date:
+
+- Each entry of the reminders answer (ADR-0003 addendum of 2026-12-02) is an action answer
+  in the sense of the addendum of 2026-12-01, read under the caller's action scope. The closed list
+  of answers carrying a staff display name is unchanged; ADR-0005-C26 holds for the reminders read
+  as an action list.
+- Nothing is stored about a reminders read having been made, shown, seen or dismissed, in the
+  database or in the browser beyond the memory of the open page. No category or item is added.
+
+**No new control.** This adds rules and restates none, so it is not a deviation. Every other rule
+and control of this decision is unchanged.
+
+**Why.** The closed-list rule asks the task that may add an answer to record at gate 1 whether it
+does. ACT-4 needs no read state; a "seen" mark would be a new PD-C4 item and a write on a read.
+Approved by the human at gate 1 of EKO-4-05 on 2026-12-02 (Issue #313, D-1: every recommendation
+accepted, Q-B A among them); the text is that of
+[`EKO-4-05-reminders-adr0003-adr0005-addendum-draft-2026-12-01.md`](EKO-4-05-reminders-adr0003-adr0005-addendum-draft-2026-12-01.md).

@@ -1,5 +1,6 @@
 """Action use cases (EKO-4-04): create an action from a note, read one, list the caller's actions,
-a note's or a customer's, read an action's status history, change its status and edit it.
+a note's or a customer's, read an action's status history, change its status and edit it; and the
+caller's reminders (EKO-4-05).
 
 Each receives the caller value and takes its scope and its owner, changer and editor conditions
 only from `app.domain.ownership`, so the rules are decided there and applied by
@@ -45,6 +46,7 @@ from app.domain.ownership import (
     action_scope,
     note_authorship,
     note_scope,
+    reminder_selection,
     status_changer,
 )
 from app.domain.warsaw import today_of
@@ -91,6 +93,15 @@ def list_actions(store: ActionStore, caller: Caller, clock: Clock) -> list[Shown
     """Every action the caller may read: a rep's customers', a manager's all (G-12 A)."""
     today = _today(clock)
     return [shown(action, caller, today) for action in store.find_all(action_scope(caller))]
+
+
+def due_actions(store: ActionStore, caller: Caller, clock: Clock) -> list[ShownAction]:
+    """The caller's reminders: its own open actions due today or earlier, inside its action scope
+    (ACT-4, G-1 A). One "today" decides both which actions are due and each one's Overdue."""
+    scope = action_scope(caller)
+    today = _today(clock)
+    found = store.find_due(scope, reminder_selection(caller), today)
+    return [shown(action, caller, today) for action in found]
 
 
 def list_for_note(

@@ -306,15 +306,16 @@ def test_k01_every_protected_operation_answers_per_session_state(
     walked = protected_operations(make_app())
     assert PROTECTED <= set(walked), walked
     for method, path in walked:
-        # Each operation's apps are disposed after it (D-3 on Issue #318): their pools would
-        # otherwise stay open until the fixture ends and pass the role's connection limit.
-        apps: list[FastAPI] = []
+        # Each operation's apps are shut down after it (D-3 on Issue #318): a lifespan exit
+        # disposes the app's engine, so no pool outlives its operation and passes the role's
+        # connection limit (`browser_for` exits them again at the end, a no-op).
+        browsers: list[Browser] = []
 
         try:
             stub.refresh_mode = "answer"
             stub.published = [oidc_stub.public_jwk(stub.signing_key, stub.kid)]
-            apps.append(make_app())
-            browser = browser_for(apps[-1])
+            browser = browser_for(make_app())
+            browsers.append(browser)
             if scenario == "valid":
                 # Roles that grant every operation, the manager-only reps list included (EKO-3-08,
                 # human decision of 2026-11-23 on Issue #216).
@@ -324,8 +325,8 @@ def test_k01_every_protected_operation_answers_per_session_state(
             before = session_count(pg)
             if scenario == "signature":
                 stub.published = [oidc_stub.public_jwk(oidc_stub.new_key(), stub.kid)]
-                apps.append(make_app())
-                browser = Browser(browser_for(apps[-1]).client, dict(browser.jar))
+                browser = Browser(browser_for(make_app()).client, dict(browser.jar))
+                browsers.append(browser)
             elif scenario in {"refused", "unreachable"}:
                 clock.advance(**EXPIRED)
                 stub.refresh_mode = "refuse" if scenario == "refused" else "error"
@@ -365,8 +366,8 @@ def test_k01_every_protected_operation_answers_per_session_state(
             if scenario == "unreachable":
                 assert session_count(pg) == before, (method, path)
         finally:
-            for app in apps:
-                app.state.database.dispose()
+            for opened in browsers:
+                opened.client.__exit__(None, None, None)
 
 
 def test_k01_health_stays_public_and_status_only(make_app: AppFactory, browser_for: Any) -> None:
