@@ -24,6 +24,7 @@ from datetime import timedelta
 
 import httpx
 import pytest
+from psycopg import sql
 
 from tests.runtime.eko201.conftest import Browser, FakeClock
 from tests.runtime.eko301.conftest import MANAGER, REP_A, REP_B, Crm
@@ -129,7 +130,9 @@ def gate(pg: Postgres) -> Iterator[Callable[[], None]]:
 
 
 def ids(pg: Postgres, table: str) -> set[str]:
-    return {identifier for (identifier,) in pg.rows(f"SELECT id::text FROM {table}")}  # noqa: S608 - fixed table names
+    query = sql.SQL("SELECT id::text FROM {}").format(sql.Identifier(table))
+    with pg.connect() as connection:
+        return {identifier for (identifier,) in connection.execute(query).fetchall()}
 
 
 def race(scene: Scene, create: Callable[[], httpx.Response]) -> tuple[httpx.Response, ...]:
