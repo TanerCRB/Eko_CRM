@@ -16,14 +16,19 @@ interface Request {
 interface Answer {
   source: string;
   attempt: number;
+  revision: number;
   result: ActionsResult;
 }
 
 // One read per attempt, kept with the request it answers, so a late answer to an older read never
 // shows. `reread` shows loading until it is answered; `refresh` keeps the last answer on screen
 // meanwhile, so the cards stay mounted and keep what they show (a refusal's message, R-01). The
-// actions live here only, never in a global store or the browser's storage (ADR-0005).
-export function useActions(source: ActionsSource): {
+// actions live here only, never in a global store or the browser's storage (ADR-0005). A new
+// `revision` from the screen, a change made elsewhere to these actions, reads them as `reread` does.
+export function useActions(
+  source: ActionsSource,
+  revision = 0,
+): {
   state: ActionsState;
   reread: () => void;
   refresh: () => void;
@@ -39,17 +44,18 @@ export function useActions(source: ActionsSource): {
     const load = noteId === null ? listActions() : listNoteActions(noteId);
     void load.then((result) => {
       if (current) {
-        setAnswer({ source: noteId ?? "session", attempt, result });
+        setAnswer({ source: noteId ?? "session", attempt, revision, result });
       }
     });
     return () => {
       current = false;
     };
-  }, [noteId, attempt]);
+  }, [noteId, attempt, revision]);
 
   const shown =
     answer !== null &&
     answer.source === sourceKey &&
+    answer.revision === revision &&
     (answer.attempt === attempt || request.keepShown);
   return {
     state: shown ? answer.result : { kind: "loading" },
