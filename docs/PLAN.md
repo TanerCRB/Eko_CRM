@@ -2170,3 +2170,20 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   106) and the action rule (row 122) are in this documentation PR; no sensitive-paths row changes,
   `backend/app/domain/ownership.py` and the check modules under `backend/tests/support/` being
   untouched.
+
+## EKO-5 — Google Calendar sync
+
+- [ ] **EKO-5-01** — Let a rep link and relink their Google account (#328).
+  *Done when:* a rep links a private Gmail account for the calendar only, bound to their own
+  session, the token stored per ADR-0006 and a wrong-scope grant refused; the app works with no
+  account linked; an expired or revoked link shows a persistent "reconnect" notice until relinked,
+  with no change to any visit; unlinking revokes the grant and deletes no Google event; another
+  rep's link is indistinguishable from none; services, worker and API depend only on a
+  provider-neutral calendar interface with Google as sole implementation (static check: nothing
+  outside the Google adapter imports it; contrast test against a fake provider); dated runtime
+  evidence under `docs/evidence/EKO-5-01/` with a synthetic test account.
+  **Out of scope (explicit):** Google login; any other provider; changing ADR-0006 rules; sending
+  or reading events (EKO-5-02, EKO-5-03); "removals not carried out" display (EKO-5-04); relink
+  ownership comparison (EKO-5-02, EKO-5-06); manual control ADR-0006-C23 and the Gmail test-user
+  rule (pre-pilot); Google verification (before go-live).
+  After EKO-1-05, EKO-4-01.
