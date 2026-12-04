@@ -1697,3 +1697,71 @@ recommendation accepted, G-1..G-12 A and Q-A..Q-F A); the text is that of
 | ADR-0003-C47 | With customers, notes and actions of reps A and B stored, notes of a caller holding `manager` on A's customer, and an action owned by A planted on a customer B owns: every action read and list, and every history read, answers a caller holding `rep` without `manager` exactly the actions of the customers it owns, the planted action included for B and excluded for A, and a caller holding `manager` every action; another owner's action, or a note, customer or action list of another owner, named by identifier, answers equal to the same request on a well-formed identifier that exists nowhere (status, body, headers other than `Eko-Correlation-Id`); an action is created only from a note whose `author_subject` is the caller's subject inside its note scope: rep B naming A's note gets the missing-note answer, a caller holding `manager` naming A's note and rep A naming the manager's note on A's customer get 403 `{"detail":"not permitted"}`, and nothing is stored; a stored action's customer is its note's `customer_id`, its status To do, its `author_subject` the caller's subject, its `owner_subject` the caller's subject when the caller's token lacked `manager` and the customer's `owner_subject` when it held it, its mark set exactly when it held `manager`, and no history row exists for it; a body naming an owner, an author, a status, a mark, a time or Overdue is a 422 and stores nothing; a mark rewritten in the database changes no answer or refusal but the mark itself; administrator-only and role-less callers get 403 on every action operation; the action and `action_status_change` tables are owned tables of the ADR-0003-C35 check, none of their foreign keys has a cascading action, and removing the scope from the statement of the action read, the action list, the history read or the note lookup of a create fails a test. |
 | ADR-0003-C48 | For a status change of an action named by identifier, on every pair of stored and target status: the action's owner, holding `rep`, `rep` and `manager`, or `manager` alone, has exactly the glossary transitions accepted; a caller holding `manager` that is not the owner has exactly To do → Done or Cancelled and In progress → Done or Cancelled accepted, and a target of To do or In progress answered 403 `{"detail":"not permitted"}`; a caller holding `rep` without `manager` that can read the action but does not own it gets 403 `{"detail":"not permitted"}`; a rep naming another owner's customer's action gets the missing-action answer; a transition outside the glossary, the same status included, is answered 409 with a fixed detail; after any refused change the action row and its history are byte-equal; each accepted change adds exactly one history row holding from-status, to-status, the caller's subject, a mark set exactly when the caller's token held `manager` and the clock's instant, and alters no other column of the action; of two interleaved changes from In progress to Done and to Cancelled, one is accepted and the other refused, and no history row holds a pair outside the glossary; the ownership and scope conditions and the stored status are applied in the statement that writes the row, so removing any of them from that statement alone, with any read that checks it kept, fails a test or is recorded as a redundant layer by QA. |
 | ADR-0003-C49 | For the edit of an action named by identifier: a caller that is both its `owner_subject` and its `author_subject` changes its description and due date, and its identifier, note, customer, status, owner, author, mark, creation instant and history are byte-equal afterwards; a caller that can read the action and is not both, a caller holding `manager` on a rep's action, a rep on a manager-created action it owns and a caller holding `manager` on an action it authored included, gets 403 `{"detail":"not permitted"}` and the action is byte-equal; a rep naming another owner's customer's action gets the missing-action answer; a body naming anything but the description and the due date is a 422 and changes nothing; the conditions and the scope are applied in the statement that writes the row, so removing either from that statement alone fails a test or is recorded as a redundant layer by QA. |
+
+### 2026-12-03 — The effects of archiving a customer: its Planned visits and open actions cancelled in the archive's transaction, selected by the customer; ADR-0003-C42 restated
+
+**Status:** Accepted 2026-12-03, as a declared deviation (gate 1 of EKO-4-06, Issue #317).
+
+**What it adds.** The addendum of 2026-11-26 on customers decides who archives a customer. The
+addenda of 2026-11-28 and 2026-12-01 decide who changes a visit or an action named by
+identifier. None decides the writes that CUS-9 attaches to an archive. From this date:
+
+- When an archive moves a customer from active to archived, the same transaction makes these
+  writes. The move is judged by the result of the archive's scoped statement in that
+  transaction.
+  - Every visit of that customer that is not cancelled and ends after the archive instant gets
+    `cancelled` set, and nothing else of the visit row is written.
+  - Every action of that customer in To do or In progress is set to Cancelled. The status is
+    judged in the statement that writes it.
+  - Each of those actions gets one status-history row: from the replaced status, to Cancelled,
+    the archiving caller's subject, the mark set exactly when the token verified for that
+    request held `manager`, and the archive instant.
+- A repeat archive, a refused archive and a restore write no visit, action or history row.
+- One instant from the injected clock serves as the archived state, the Planned cut-off and
+  every history row's instant.
+- Held and cancelled visits, Done and Cancelled actions, notes and every other customer's
+  records are not written. Nothing is deleted.
+- The effect statements select by the archived customer's identifier and apply the caller's
+  visibility scope to that customer's owner. They never apply a visit's or an action's
+  `owner_subject`, the own-records scope of ADR-0003-C44 or the owner condition of ADR-0003-C48.
+  A caller holding `manager` cancels the Planned visits and open actions of any customer it
+  archives. ADR-0003-C44 and C48 still govern every operation naming one visit or one action,
+  and are unchanged.
+- The archived state, the effects and the read-back are written in one transaction, held by
+  the `data` function that writes the archived state. A failure of any part leaves the customer
+  active and every visit, action and history row as before.
+- Locks are taken in this order: the customer row, its visit rows, its action rows, then the
+  history inserts. An operation writing more than one of these kinds in one transaction keeps
+  this order.
+- No function is added to the closed system-read list.
+
+**What it restates.** ADR-0003-C42's clause "archiving a customer changes no visit list" reads
+"archiving a customer adds no visit to and removes no visit from any visit read or list; a visit
+it cancels (ADR-0003-C51) is read and listed as a cancelled visit". The rest of C42 is unchanged.
+
+**New control ADR-0003-C51** (table below). ADR-0003-C41, C44, C47, C48 and C49 are unchanged.
+The session-exempt, role-free and non-CRM lists are unchanged.
+
+**Numbering.** ADR-0003-C50 is reserved by EKO-4-05 (Issue #313), whose addendum was accepted at
+its gate 1 and is appended to this decision by that task's gate-3 documentation PR; this addendum,
+appended first, keeps the number C51 that the draft, the EKO-4-06 code and its tests use.
+
+**Why.** CUS-9 cancels a customer's future visits and open actions when it is archived. The
+manager archives any customer (EKO-3-05), and ACC-6 attributes a manager's status change to the
+manager. Applying C44's owner-only rule to the effect would leave a manager-archived customer
+with Planned visits. Taking the visit's own owner as the selection would let a drifted record
+escape CUS-9. Writing the effects outside the archive's transaction would leave an archived
+customer with open work and make a retry a no-op. ADR-0006 already requires a visit change and
+its job in one transaction. C42's letter fails on every such archive. Restating an accepted
+control is a declared deviation, following the addenda of 2026-11-20 (C33), 2026-11-22 (C35),
+2026-11-26 (C33), 2026-11-28 (C41) and 2026-11-30 (C33); the label `adr-deviation` is on
+Issue #317. Approved by the human at gate 1 of EKO-4-06 on 2026-12-03 (Issue #317, D-1: every
+recommendation accepted, G-1..G-7 A, A-1..A-4 A and Q-A..Q-F A); the text is that of
+[`EKO-4-06-archive-effects-adr0003-addendum-draft-2026-12-03.md`](EKO-4-06-archive-effects-adr0003-addendum-draft-2026-12-03.md).
+
+**ADR-0003-C51 and ADR-0003-C42 (restated).**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0003-C51 | Setup: with the injected clock fixed, rep A's customer X holds visits starting later, under way, ending exactly at the instant, ending one microsecond after it, Held, and cancelled earlier (one of them Moved), and actions in To do, In progress, Done and Cancelled. Rep A's customer W and rep B's customer V hold the same. Then: an archive of X by rep A, by a caller holding `manager` without `rep`, and by one holding both, each on a fresh copy, sets `cancelled` on exactly the visits of X that were not cancelled and end after the instant, with every other column of those rows byte-equal; it sets exactly the To do and In progress actions of X to Cancelled, each with exactly one new history row holding its previous status, the caller's subject, a mark set exactly when the caller's token held `manager`, and the instant equal to X's `archived_at`; every other row of every owned table is byte-equal, W's and V's included; a visit or action of X whose `owner_subject` is not X's owner is cancelled in the same way; rep B's archive of X answers equal to the same request on a well-formed identifier that exists nowhere (status, body, headers other than `Eko-Correlation-Id`) and changes no row; administrator-only and role-less callers get 403 and change no row; a repeat archive and a restore change no visit, action or history row; with a database error injected on the archive's last write, and on its visit write, the answer is an error, X reads active and every row is byte-equal, and the same archive sent again applies every effect once; removing from the effect statements the condition on the archived customer, the dependence on the archive statement's result, or the instant, fails a test. |
+| ADR-0003-C42 (restated) | As ADR-0003-C42 of 2026-11-26, its clause "archiving a customer changes no visit list" reading "archiving a customer adds no visit to and removes no visit from any visit read or list; a visit it cancels (ADR-0003-C51) is read and listed as a cancelled visit"; every other clause unchanged. |
