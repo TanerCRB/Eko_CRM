@@ -181,15 +181,33 @@ class NoteStore:
     ) -> Note | None:
         """A note on the visit the own-records scope and the customer condition select, linked to
         that visit's customer as read in the same transaction; `None`, storing nothing, when they
-        select none. No visit or customer state refuses it (G-5 A)."""
+        select none. No visit or customer state refuses it (G-5 A).
+
+        The visit's customer row is locked `FOR KEY SHARE` before the visit is judged, and the
+        visit is judged by a statement run after the lock is held: a reassignment holding the
+        customer `FOR UPDATE` makes the lock wait, and the judging statement then sees what it
+        committed (Reviewer R-01 of EKO-3-07). No visit row lock is needed: a visit's owner
+        changes only by a reassignment, which locks its customer first and cannot while this
+        lock is held."""
         note_id = new_identifier()
+        writable = (
+            VisitRow.id == visit_id,
+            VisitRow.owner_subject == scope.subject,
+            visit_writable(scope, customer),
+        )
         with self._connection() as connection:
+            seen = connection.execute(
+                select(VisitRow.customer_id).where(*writable)
+            ).scalar_one_or_none()
+            if seen is None:
+                return None
+            connection.execute(
+                select(CustomerRow.id)
+                .where(CustomerRow.id == seen)
+                .with_for_update(read=True, key_share=True)
+            )
             customer_id = connection.execute(
-                select(VisitRow.customer_id).where(
-                    VisitRow.id == visit_id,
-                    VisitRow.owner_subject == scope.subject,
-                    visit_writable(scope, customer),
-                )
+                select(VisitRow.customer_id).where(*writable)
             ).scalar_one_or_none()
             if customer_id is None:
                 return None
@@ -199,12 +217,12 @@ class NoteStore:
             row = connection.execute(
                 _shown(scope, through_visit=True).where(NoteRow.id == note_id)
             ).first()
-            found = None if row is None else _note(row)
+            if row is None:
+                # The row this transaction inserted, read back under the same scope; raised
+                # before the commit, so leaving the block rolls the insert back.
+                raise RuntimeError("a written note could not be read back")
             connection.commit()
-        if found is None:
-            # The row this transaction inserted, read back under the same scope.
-            raise RuntimeError("a written note could not be read back")
-        return found
+        return _note(row)
 
     def create_on_customer(
         self,
@@ -214,22 +232,26 @@ class NoteStore:
         draft: NoteDraft,
     ) -> Note | None:
         """A customer-level note on the customer the visibility scope selects; `None`, storing
-        nothing, when it selects none. An archived customer takes a note (G-5 A)."""
+        nothing, when it selects none. An archived customer takes a note (G-5 A). The customer is
+        selected and locked `FOR KEY SHARE` in one statement, so a reassignment holding it makes
+        the statement wait and PostgreSQL judges the scope again on the committed row (Reviewer
+        R-01 of EKO-3-07)."""
         note_id = new_identifier()
         with self._connection() as connection:
             selected = connection.execute(
-                select(CustomerRow.id).where(
-                    CustomerRow.id == customer_id, _customer_visible(scope)
-                )
+                select(CustomerRow.id)
+                .where(CustomerRow.id == customer_id, _customer_visible(scope))
+                .with_for_update(read=True, key_share=True)
             ).first()
             if selected is None:
                 return None
             values = _values(note_id, customer_id, None, author, draft)
             connection.execute(insert(NoteRow).values(**values))
             found = _find(connection, scope, note_id)
+            if found is None:
+                # Raised before the commit, so leaving the block rolls the insert back.
+                raise RuntimeError("a written note could not be read back")
             connection.commit()
-        if found is None:
-            raise RuntimeError("a written note could not be read back")
         return found
 
     def find_for_visit(self, scope: VisibilityScope, visit_id: uuid.UUID) -> list[Note] | None:

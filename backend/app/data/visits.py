@@ -268,14 +268,20 @@ class VisitStore:
         """The visit, owned by the scope's subject, for the customer `draft` names, which the
         same scope must select: another owner's customer is missing whatever its state, and only
         then is an own customer's archived state judged (scope before state). The state is read
-        from the row the scoped statement selected, in the transaction that inserts the visit."""
+        from the row the scoped statement selected and locks `FOR KEY SHARE`, in the transaction
+        that inserts the visit: a reassignment holding the customer `FOR UPDATE` makes it wait,
+        and PostgreSQL then judges the owner again on the committed row, so a visit is never
+        stored for a customer that has just moved away (Reviewer R-01 of EKO-3-07). The lock is
+        the one the visit's foreign key takes anyway, so it waits for nothing else."""
         visit_id = new_identifier()
         with self._connection() as connection:
             selected = connection.execute(
-                select(CustomerRow.archived_at.is_not(None)).where(
+                select(CustomerRow.archived_at.is_not(None))
+                .where(
                     CustomerRow.id == draft.customer_id,
                     CustomerRow.owner_subject == scope.subject,
                 )
+                .with_for_update(read=True, key_share=True)
             ).first()
             if selected is None:
                 return NotPlanned.MISSING
