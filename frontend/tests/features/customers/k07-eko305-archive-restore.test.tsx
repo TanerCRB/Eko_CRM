@@ -215,7 +215,7 @@ describe("K-07 restore: an answer with archived: true offers restore", () => {
 });
 
 describe("K-07 floor (G-1 A, extended by EKO-4-06 K-07): only the archived notice still names no visits and no actions", () => {
-  it("the confirmation and both notices contain neither 'wizyt' nor 'zada'", async () => {
+  it("the archived notice contains neither 'wizyt' nor 'zada'; the confirmation and the restored notice name visits and actions", async () => {
     const user = userEvent.setup({ delay: null });
     const { calls } = await openCustomer(stored, {
       [`POST ${ARCHIVE_URL}`]: { status: 200, body: archived },

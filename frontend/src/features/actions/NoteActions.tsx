@@ -12,8 +12,9 @@ import { useActions } from "./useActions";
 // A-F02), with the one-action form on a note the answer says the caller wrote
 // (`authored_by_caller`), never decided from the session's roles; the server decides every create
 // (ADR-0003-C47). After a write the list and the reminders are read again (EKO-4-05 K-07), so what
-// is shown is always the server's.
-export function NoteActions({ note }: { note: Note }) {
+// is shown is always the server's; so it is after a new `revision`, a change the screen made to these
+// actions elsewhere.
+export function NoteActions({ note, revision = 0 }: { note: Note; revision?: number }) {
   const [shown, setShown] = useState(false);
   const regionId = useId();
   const when = formatInstant(note.created_at);
@@ -28,13 +29,13 @@ export function NoteActions({ note }: { note: Note }) {
           setShown((open) => !open);
         }}
       />
-      <div id={regionId}>{shown ? <NoteActionsRegion note={note} /> : null}</div>
+      <div id={regionId}>{shown ? <NoteActionsRegion note={note} revision={revision} /> : null}</div>
     </div>
   );
 }
 
-function NoteActionsRegion({ note }: { note: Note }) {
-  const { state, reread, refresh } = useActions({ kind: "note", noteId: note.id });
+function NoteActionsRegion({ note, revision }: { note: Note; revision: number }) {
+  const { state, reread, refresh } = useActions({ kind: "note", noteId: note.id }, revision);
   const [notice, setNotice] = useState<string | null>(null);
   const remindersWritten = useRemindersWritten();
 
