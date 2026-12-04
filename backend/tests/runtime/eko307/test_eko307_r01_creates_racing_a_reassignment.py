@@ -39,7 +39,8 @@ from tests.runtime.eko307.conftest import (
     status_and_json,
 )
 from tests.runtime.eko401.conftest import plan, visit_body
-from tests.runtime.eko403.conftest import add_to_customer, add_to_visit
+from tests.runtime.eko403.conftest import add_to_customer, add_to_visit, plant_note
+from tests.runtime.eko404.conftest import body, create
 from tests.support.pg_instance import Postgres
 
 pytestmark = pytest.mark.runtime
@@ -52,7 +53,8 @@ ROW_LOCK_WAITS = ("transactionid", "tuple")
 
 
 class Scene:
-    """Rep A's customer X with a future visit F of A's; A, B and the manager logged in."""
+    """Rep A's customer X with a future visit F of A's, a note of A's and a manager's note on X;
+    A, B and the manager logged in."""
 
     def __init__(self, crm: Crm, clock: FakeClock) -> None:
         assert clock.at == NOW
@@ -63,6 +65,8 @@ class Scene:
         self.x = plant_customer(crm.pg, REP_A, "Gospodarstwo R01")
         starts = NOW + timedelta(days=2)
         self.f = plant_visit(crm.pg, REP_A, self.x, starts, starts + timedelta(hours=1))
+        self.note_a = plant_note(crm.pg, REP_A, self.x, "Notatka A R01")
+        self.note_m = plant_note(crm.pg, MANAGER, self.x, "Notatka kierownika R01", by_manager=True)
 
     def creates(self) -> dict[str, Callable[[], httpx.Response]]:
         return {
@@ -72,6 +76,12 @@ class Scene:
             ),
             "note on a future visit": lambda: add_to_visit(
                 self.rep_a, self.f, {"text": "Notatka R01 na wizycie"}
+            ),
+            # R-02: an action from the rep's own note on X.
+            "action by the rep": lambda: create(self.rep_a, body(self.note_a, "Akcja A R01")),
+            # R-02: an action from the manager's note on X; its owner is the customer's owner.
+            "action by the manager": lambda: create(
+                self.manager, body(self.note_m, "Akcja kierownika R01")
             ),
         }
 
@@ -150,23 +160,42 @@ def race(scene: Scene, create: Callable[[], httpx.Response]) -> tuple[httpx.Resp
         return reassigned.result(timeout=WAIT_SECONDS), created.result(timeout=WAIT_SECONDS)
 
 
-@pytest.mark.parametrize("kind", ["visit", "note on the customer", "note on a future visit"])
+REFUSED_KINDS = ["visit", "note on the customer", "note on a future visit", "action by the rep"]
+
+
+@pytest.mark.parametrize("kind", REFUSED_KINDS)
 def test_r01_a_create_racing_a_reassignment_is_refused_and_stores_nothing(
     scene: Scene, kind: str
 ) -> None:
     pg = scene.crm.pg
-    visits_before, notes_before = ids(pg, "visit"), ids(pg, "note")
+    before = {table: ids(pg, table) for table in ("visit", "note", "action")}
     reassigned, created = race(scene, scene.creates()[kind])
     moved(reassigned)
     assert created.status_code == NOT_FOUND[0], created.text[:300]
     assert status_and_json(created) == NOT_FOUND, created.text[:300]
-    assert ids(pg, "visit") == visits_before
-    assert ids(pg, "note") == notes_before
+    assert {table: ids(pg, table) for table in before} == before
     assert owners(pg, "customer")[scene.x] == REP_B
     assert set(owners(pg, "visit").values()) == {REP_B}
 
 
-@pytest.mark.parametrize("kind", ["visit", "note on the customer", "note on a future visit"])
+def test_r02_a_managers_action_racing_a_reassignment_is_owned_by_the_new_owner(
+    scene: Scene,
+) -> None:
+    """R-02 (ADR-0003-C47, the addendum's section 2): a manager's action is owned by the note's
+    customer's owner, judged on the committed customer, so the race leaves no open action with
+    the previous owner. The create is answered 201 as without the race."""
+    pg = scene.crm.pg
+    before = ids(pg, "action")
+    reassigned, created = race(scene, scene.creates()["action by the manager"])
+    moved(reassigned)
+    assert created.status_code == 201, created.text[:300]
+    [added] = ids(pg, "action") - before
+    assert added == created.json()["id"]
+    assert owners(pg, "action")[added] == REP_B
+    assert REP_A not in owners(pg, "action").values()
+
+
+@pytest.mark.parametrize("kind", [*REFUSED_KINDS, "action by the manager"])
 def test_r01_contrast_without_a_reassignment_the_same_create_is_stored(
     scene: Scene, kind: str
 ) -> None:

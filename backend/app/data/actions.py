@@ -270,7 +270,13 @@ class ActionStore:
         (`owner.of_customer`), that customer's `owner_subject`. `MISSING` when the scope selects
         no such note, `NOT_PERMITTED` when it does and the caller did not write it; either stores
         nothing. No customer or visit state
-        refuses a create (G-5 A), and no status change is written (G-11 A)."""
+        refuses a create (G-5 A), and no status change is written (G-11 A).
+
+        The note's customer row is locked `FOR KEY SHARE`, whoever owns it, before the inserting
+        statement runs, and that statement, a new one, judges the scope and reads the owner after
+        the lock is held: a reassignment holding the customer `FOR UPDATE` makes the lock wait,
+        and the insert then sees what it committed (Reviewer R-02 of EKO-3-07). The read-back
+        before the commit stays a guard of its own."""
         action_id = new_identifier()
         owner_value: InstrumentedAttribute[str] | BindParameter[str] = (
             CustomerRow.owner_subject
@@ -311,6 +317,15 @@ class ActionStore:
             ActionRow.created_at,
         ]
         with self._connection() as connection:
+            seen = connection.execute(
+                select(NoteRow.customer_id).where(NoteRow.id == note_id)
+            ).scalar_one_or_none()
+            if seen is not None:
+                connection.execute(
+                    select(CustomerRow.id)
+                    .where(CustomerRow.id == seen)
+                    .with_for_update(read=True, key_share=True)
+                )
             written = connection.execute(
                 insert(ActionRow).from_select(columns, selected).returning(ActionRow.id)
             ).scalar_one_or_none()
