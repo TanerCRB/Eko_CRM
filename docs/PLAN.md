@@ -1908,7 +1908,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   (EKO-4-06); creating or changing actions (EKO-4-04); live polling for other users' changes.
   After EKO-4-04.
 
-- [ ] **EKO-4-06** — Apply archiving to a customer's visits and actions (#317).
+- [x] **EKO-4-06** — Apply archiving to a customer's visits and actions (#317).
   *Done when:* tests prove: archiving a customer cancels only that customer's future visits
   (without the reschedule prompt, Moved not set) and sets its open actions (To do, In progress)
   to Cancelled with a status-history row; its past visits, notes and Done actions remain
@@ -1920,5 +1920,132 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   call is made.
   **Out of scope (explicit):** removal from Google and the Unsynchronised flag (EKO-5-02);
   reassignment effects (EKO-3-07); reminder list and due-today count (EKO-4-05); dashboard counts;
-  automatic reopening on restore; erasure and retention; a stored archive-cancel reason.
+  automatic reopening on restore; erasure and retention; a stored archive-cancel reason;
+  detecting a conflict between an archive and a concurrent edit of the same visit or action (the
+  last committed change wins); the rules for notes, visits and actions created on an archived
+  customer, which this task leaves as EKO-4-04 G-5 A set them (G-6 A; whether a visit may be
+  planned for an archived customer is #320); a bound on the duration of one archive or on the
+  number of records it cancels; a visit planned concurrently with its customer's archive, which
+  may stay Planned and which its owner can still cancel (Q-E A, #319); records of the customer
+  owned by someone other than the customer's owner, which are not reachable before reassignment
+  and which the effects select all the same (Q-C A, EKO-3-07); backfilling the effects onto
+  customers archived before this task (A-2 A) (the last four added from the Issue's Out of scope
+  list at gate 1, 2026-12-03, D-1, which also pointed the G-6 line at #320).
   After EKO-3-05, EKO-4-04.
+  **Done 2026-12-04:** merged in [PR #321](https://github.com/TanerCRB/Eko_CRM/pull/321) as `25b4d7b` on 2026-12-03 at 20:45 UTC by the human, from
+  the operator's account (TanerCRB; the repository has one account, so the gate-2 rule "one person"
+  holds); verified at `1ab2185` (QA's checkpoint on the developer checkpoint `8d5b900`, which is
+  QA's mutation base); the merged head `7f478aa` adds three cost-register rows only after
+  `1ab2185`. The Reviewer's R-01, which the human decided at gate 2 to fix in #321, was not in that
+  head, because #321 was merged before the fix commits were pushed; by the human's decision of
+  2026-12-03 the fix followed in the code PR [PR #324](https://github.com/TanerCRB/Eko_CRM/pull/324), merged as `547023d` on 2026-12-04 at
+  07:24 UTC by the human, verified at `e5e70c3` (QA's checkpoint on the fix checkpoint `430e1f7`,
+  QA's second mutation base), its commits cherry-picked onto `main` with the code byte-identical to
+  `e5e70c3`, and its merged head `7b38758` adding cost-register rows only after the fix. Tests:
+  backend `backend/tests/runtime/eko406/` (K-01..K-06; 44 runtime tests on real PostgreSQL 18 with
+  OIDC-stub tokens and a fixed injected clock, 2 of them in QA's
+  `test_eko406_qa_k03_the_caller_decides_the_effects.py`, the SQL planters and the before/after
+  comparison of the owned tables in its `conftest.py`); frontend
+  `frontend/tests/features/customers/eko406-k07-archive-texts.test.tsx` (K-07) and, from the R-01
+  fix, `frontend/tests/features/customers/eko406-r01-archive-rereads-actions.test.tsx` (5 tests,
+  the last QA's); existing tests amended for the new facts only (A-3 A), every assertion kept and
+  each judged clean by the Guardian and the weakening check: the archived state planted by SQL in
+  `backend/tests/runtime/eko402/test_eko402_k03_cancel_reschedule_and_terminal_states.py` (the
+  archived-customer edge), `test_eko402_k05_writes_only_the_named_visit_no_call_no_log.py` (the
+  `on_archived` scene) and
+  `backend/tests/runtime/eko407/test_eko407_k01_restored_between_the_update_and_the_reason.py`, the
+  action created after the archive in
+  `backend/tests/runtime/eko404/test_eko404_k03_only_glossary_transitions_each_with_one_history_row.py`,
+  the two changed texts re-pinned in
+  `frontend/tests/features/customers/k07-eko305-archive-restore.test.tsx` and
+  `eko311-k01-k02-archive-restore-opposite-answer.test.tsx`, and the EKO-3-05 "floor" test of the
+  first now requiring the visit and action words in the confirmation and the restored notice while
+  still forbidding them in the unchanged archived notice (its `it(...)` title, left stale in #321,
+  renamed to match in #324). Counts: locally at `1ab2185` the backend default suite passed 3529 and
+  the runtime selection eko201, eko301..eko312 and eko401..eko408 passed 1578 plus QA's 2, and the
+  frontend 806; at `e5e70c3` the frontend 811. Gate 1 (2026-12-03, D-1): every recommendation
+  accepted (the Story's G-1..G-7 A, the Analyst's A-1..A-4 A, the Architect's Q-A..Q-F A): a future
+  visit is every visit Planned at the archive instant, one under way included (G-1 A); To do and In
+  progress actions become Cancelled (G-2 A); the history row records the archiving user, its manager
+  mark and the instant, with no reason column (G-3 A); the archive and its effects are one
+  transaction (G-4 A); the SPA texts state the true effects and make no Google claim (G-5 A);
+  planning a visit for an archived customer is untouched, follow-up #320 (G-6 A); actions created or
+  reopened after the archive stay as the user left them (G-7 A); no frontend test of the read line,
+  the server reads being the proof (A-1 A); no backfill (A-2 A); existing tests keep their
+  assertions and rebuild their preconditions (A-3 A); only `archiveConsequence` and
+  `restoredNotice` change (A-4 A); the effects follow the customer under the new control
+  ADR-0003-C51, while ADR-0003-C44 and C48 stay the rules for operations naming one visit or one
+  action (Q-A A); the one transaction lives in the `data` function that writes the archived state,
+  with non-committing, scope-taking statement builders (Q-B A); every record of the archived
+  customer is selected, whoever owns it (Q-C A); the ADR-0003-C42 clause "archiving a customer
+  changes no visit list" is restated, a declared deviation, and `adr-deviation` was applied to #317
+  (Q-D A); a visit planned concurrently with the archive is out of scope, follow-up #319 (Q-E A);
+  the draft addendum accepted for implementation (Q-F A) and appended to ADR-0003 with this entry;
+  the scope was first locked at fingerprint `e4e1b0f1`, and re-locked at `0c045340` after D-1 added
+  the Out of scope lines above. Gate 2 (2026-12-03): the K-07 wording accepted as written, the
+  under-way visit being covered by the status name "Planned" it still holds; the Reviewer's R-01 to
+  be fixed (in #324, above); the developer's backend assumptions A-01 (the cut-off shown to follow
+  the injected clock in both directions by two archives of two customers with clocks 2001-03-14 and
+  2201-03-14, the test asserting that the wall clock lies between them) and A-02 (past visits and
+  visits of a subject other than the customer's owner planted by SQL with explicit flags,
+  customers, notes, actions and status changes created through the API) accepted as test technique
+  and written under K-01 as amendments, the scope re-locked at fingerprint `a55aa40f`; the
+  fix-round frontend assumptions A-01..A-03 of #324 (a restore sends no re-read; the re-read shows
+  loading, closing an open status-history panel and dropping a refusal message on the card; a note
+  action region not expanded is not touched and reads fresh when opened) accepted by the merge of
+  #324; no exception was recorded (below). QA ran EKO-4-06/M-EKO-4-06-01..37 (with 04b) against
+  `8d5b900` and, in the R-01 fix round, M-EKO-4-06-38..46 against `430e1f7`, and returned PROOF
+  HOLDS both times: every mutation was killed by the final suite except M-EKO-4-06-20 (the effect
+  statements' own scope widened to all records, the gate kept), which survived as equivalent, the
+  archive `UPDATE` already selecting and locking the customer under the same predicate; the
+  gate-only removal M-EKO-4-06-18 survived the K-03 file as a redundant layer and is killed by K-05
+  and, through M-EKO-4-06-35, by the K-04 double submit; M-EKO-4-06-37 (both effect calls removed)
+  survived the developer's K-03 contrast, which asserted only that some row changed, and is killed
+  only by QA's added pair; and in the fix round M-EKO-4-06-46 (the revision guard of `useActions`)
+  survived the developer's four R-01 tests and is killed only by QA's held-read test. Verdicts: QA
+  PROOF HOLDS (at `8d5b900`, QA's file committed on top as `1ab2185`; at `430e1f7` in the fix round,
+  QA's test committed as `e5e70c3`), Invariant Guardian PASS (at `1ab2185` with no finding, the A-3
+  amendments and the floor-test reversal judged legitimate; on the fix diff at `e5e70c3`), Reviewer
+  PASS at `1ab2185` with R-01 (Low: on the customer screen a note's action list expanded before the
+  archive kept showing To do / In progress after the archive had cancelled those actions, until a
+  click or a reload) and PASS at `e5e70c3` with R-01 resolved, Security Auditor PASS at `1ab2185` (no
+  finding; risk classes auth, personal-data and schema; not rerun, the fix adding a presentation
+  counter and no data flow), K-07's wording half UNDECIDABLE for every evaluator and decided by the
+  human. R-01 fix: `CustomerDetail.tsx` keeps an `actionsRevision` raised only on a confirmed archive
+  and passed through `CustomerNotes`, `NotesSection` and `NoteActions` to `useActions`, so every
+  open action region of the customer screen is read again and shows loading until answered, an
+  answer read at an older revision never shown. CI: at the merged head `7f478aa` all nine required
+  checks completed green before the merge, the runtime jobs at 17:19Z and 17:37Z on 2026-12-03; at
+  the merged head `7b38758` all nine completed green before the merge, the runtime jobs at 00:12Z and
+  00:24Z on 2026-12-04. Recorded exceptions: none. Follow-ups: #319 (a visit planned concurrently
+  with its customer's archive) and #320 (whether a visit may be planned for an archived customer),
+  both opened at gate 1; no evaluator finding is left open. Not proven by this task: concurrency
+  beyond two interleavings (an owner's Done committed just before the archive's action write, and a
+  double submit), so the #319 race, a concurrent visit edit or cancel and any isolation level other
+  than the engine's default READ COMMITTED, which nothing pins, are not exercised; `RETURNING
+  old.status` runs on PostgreSQL 18 only; atomicity is proven for statement errors injected at four
+  points (the first and the second history insert, the visit write and the read-back), not for a
+  commit failure, a lost connection or process death; the K-02 `changed_at` check has no guard
+  against a run at exactly the fixed test instant, while the two-direction cut-off test holds
+  whatever the run date until 2201; the effect statements' own scope is reached by no test
+  (M-EKO-4-06-20); records owned by someone other than the customer's owner exist only as planted
+  rows (Q-C A); the read line (not the next visit on My day, not counted in the five-day strip) is
+  proven only through the server's by-id, list and period reads (A-1 A); large archives (one history
+  insert per action) are not timed or bounded; customers archived before this task keep their open
+  records on a repeat archive (A-2 A); the outbound guard sees Python sockets only and the log proof
+  is the in-process capture; the OIDC stub runs in process, not Keycloak; nothing about Google, sync
+  or the reminder list (EKO-4-05, #313, not on `main`); the SPA runs in jsdom with typed stubs, the
+  wording's truth is the human's, the R-01 re-read is shown for one expanded note with two actions,
+  an archive confirmed while the first action read is in flight is not tested, the A-02 side effects
+  are pinned by no test and the collapsed regions and the other screens (the visit screen and
+  `/zadania`) are argued from the code, and a status change in flight when a confirmed archive
+  arrives, then refused, loses its refusal message while the card shows the true Cancelled status
+  (the Reviewer's note at `e5e70c3`). The draft
+  `docs/architecture/decisions/EKO-4-06-archive-effects-adr0003-addendum-draft-2026-12-03.md` stays
+  as printed; its accepted text is appended to ADR-0003 as a dated addendum, keeping the number
+  ADR-0003-C51 that the code and tests cite, ADR-0003-C50 being reserved by EKO-4-05 (#313) and
+  appended by that task's gate-3 documentation PR; the capability and mutation rows and the
+  qualified rows of the archive (row 86), the SPA archive texts (row 90), the visit owner rule (row
+  106) and the action rule (row 122) are in this documentation PR; no sensitive-paths row changes,
+  `backend/app/domain/ownership.py` and the check modules under `backend/tests/support/` being
+  untouched.
