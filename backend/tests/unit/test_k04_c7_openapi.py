@@ -56,6 +56,7 @@ def test_k04_c23_api_prefix_holds_exactly_health_the_four_auth_routes_and_custom
         "/api/notes/{note_id}",
         "/api/notes/{note_id}/actions",
         "/api/reference/voivodeships",
+        "/api/reminders",
         "/api/reps",
         "/api/visits",
         "/api/visits/period",
@@ -92,3 +93,5 @@ def test_k04_c23_api_prefix_holds_exactly_health_the_four_auth_routes_and_custom
     assert sorted(paths["/api/actions/{action_id}/history"]) == ["get"]
     assert sorted(paths["/api/notes/{note_id}/actions"]) == ["get"]
     assert sorted(paths["/api/customers/{customer_id}/actions"]) == ["get"]
+    # EKO-4-05 (Issue #313): the caller's reminders, a read only.
+    assert sorted(paths["/api/reminders"]) == ["get"]

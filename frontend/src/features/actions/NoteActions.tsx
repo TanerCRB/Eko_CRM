@@ -5,13 +5,15 @@ import { messages } from "../../i18n/pl";
 import { formatInstant } from "../../time/warsaw";
 import { ActionForm } from "./ActionForm";
 import { ActionsList } from "./ActionsList";
+import { useRemindersWritten } from "./remindersContext";
 import { useActions } from "./useActions";
 
 // The actions of one note, read only when asked for, as the customer's notes are (EKO-4-03
 // A-F02), with the one-action form on a note the answer says the caller wrote
 // (`authored_by_caller`), never decided from the session's roles; the server decides every create
-// (ADR-0003-C47). After a write the list is read again, so what is shown is always the server's;
-// so it is after a new `revision`, a change the screen made to these actions elsewhere.
+// (ADR-0003-C47). After a write the list and the reminders are read again (EKO-4-05 K-07), so what
+// is shown is always the server's; so it is after a new `revision`, a change the screen made to these
+// actions elsewhere.
 export function NoteActions({ note, revision = 0 }: { note: Note; revision?: number }) {
   const [shown, setShown] = useState(false);
   const regionId = useId();
@@ -35,10 +37,13 @@ export function NoteActions({ note, revision = 0 }: { note: Note; revision?: num
 function NoteActionsRegion({ note, revision }: { note: Note; revision: number }) {
   const { state, reread, refresh } = useActions({ kind: "note", noteId: note.id }, revision);
   const [notice, setNotice] = useState<string | null>(null);
+  const remindersWritten = useRemindersWritten();
 
+  // Reached only on a write the server accepted; a refusal never calls it.
   function saved(text: string) {
     setNotice(text);
     reread();
+    remindersWritten();
   }
 
   return (

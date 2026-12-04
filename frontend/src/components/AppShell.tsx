@@ -6,6 +6,9 @@ export interface NavigationItem {
   href: string;
   label: string;
   current?: boolean;
+  // A count shown as given and its spoken text; absent means no badge. The number is hidden from
+  // the item's name and read as its description, so the destination keeps its name.
+  badge?: { count: number; description: string } | undefined;
 }
 
 interface AppShellProps {
@@ -97,19 +100,33 @@ export function AppShell({
             <small>{messages.productTagline}</small>
           </div>
         </div>
-        {navigationItems.map((item) => (
-          <a
-            key={item.href}
-            className="nav-link"
-            href={item.href}
-            aria-current={item.current ? "page" : undefined}
-            onClick={(event) => {
-              activateDestination(item.href, event);
-            }}
-          >
-            {item.label}
-          </a>
-        ))}
+        {navigationItems.map((item) => {
+          const badgeId = `${navId}-badge-${item.href}`;
+          return (
+            <a
+              key={item.href}
+              className="nav-link"
+              href={item.href}
+              aria-current={item.current ? "page" : undefined}
+              aria-describedby={item.badge === undefined ? undefined : badgeId}
+              onClick={(event) => {
+                activateDestination(item.href, event);
+              }}
+            >
+              {item.label}
+              {item.badge === undefined ? null : (
+                <>
+                  <span className="nav-badge" aria-hidden="true">
+                    {item.badge.count}
+                  </span>
+                  <span id={badgeId} hidden>
+                    {item.badge.description}
+                  </span>
+                </>
+              )}
+            </a>
+          );
+        })}
         {account}
       </nav>
       <div className="workspace">

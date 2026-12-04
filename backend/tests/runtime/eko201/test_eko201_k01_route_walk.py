@@ -302,7 +302,7 @@ def test_k01_every_protected_operation_answers_per_session_state(
     for method, path in walked:
         stub.refresh_mode = "answer"
         stub.published = [oidc_stub.public_jwk(stub.signing_key, stub.kid)]
-        browser = browser_for(make_app())
+        browser = first = browser_for(make_app())
         if scenario == "valid":
             # Roles that grant every operation, the manager-only reps list included (EKO-3-08,
             # human decision of 2026-11-23 on Issue #216).
@@ -349,6 +349,10 @@ def test_k01_every_protected_operation_answers_per_session_state(
             assert session_count(pg) == before - 1, (method, path)
         if scenario == "unreachable":
             assert session_count(pg) == before, (method, path)
+        # This operation's apps are shut down before the next: a lifespan exit disposes the app's
+        # engine, so no pool outlives its operation (`browser_for` exits them again, a no-op).
+        for client in {first.client, browser.client}:
+            client.__exit__(None, None, None)
 
 
 def test_k01_health_stays_public_and_status_only(make_app: AppFactory, browser_for: Any) -> None:

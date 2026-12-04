@@ -32,7 +32,7 @@ import logging
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import (
@@ -52,6 +52,7 @@ from sqlalchemy import (
     insert,
     literal,
     literal_column,
+    or_,
     select,
     true,
     update,
@@ -69,6 +70,7 @@ from app.data.models import (
 )
 from app.data.sessions import StorageUnavailable
 from app.domain.actions import (
+    OPEN,
     Action,
     ActionDraft,
     ActionStatus,
@@ -84,6 +86,7 @@ from app.domain.ownership import (
     ActionOwner,
     AllRecords,
     AuthoredBy,
+    OwnedOrAuthored,
     StatusChanger,
     VisibilityScope,
 )
@@ -334,6 +337,29 @@ class ActionStore:
         """Every action in the scope: a rep's customers' actions, or every action (G-12 A)."""
         with self._connection() as connection:
             return [_action(row) for row in connection.execute(_listed(scope, true())).all()]
+
+    def find_due(
+        self, scope: VisibilityScope, selection: OwnedOrAuthored, today: date
+    ) -> list[Action]:
+        """The reminders (ACT-4, G-1 A, G-5 A): in one statement under the action scope, the
+        actions the selection's subject owns or authored, in an open status, with a due day set
+        and not after `today`, a bind value. Earliest due day first, then the oldest creation
+        instant, the identifier breaking ties so the answer is stable."""
+        statement = (
+            _shown(scope)
+            .where(
+                or_(
+                    ActionRow.owner_subject == selection.subject,
+                    ActionRow.author_subject == selection.subject,
+                ),
+                ActionRow.status.in_(sorted(s.value for s in OPEN)),
+                ActionRow.due_date.is_not(None),
+                ActionRow.due_date <= today,
+            )
+            .order_by(ActionRow.due_date, ActionRow.created_at, ActionRow.id)
+        )
+        with self._connection() as connection:
+            return [_action(row) for row in connection.execute(statement).all()]
 
     def find_for_note(self, scope: VisibilityScope, note_id: uuid.UUID) -> list[Action] | None:
         """The actions created from a note the scope may read; `None` when the note is not
