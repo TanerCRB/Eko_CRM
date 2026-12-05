@@ -247,3 +247,59 @@ describe("K-05 edges", () => {
     expect(badge()).toBeNull();
   });
 });
+
+// QA (EKO-3-13 K-07): the requests a confirm makes, by method and path, are exactly the
+// reassignment, the reminders read and the customer list's own re-read (EKO-3-07) when accepted,
+// and the reassignment alone when refused; no other host is ever called. Without this the K-05 and
+// K-06 cases above let an extra request through (QA mutation M-EKO-3-13-F05).
+function requestsFrom(calls: { method: string; url: string }[], from: number): string[] {
+  return calls
+    .slice(from)
+    .map(({ method, url }) => {
+      const parsed = new URL(url, "http://spa.test");
+      return `${method} ${parsed.origin === "http://spa.test" ? parsed.pathname : url}`;
+    })
+    .sort();
+}
+
+describe.each(callers)("K-07 (QA): a reassignment requests nothing but its own and the reads — %s", (_label, roles) => {
+  it.each(targets)("accepted, %s: the reassignment, one reminders read and the list re-read, nothing else", async (_t, target) => {
+    const { calls, reads } = stub(() => Promise.resolve({ status: 204 }), served(reminders(due), reminders()));
+    const user = await open(roles, target);
+    await vi.waitFor(() => {
+      expect(badge()).toBe("1");
+    });
+    const from = calls.length;
+
+    await confirm(user);
+
+    await vi.waitFor(() => {
+      expect(badge()).toBeNull();
+    });
+    await settle();
+    expect(reads()).toBe(2);
+    expect(requestsFrom(calls, from)).toEqual(
+      ["GET /api/customers", `GET ${REMINDERS_URL}`, `POST ${REASSIGN_URL}`].sort(),
+    );
+  });
+
+  it("refused 403: the reassignment alone, nothing else", async () => {
+    const { calls, posts } = stub(
+      () => Promise.resolve({ status: 403, body: { detail: "x" } }),
+      served(reminders(due), reminders()),
+    );
+    const user = await open(roles, P.name);
+    await vi.waitFor(() => {
+      expect(badge()).toBe("1");
+    });
+    const from = calls.length;
+
+    await confirm(user);
+
+    await vi.waitFor(() => {
+      expect(posts()).toBe(1);
+    });
+    await settle();
+    expect(requestsFrom(calls, from)).toEqual([`POST ${REASSIGN_URL}`]);
+  });
+});
