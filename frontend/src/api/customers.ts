@@ -174,6 +174,28 @@ export interface CustomerListQuery {
   state?: "active" | "archived" | "both";
 }
 
+// The reassignment's body (EKO-3-07 D-4), `ReassignmentIn` in the document: 1 to
+// `REASSIGN_MAX_CUSTOMERS` customer identifiers, each once, and the target rep's opaque subject.
+export interface ReassignmentInput {
+  customer_ids: string[];
+  target: string;
+}
+
+// The server's bound (G-9 A). The SPA disables a larger selection as a convenience; K-04 is the guard.
+export const REASSIGN_MAX_CUSTOMERS = 500;
+
+// Not exported, as `EditResult`. Every refusal changes nothing (C-3 A): "refused" is the 403 of a
+// caller without `manager`, "rejected" the 422, "targetRefused" the one 409 for any target the
+// server does not accept, "notFound" a customer missing from the caller's scope. "failed" may hide
+// an applied change whose answer was lost, so it never claims that nothing moved.
+type ReassignResult =
+  | { kind: "reassigned" }
+  | { kind: "refused" }
+  | { kind: "rejected" }
+  | { kind: "targetRefused" }
+  | { kind: "notFound" }
+  | { kind: "failed" };
+
 // "rejected": the server refused the query (422); its body is not read, so no value comes back.
 export type ListResult =
   | { kind: "listed"; customers: CustomerSummary[] }
@@ -503,4 +525,32 @@ export async function listCustomers(query: CustomerListQuery = {}): Promise<List
   }
   const customers = parseCustomerList(response.body);
   return customers === null ? { kind: "failed" } : { kind: "listed", customers };
+}
+
+const TARGET_REFUSED_DETAIL = "target not accepted";
+
+// One request for single and bulk; a repeat of an applied request moves nothing again (G-3 A).
+// The 422's body is not read: it names no field the dialog could mark.
+export async function reassignCustomers(input: ReassignmentInput): Promise<ReassignResult> {
+  const response = await apiRequest("/api/customers/reassign", { method: "POST", body: input });
+  if (response.kind === "ok") {
+    return response.status === 204 ? { kind: "reassigned" } : { kind: "failed" };
+  }
+  if (response.kind !== "failed") {
+    return { kind: "failed" };
+  }
+  switch (response.status) {
+    case 403:
+      return { kind: "refused" };
+    case 404:
+      return { kind: "notFound" };
+    case 422:
+      return { kind: "rejected" };
+    case 409:
+      return isRecord(response.body) && response.body["detail"] === TARGET_REFUSED_DETAIL
+        ? { kind: "targetRefused" }
+        : { kind: "failed" };
+    default:
+      return { kind: "failed" };
+  }
 }

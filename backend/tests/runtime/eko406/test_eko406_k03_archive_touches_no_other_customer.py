@@ -83,6 +83,7 @@ class Scene:
             "note": set(),
             "action": {self.x.to_do, self.x.in_progress},
             "action_status_change": added,
+            "visit_calendar_transfer": set(),
         }
 
 
@@ -93,7 +94,15 @@ def scene(crm: Crm) -> Scene:
 
 NOTHING: dict[str, set[str]] = {
     table: set()
-    for table in ("customer", "customer_contact", "visit", "note", "action", "action_status_change")
+    for table in (
+        "customer",
+        "customer_contact",
+        "visit",
+        "note",
+        "action",
+        "action_status_change",
+        "visit_calendar_transfer",
+    )
 }
 
 ARCHIVERS = [

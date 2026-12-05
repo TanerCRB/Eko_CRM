@@ -17,7 +17,9 @@ ADR-0003-C34): FastAPI decodes a JSON body before it solves any dependency, so e
 `AccessFirstRoute`, whose handler solves this dependency first and only then hands the request to
 FastAPI's own. The decision is kept on the request, so the route's own solving reuses it instead
 of resolving the session twice. `main.py` makes it the application's route class and refuses to
-serve a route of any other class.
+serve a route of any other class. A `ManagerFirstRoute` also gives the manager check's 403 before
+the body is read, so a caller without `manager` gets one answer whatever its body names (the
+EKO-3-07 addendum, reassignment).
 """
 
 from collections.abc import Callable, Coroutine
@@ -25,6 +27,7 @@ from contextlib import AsyncExitStack
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Request, Response, routing
+from fastapi.dependencies.models import Dependant
 from fastapi.dependencies.utils import get_dependant, solve_dependencies
 from fastapi.routing import APIRoute
 
@@ -106,20 +109,30 @@ def _access(caller: Annotated[Caller | None, Depends(authenticate)]) -> None:
 
 _ACCESS = get_dependant(path="", call=_access)
 
+
+def _manager(caller: Annotated[Caller, Depends(manager_caller)]) -> None:
+    """The access dependency and the manager check, solved together."""
+
+
+_MANAGER = get_dependant(path="", call=_manager)
+
 Handler = Callable[[Request], Coroutine[Any, Any, Response]]
 
 
 class AccessFirstRoute(APIRoute):
     """A route whose access answer (401, 403, 503) never depends on its request body."""
 
+    first: Dependant = _ACCESS
+
     def get_route_handler(self) -> Handler:
         decoding = super().get_route_handler()
+        first = self.first
 
         async def access_first(request: Request) -> Response:
             async with AsyncExitStack() as stack:
                 await solve_dependencies(
                     request=request,
-                    dependant=_ACCESS,
+                    dependant=first,
                     dependency_overrides_provider=request.app,
                     async_exit_stack=stack,
                     embed_body_fields=False,
@@ -127,6 +140,13 @@ class AccessFirstRoute(APIRoute):
             return await decoding(request)
 
         return access_first
+
+
+class ManagerFirstRoute(AccessFirstRoute):
+    """A route whose manager check (403 `not permitted`) is answered with its access decision,
+    before its request body is read or judged."""
+
+    first = _MANAGER
 
 
 def routes_without_access_first(app: FastAPI) -> list[str]:

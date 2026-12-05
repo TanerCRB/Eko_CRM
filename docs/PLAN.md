@@ -2170,3 +2170,18 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   106) and the action rule (row 122) are in this documentation PR; no sensitive-paths row changes,
   `backend/app/domain/ownership.py` and the check modules under `backend/tests/support/` being
   untouched.
+- [ ] **EKO-3-07** — Let the manager reassign customers between reps (#318).
+  *Done when:* server and frontend tests prove: only the manager can reassign (contrast: a rep
+  and an administrator without the manager role are denied); single and bulk; the customer, its
+  future visits and its open actions move to the new owner without changing any visit's state;
+  past visits keep their owner, notes their author, Done and Cancelled actions their owner; no
+  other customer changes (contrast: another customer of the old and of the new owner); the new
+  owner must be an active rep; a bulk request is all or nothing; an archived customer can be
+  reassigned and whatever is still future or open moves with it; future visits are marked for
+  calendar transfer and no call to Google is made; the old owner reads only their own past visits
+  and own notes of the moved customer, never the customer itself; the SPA reassignment dialog is
+  shown to the manager only and states the true consequences.
+  **Out of scope (explicit):** the actual move between Google calendars (EKO-5-06); archiving
+  effects (EKO-4-06); editing a single visit's or action's owner; reassignment history and
+  notifications; non-rep targets; dashboard counts; concurrent-edit conflicts; erasure.
+  After EKO-4-04.

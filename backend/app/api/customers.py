@@ -1,7 +1,8 @@
 """Customers: create, read by identifier, plain list (EKO-3-01; CUS-1, CUS-2, CUS-8, C-1 A to
 C-3 A, Q-L A, Q-O A), with the address and tax identifier of EKO-3-02 (CUS-3 to CUS-5), the
 list's search `q` and owner filter `owner` (EKO-3-04; ACC-4, PRH-4, ACC-8), and edit, archive,
-restore and the list's `state` filter (EKO-3-05; CUS-9, ACC-5; gate-1 decision D-1).
+restore and the list's `state` filter (EKO-3-05; CUS-9, ACC-5; gate-1 decision D-1), and the
+manager's reassignment of customers between reps (EKO-3-07; CUS-10, ACC-5, C-2 A, C-3 A, G-9 A).
 
 The handlers pass the caller value inward and decide nothing about ownership (ADR-0003 addendum
 of EKO-3-01, section 2). The request models hold the value rules of `app.domain.customers`, so a
@@ -19,7 +20,7 @@ from typing import Annotated, Any, Literal
 from urllib.parse import unquote_plus, unquote_to_bytes
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import (
     BaseModel,
@@ -30,15 +31,17 @@ from pydantic import (
     StrictStr,
     ValidationError,
     ValidationInfo,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
     field_validator,
     model_validator,
 )
 from pydantic.json_schema import SkipJsonSchema
-from pydantic_core import ErrorDetails, InitErrorDetails
+from pydantic_core import ErrorDetails, InitErrorDetails, PydanticCustomError
 
 from app.api.auth import Problem
 from app.api.dependencies import get_clock, get_database
-from app.auth.gate import AccessFirstRoute, current_caller
+from app.auth.gate import AccessFirstRoute, ManagerFirstRoute, current_caller, manager_caller
 from app.core.clock import Clock
 from app.data.customers import CustomerStore
 from app.data.database import Database
@@ -51,10 +54,11 @@ from app.domain.customers import (
     CustomerDraft,
     CustomerSearch,
     CustomerSummary,
+    Reassignment,
     Saved,
     StateFilter,
 )
-from app.domain.ownership import owner_filter
+from app.domain.ownership import OWNER_LIMIT, owner_filter, reassignment_target
 from app.services import customers as service
 
 router = APIRouter(prefix="/customers", route_class=AccessFirstRoute)
@@ -494,3 +498,80 @@ def archive_customer(
 )
 def restore_customer(customer_id: UUID, caller: CurrentCaller, store: Store) -> CustomerOut:
     return CustomerOut.of(service.restore_customer(store, caller, customer_id))
+
+
+def _identifier(value: Any, handler: ValidatorFunctionWrapHandler) -> UUID:
+    """A customer identifier; refused with a fixed message, since pydantic's own names the
+    character it stopped at (ADR-0005)."""
+    try:
+        identifier: UUID = handler(value)
+    except ValidationError:
+        raise PydanticCustomError("uuid_parsing", "Input should be a valid UUID") from None
+    return identifier
+
+
+CustomerId = Annotated[UUID, WrapValidator(_identifier)]
+
+
+class ReassignmentIn(RequestModel):
+    """Customers to move to another rep, and that rep (CUS-10): 1 to 500 customer identifiers,
+    each named once, and the target subject as the list of reps gives it (G-9 A). A single
+    reassignment is a list of one. Every refusal is a 422 that repeats no submitted value."""
+
+    customer_ids: Annotated[list[CustomerId], Field(min_length=1, max_length=rules.REASSIGN_LIMIT)]
+    target: Annotated[StrictStr, Field(max_length=OWNER_LIMIT)]
+
+    @field_validator("customer_ids", mode="before")
+    @classmethod
+    def _bounded(cls, value: Any) -> Any:
+        # Before the items are judged, with a message of its own: pydantic's states the count.
+        if isinstance(value, list) and not 1 <= len(value) <= rules.REASSIGN_LIMIT:
+            raise PydanticCustomError(
+                "list_length", f"1 to {rules.REASSIGN_LIMIT} customer identifiers"
+            )
+        return value
+
+    @field_validator("customer_ids")
+    @classmethod
+    def _each_once(cls, value: list[UUID]) -> list[UUID]:
+        if len(set(value)) != len(value):
+            raise PydanticCustomError(
+                "duplicate_identifier", "an identifier is named more than once"
+            )
+        return value
+
+    @field_validator("target")
+    @classmethod
+    def _owner_form(cls, value: str) -> str:
+        return reassignment_target(value)
+
+    def reassignment(self) -> Reassignment:
+        return Reassignment(tuple(self.customer_ids), self.target)
+
+
+def reassign_customers(
+    body: ReassignmentIn,
+    caller: Annotated[Caller, Depends(manager_caller)],
+    store: Store,
+    clock: CurrentClock,
+) -> Response:
+    """The named customers, each with its future visits and open actions, to the target rep, in
+    one outcome (C-3 A). Every caller without `manager` is refused 403 before the body is read;
+    then a body refused is 422, a target refused 409 `target not accepted`, and any customer the
+    caller cannot see or that exists nowhere the missing customer's 404; each changes nothing."""
+    service.reassign_customers(store, caller, body.reassignment(), clock)
+    return Response(status_code=204)
+
+
+# A route of its own class: its manager check is answered with the access decision, before the
+# body is read (the EKO-3-07 addendum: one 403 whatever the body names).
+router.add_api_route(
+    "/reassign",
+    reassign_customers,
+    methods=["POST"],
+    operation_id="customer_reassign",
+    status_code=204,
+    response_class=Response,
+    responses={**_REFUSALS, 404: {"model": Problem}, 409: {"model": Problem}},
+    route_class_override=ManagerFirstRoute,
+)

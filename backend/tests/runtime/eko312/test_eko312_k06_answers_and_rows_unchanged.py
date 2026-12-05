@@ -55,6 +55,7 @@ SHIPPED_TABLES = [
     "schema_revision_lineage",
     "staff_display_name",
     "visit",
+    "visit_calendar_transfer",
 ]
 
 

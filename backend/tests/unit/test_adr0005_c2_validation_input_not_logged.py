@@ -4,8 +4,10 @@ backend logs, on every route of `create_app()` that accepts a body.
 The real-app test says in its output how many routes it walked (a warning naming the count) and
 never passes silently on an empty set. The access dependency answers before the body is decoded
 (ADR-0003 addendum of EKO-3-01, section 4), so an anonymous invalid body never reaches validation:
-every app here has the access dependency overridden to a synthetic rep caller (decision H6-C A on
-Issue #195), and every request must still be answered 422. Contrast (b): the same enumeration on
+every app here has the access dependency overridden to a synthetic caller holding `rep` and
+`manager` (decision H6-C A on Issue #195; `manager` since EKO-3-07, D-3 on Issue #318, so the
+manager-only reassignment's body is judged too, as the route walk does for `/api/reps`), and every
+request must still be answered 422. Contrast (b): the same enumeration on
 a fixture app with one more body endpoint finds exactly that endpoint more; with the fixture
 logging the rejected input the check fails, and with the repository's handling it passes.
 """
@@ -40,7 +42,9 @@ Output = Callable[[], str]
 PYTHON_SHOWWARNING = warnings.showwarning
 MARKERS = {"plain": MARKER, "non-ascii": NON_ASCII_MARKER, "long": LONG_MARKER}
 CALLER = Caller(
-    subject="5a1e0301-0000-4000-8000-0000000000c2", name=None, roles=frozenset({Role.REP})
+    subject="5a1e0301-0000-4000-8000-0000000000c2",
+    name=None,
+    roles=frozenset({Role.REP, Role.MANAGER}),
 )
 
 
