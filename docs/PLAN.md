@@ -2170,7 +2170,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   106) and the action rule (row 122) are in this documentation PR; no sensitive-paths row changes,
   `backend/app/domain/ownership.py` and the check modules under `backend/tests/support/` being
   untouched.
-- [ ] **EKO-3-07** — Let the manager reassign customers between reps (#318).
+- [x] **EKO-3-07** — Let the manager reassign customers between reps (#318).
   *Done when:* server and frontend tests prove: only the manager can reassign (contrast: a rep
   and an administrator without the manager role are denied); single and bulk; the customer, its
   future visits and its open actions move to the new owner without changing any visit's state;
@@ -2183,5 +2183,175 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   shown to the manager only and states the true consequences.
   **Out of scope (explicit):** the actual move between Google calendars (EKO-5-06); archiving
   effects (EKO-4-06); editing a single visit's or action's owner; reassignment history and
-  notifications; non-rep targets; dashboard counts; concurrent-edit conflicts; erasure.
+  notifications; non-rep targets; dashboard counts; concurrent-edit conflicts; erasure; a
+  reassignment interleaved with another write on the same customer (an archive, restore or edit of
+  it, or a visit, note or action created, moved or cancelled on it while the reassignment runs; a
+  create that read the old owner can commit after the move); what a transfer mark means once its
+  visit is moved, cancelled or erased before EKO-5-06 runs, and any operation or screen that reads
+  the mark (EKO-5-06); in-app reminders after reassignment (EKO-4-05); hiding write controls in the
+  SPA on the retained records the server refuses under G-10 A (the last four added from the Issue's
+  Out of scope list at gate 1, 2026-12-03; the fix rounds of the Reviewer's R-01 and R-02 narrowed
+  the first of them, a create racing a reassignment now being refused or given the new owner).
   After EKO-4-04.
+  **Done 2026-12-05:** merged in [PR #326](https://github.com/TanerCRB/Eko_CRM/pull/326) as `d474dc4` on 2026-12-05 at 08:30 UTC by the human, from
+  the operator's account (TanerCRB; the repository has one account, so the gate-2 rule "one person"
+  holds), with the Reviewer's STOP at `f848a96` still open (below); verified at `f739371` (QA's
+  checkpoint on the developer checkpoint `b844fc6`, QA's first mutation base, which follows the merge
+  `4c97898` of `main` that brought EKO-4-06, #321), then at `9da45d3` (QA's checkpoint on the R-01 fix
+  checkpoint `563326f`, QA's second mutation base), at `0bf4567` (QA's checkpoint on `e010475`, the
+  R-02 fix `6f12460` merged with `main`, which brought the EKO-4-06 re-read fix, #324; QA's third
+  mutation base), at `96549da` (the CI fix, re-verified by QA with two mutations) and at `f848a96`
+  (QA's re-verification test on the merge `b281fcf`, which brought EKO-4-05, #313, after the merge
+  `8fe7b56` of the EKO-4-06 gate-3 documentation); the merged head `275b35e` adds only cost-register
+  rows after `f848a96`. Tests: backend `backend/tests/runtime/eko307/` (K-01..K-06 and the R-01 and
+  R-02 races; 98 runtime tests at `f848a96` on real PostgreSQL 18 with OIDC-stub tokens and a fixed
+  injected clock, in 16 files with the shared world in `conftest.py`, 8 of them QA's:
+  `test_eko307_qa_k03_visit_already_the_targets.py`, `test_eko307_qa_k03_previous_owner_never_logged.py`,
+  `test_eko307_qa_k04_duplicate_textual_forms.py`, `test_eko307_qa_k05_written_visit_answer_values.py`,
+  `test_eko307_qa_k06_new_owner_reads_but_does_not_write.py`,
+  `test_eko307_qa_r01_failed_read_back_stores_nothing.py`,
+  `test_eko307_qa_r02_action_read_back_stores_nothing.py` and
+  `test_eko307_qa_reminders_follow_the_reassignment.py`), with the transfer mark's member of the
+  reference set in `backend/tests/runtime/eko308/test_eko308_k05_display_name_retention.py` and
+  `backend/tests/static/test_eko308_adr0005_c20_reference_set.py`; frontend
+  `frontend/tests/features/customers/eko307-k07-reassign-dialog.test.tsx`, QA's
+  `eko307-qa-k07-refusal-texts.test.tsx` and
+  `frontend/tests/features/visits/eko307-k07-visit-without-customer.test.tsx` (27 tests in the three
+  files at `e010475`), with `frontend/tests/support/visits-http.ts`; existing tests amended, each
+  judged by the Guardian, with the one weakening-check finding removed (D-6, below): by the human's
+  decision D-1 the planted-row assertions of
+  `backend/tests/runtime/eko401/test_eko401_k02_a_rep_reads_only_its_own_visits.py`,
+  `backend/tests/runtime/eko402/test_eko402_k04_only_the_owner_changes_a_visit.py` and
+  `backend/tests/runtime/eko403/test_eko403_k02_a_rep_reads_only_the_notes_of_its_own_customers.py`
+  rewritten to the restated ADR-0003-C42, C44, C45 and C46, each changed assertion listed old to new
+  in the developer's report and the Guardian's; by D-2 a named exemption for routes answering 204
+  with no body in `backend/tests/support/api_surface.py` (checked by
+  `backend/tests/static/test_eko110_k05_api_surface.py`, with two contrasts); by D-3 the ADR-0005-C2
+  body-route walk's synthetic caller holding `rep` and `manager` and the route walk
+  `backend/tests/runtime/eko201/test_eko201_k01_route_walk.py` disposing each operation's databases;
+  the head pins moved from `0013` to `0014`; the EKO-4-06 byte-equal fixtures
+  (`backend/tests/runtime/eko406/conftest.py`) comparing `visit_calendar_transfer` too; the
+  reassignment route added to the no-session walk, the OpenAPI path list, the frontend-contract pair
+  (`ReassignmentInput`) and, after CI failed at `da4163d`, the `VALID_BODIES` of the C34 walk
+  `backend/tests/runtime/eko301/test_eko301_k06_refused_before_any_customer.py`. Counts: locally
+  the backend default suite passed 3528 and, after the merge of EKO-4-05, 3532, each with the same 4
+  eko131 failures, which pass alone and fail the same way on a copy of `origin/main` (the nested
+  pytest losing `%TEMP%` paths other sessions delete); the eko307 runtime selection 79 at `f739371`,
+  96 at `96549da` and 98 at `f848a96`, with eko405 52 there; the frontend 833 at `f739371`, and at
+  `e010475` 832 of 838 with 6 load timeouts in two eko305 files, whose 34 tests all pass at a 30 s
+  test timeout; CI being the authority. Clarification round 1 (2026-12-03): C-1 A (an archived customer
+  may be reassigned, whatever is still future or open moving with it), C-2 A (the new owner a user
+  holding the rep role), C-3 A (a bulk request all or nothing), C-4 A (the old owner reads only its
+  own past visits and own notes, through its own records). Gate 1 (2026-12-03): every recommendation
+  accepted: a future visit is one not cancelled whose end is after one injected instant, the
+  definition of EKO-4-06 (G-1 A); To do and In progress actions move (G-2 A); reassigning to the
+  current owner succeeds with no write and no mark (G-3 A); the mark is its own table
+  `visit_calendar_transfer`, the previous owner and the instant, the new owner read from the visit
+  (G-4 A), one row per visit with the first previous owner kept (its refinement A); the target is
+  judged by the display-name copy's last-login `rep` item, read in the writing transaction, a
+  declared deviation from ADR-0003-C37 (G-5 A); the old owner's past visit carries the customer's
+  identifier only (G-6 A); the old owner reads the notes it authored on visits it still owns (G-7 A);
+  a reassignment deletes no copy, the 180-day bound applying (G-8 A); 1 to 500 identifiers, an empty
+  list, more than 500 or a duplicate being 422 (G-9 A); retained records are read-only, a write on a
+  record the caller can read but may not write answering 403 `not permitted` (G-10 A); one visit
+  predicate, the visit's owner or its customer's owner, in every visit read and list (G-11 A); the
+  draft addendum accepted as a declared deviation restating ADR-0003-C37, C41, C42, C44, C45 and C46,
+  with `adr-deviation` on #318, and appended to ADR-0003, ADR-0005 and ADR-0006 with this entry; the
+  four Out of scope lines added; the session-only hand-off paths removed from the Issue's *Basis*.
+  The scope was first locked at fingerprint `2a6bc4df`, re-locked at `6195e4e3` after the gate-1
+  edits, and held at the verified SHA. Implementation decisions (the human, on #318): D-1
+  (2026-12-03) the three planted-row tests rewritten (above); D-2 the 204 exemption, the 204 of
+  `POST /api/customers/reassign` kept as accepted; D-3 both test-tooling fixes (above); D-4 the
+  request body `{"customer_ids": [...], "target": "<subject>"}` accepted (backend A-01, a public
+  contract); D-5 (2026-12-03) the merge of EKO-4-06 into the branch resolved by keeping both sides
+  in `.leftovers-allow` and this plan, `main`'s entry first, and `backend/app/data/customers.py`
+  taking `main`'s import form and both docstring paragraphs, the affected runtime suites run again,
+  EKO-4-06's included; D-6 (2026-12-04) the `noqa: S608` the weakening check flagged in the R-01
+  race test removed, its table name composed with `psycopg.sql.Identifier`. Gate 2 (2026-12-05): the
+  developer's backend assumptions A-02 (the fixed 409 detail `target not accepted`, naming no
+  subject), A-03 (the 422 error types), A-04 (duplicates judged on the parsed UUID), A-05 (a write's
+  read-back always carrying the customer's values) and A-06 (the target's copy read without a lock)
+  and the frontend assumptions A-01 ("Dane klienta niedostępne" wherever a withheld customer's name
+  would be), A-02 ("Adres klienta niedostępny" for a withheld customer on a visit with no address of
+  its own), A-03 ("disables confirm" applying to "Przekaż zaznaczonych klientów"), A-04 ("Zaznacz
+  wszystkich na liście"), A-05 (the selection cleared on every new list request), A-06 (the dialog
+  naming every selected customer), A-07 (the refusal texts), A-08 (selection and target kept after a
+  refusal, the list not read again) and A-09 (identifiers sent in list order) accepted by the merge;
+  the seven BREAKING items of the API-compatibility check (`customer.name` of a visit answer
+  nullable) accepted at gate 1 as G-6 A; `ManagerFirstRoute` in `backend/app/auth/gate.py`, a
+  sensitive auth path the impact map did not name, reviewed by the Guardian and the Security
+  Auditor; the R-01 and R-02 fixes going further than the Out of scope line on a reassignment interleaved
+  with another write; the
+  surviving mutations of a range whose risk classes include `schema` (below) put to the human as a
+  gate-2 question in the PR description, the merge recording no exception for them. QA ran
+  EKO-3-07/M-EKO-3-07-01..64 (its B01..B46 with B21b, B22b, B34b, B39b and B40b, and F1..F12 with
+  F3b) against `b844fc6`, M-EKO-3-07-65..75 (R01..R10 with R09b) against `563326f`, M-EKO-3-07-76..80
+  (A1..A5) against `e010475`, where it also re-ran the thirteen frontend mutations after the merge
+  of `main`, M-EKO-3-07-81 and 82 against `96549da` and M-EKO-3-07-83..85 against `b281fcf`, and
+  returned PROOF HOLDS each time: every mutation was killed by the final suite except
+  M-EKO-3-07-14 and 75 (the reassignment's lock order; no test runs two reassignments at once),
+  M-EKO-3-07-16 (the actions' `owner != target`, equivalent), M-EKO-3-07-54 (the `inFlight` ref
+  alone, redundant), M-EKO-3-07-73 and 74 (`FOR SHARE` instead of `FOR KEY SHARE`, a stricter lock
+  the tests cannot tell apart) and M-EKO-3-07-77 (the action lock under the scope instead of by
+  identifier, equivalent by reasoning), while M-EKO-3-07-49 (`refused_write_scope` as the own-records
+  scope) is equivalent for a rep and killed for a manager by the EKO-4-02 and EKO-4-03 suites;
+  M-EKO-3-07-13 (the reassignment's `FOR UPDATE`) survived the first suite and is killed, as
+  M-EKO-3-07-72, only by the race test's positive control; M-EKO-3-07-15, 23, 33, 37, 44, 60, 62..64,
+  70, 71 and 78 survived the developers' suites and are killed only by QA's tests. Verdicts: QA PROOF
+  HOLDS (at `b844fc6`, QA's files committed as `f739371`; at `563326f`, as `9da45d3`; at `e010475`,
+  as `0bf4567`; at `96549da`; at `b281fcf`, QA's test committed as `f848a96`), Invariant Guardian
+  PASS with no finding at `f739371`, `9da45d3`, `0bf4567`, `96549da` and `f848a96`, Reviewer STOP at
+  `f739371` with R-01 (Medium: a visit or note create racing a reassignment read the owner without a
+  lock, leaving a future visit nobody could change or a stored note answered 500; fixed in round 1,
+  `7dfdc77`), STOP at `9da45d3` with R-02 (Medium: a manager's action create racing a reassignment
+  committed an action owned by the previous rep; fixed in round 2, `6f12460`), PASS at `0bf4567` and
+  at `96549da`, and STOP at `f848a96`, after the merge of EKO-4-05, with two findings numbered afresh,
+  R-01 (Medium: an owner's reopen of a Done or Cancelled action racing a reassignment leaves an open
+  action owned by the previous rep on the new owner's customer, because the status change takes no
+  customer lock; since EKO-4-05 it appears in nobody's reminders and only a manager can close it)
+  and R-02 (Low: a caller holding `rep` and `manager` that reassigns customers to or from itself
+  keeps a stale reminders badge and list until the next re-read); the fix-round limit having been
+  reached with two rounds, the task stopped there, and the human merged with that STOP open;
+  Security Auditor PASS at `f739371` (no finding; risk classes auth, personal-data, pipeline and
+  schema), at `0bf4567` on the fix diff (no finding) and at `f848a96` on the EKO-4-05 merge (no
+  finding; standing risks: the transfer marks have no deletion path or consumer until EKO-5-06, and
+  no register lists personal-data reads); no item UNDECIDABLE for any evaluator. CI: at `da4163d` one
+  runtime test failed (the C34 walk had no valid body for the new route), fixed in `96549da`; at the
+  merged head `275b35e` all nine required checks completed green before the merge, the runtime jobs
+  at 22:53Z and 23:04Z on 2026-12-04. Recorded exceptions: none; PR #326 was merged with the
+  Reviewer's STOP at `f848a96` open and no exception recorded for it or for the surviving mutations.
+  Follow-up: #330 carries both open findings of that STOP, R-01 and R-02; no other evaluator finding
+  is left open. Not proven by this task: concurrency beyond the four creates racing one
+  reassignment, each through one interleaving with a positive control bounded at 30 s: two
+  overlapping reassignments (the lock order, M-EKO-3-07-14 and 75), an archive, restore or edit
+  racing a reassignment, and an owner's status change or edit of an action racing one (the open R-01,
+  #330) are not exercised, the lock strength (`FOR KEY SHARE` against `FOR SHARE`) and the action
+  lock's form are not told apart, and everything holds at the engine's default READ COMMITTED,
+  which nothing pins; the read-back tests stand in for a race through a trigger; a deactivated rep,
+  or one whose role was removed, stays a valid target until its next login or its copy's deletion,
+  and the copy is read without a lock (G-5 A, A-06); the transfer mark has no consumer and no
+  deletion path (EKO-5-02, EKO-5-06), so nothing proves it usable; the previous owner's notes on the
+  customer itself or on a moved visit have no read path, the author branch without "on a visit it
+  owns" being seen only through the K-06 edit refusal; atomicity is proven for statement errors
+  injected at three points, not for a commit failure, a lost connection or process death; bulk
+  requests are run at two customers and at 500, not timed; the C34 walk does not see the
+  reassignment route lose `ManagerFirstRoute`, only the K-01 non-JSON test does; the new owner's My
+  day, agenda and five-day strip may list the previous owner's ended visits of a moved customer
+  (G-11 A); the SPA runs in jsdom with typed stubs, the Polish texts' truth is the human's, write
+  controls on retained records stay visible (Out of scope), and a `rep`+`manager` session's
+  reminders go stale after its own reassignment (the open R-02, #330); the outbound guard sees Python
+  sockets only and the log proof is the in-process capture; the OIDC stub runs in process, not
+  Keycloak. The draft
+  `docs/architecture/decisions/EKO-3-07-reassignment-adr0003-adr0005-adr0006-addendum-draft-2026-12-03.md`
+  stays as printed; its accepted texts are appended to ADR-0003, ADR-0005 and ADR-0006 as dated
+  addenda of 2026-12-03, the ADR-0003 one after the addendum of 2026-12-02 (ADR-0003-C50), keeping
+  the numbers ADR-0003-C52 and C53, ADR-0005-C27 and ADR-0006-C27 that the code and tests cite; the
+  ADR-0003 text cites ADR-0003-C51's lock order and gains a clause that a visit, note or action
+  create takes `FOR KEY SHARE` on its customer before judging the owner, both recorded there as
+  changes made at gate 3; the capability and mutation rows, the qualified rows of customer ownership
+  (row 46), the session read and the copy (row 66), retention and the reference set (rows 67, 69, 98,
+  117 and 125), a rep's customer changes (row 83), the visit owner rules (rows 93 and 106), the note
+  rules (rows 111, 112 and 113), the action rules (rows 119 and 122), the archive effects (rows 127,
+  128 and 129) and the reminders scope (row 136), the sensitive-paths rows for
+  `backend/app/data/customers.py` and `backend/app/auth/gate.py` and the sentence for
+  `backend/app/domain/ownership.py` are in this documentation PR.

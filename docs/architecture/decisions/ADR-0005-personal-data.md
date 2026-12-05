@@ -1864,3 +1864,40 @@ does. ACT-4 needs no read state; a "seen" mark would be a new PD-C4 item and a w
 Approved by the human at gate 1 of EKO-4-05 on 2026-12-02 (Issue #313, D-1: every recommendation
 accepted, Q-B A among them); the text is that of
 [`EKO-4-05-reminders-adr0003-adr0005-addendum-draft-2026-12-01.md`](EKO-4-05-reminders-adr0003-adr0005-addendum-draft-2026-12-01.md).
+
+### 2026-12-03 — The transfer mark's subject in the reference set; a copy losing its last reference by reassignment
+
+**Status:** Accepted 2026-12-03 (gate 1 of EKO-3-07, Issue #318).
+
+**What it adds.** From this date:
+
+- The reference set of the addendum of 2026-11-22 also holds
+  `visit_calendar_transfer.from_owner_subject`. ADR-0005-C21 holds for it. It is PD-C4, as
+  `visit.owner_subject` is; the transfer's visit link and instant are PD-C4. No category is
+  added. The set therefore reads exactly `customer.owner_subject`, `visit.owner_subject`,
+  `note.author_subject`, `action.owner_subject`, `action.author_subject`,
+  `action_status_change.changer_subject` and `visit_calendar_transfer.from_owner_subject`; the
+  addenda of 2026-12-02 (reminders) added none.
+- A reassignment deletes no display-name copy. A copy whose subject no column of the reference
+  set holds after a reassignment is deleted no later than 180 days after the subject's last
+  login, by the existing retention run. "Deleted together with the last such record" concerns
+  the deletion of the last referring record, which a reassignment never makes; it is forwarded
+  to the erasure feature.
+
+**New control ADR-0005-C27** (table below). This adds items and decides a forwarded question; it
+restates none, so it is not a deviation. Every other rule and control of this decision is
+unchanged.
+
+**Why.** The addendum of 2026-11-22 forwards the reading to EKO-3-07 and has the task adding a
+`_subject` column name it. Deleting a copy at once would put a system read on a request path.
+Approved by the human at gate 1 of EKO-3-07 on 2026-12-03 (Issue #318: every recommendation
+accepted, G-8 A among them); the text is that of
+[`EKO-3-07-reassignment-adr0003-adr0005-adr0006-addendum-draft-2026-12-03.md`](EKO-3-07-reassignment-adr0003-adr0005-adr0006-addendum-draft-2026-12-03.md),
+the sentence naming the whole set added at gate 3 to resolve the draft's "plus any column the
+EKO-4-05 and EKO-4-06 addenda add, if appended first".
+
+**ADR-0005-C27.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0005-C27 | `visit_calendar_transfer.from_owner_subject` is in the reference set held in the code and in the test; a copy whose subject only that column holds is kept past 180 days after its last login; after a reassignment that leaves a subject with no referring record, its copy is byte-equal, and it is deleted by the retention run only once 180 days after its last login have passed. |
