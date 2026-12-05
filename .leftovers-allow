@@ -64,6 +64,9 @@ docs/architecture/decisions/EKO-4-05-reminders-adr0003-adr0005-addendum-draft-20
 # EKO-4-06: the ADR-0003 archive-effects addendum keeps "draft" in its name deliberately -
 # the path is quoted in the gate-1 decision D-1 on #317 (human, 2026-12-03); same convention as EKO-4-04.
 docs/architecture/decisions/EKO-4-06-archive-effects-adr0003-addendum-draft-2026-12-03.md
+# EKO-3-07: the ADR-0003/ADR-0005/ADR-0006 reassignment addendum keeps "draft" in its name deliberately -
+# the path is quoted in the gate-1 decision on #318 (human, 2026-12-03); same convention as EKO-4-04.
+docs/architecture/decisions/EKO-3-07-reassignment-adr0003-adr0005-adr0006-addendum-draft-2026-12-03.md
 # EKO-5-01: the ADR-0006/ADR-0005 calendar-link addendum keeps "draft" in its name deliberately -
 # the path is quoted in the gate-1 decision Q-A7 A on #328 (human, 2026-12-04); same convention as EKO-4-06.
 docs/architecture/decisions/EKO-5-01-calendar-link-adr0006-adr0005-addendum-draft-2026-12-04.md

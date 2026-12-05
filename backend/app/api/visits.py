@@ -190,12 +190,16 @@ LARGEST_VISIT_BODY = _OBJECT_FRAMING + _ESCAPED_BYTES_PER_CODE_POINT * (
 
 class VisitCustomerOut(BaseModel):
     """The customer a visit is for: its identifier, name and current address, every address part
-    `null` when not given (ADR-0003-C42; read under the visit's scope, A-3 A)."""
+    `null` when not given (ADR-0003-C42; read in the visit's statement, A-3 A). `name` and every
+    address part are `null` when the caller may read the visit but not its customer: a rep's own
+    visit of a customer another rep owns, its past visit after a reassignment included (G-6 A;
+    C42 as restated by EKO-3-07). A customer always has a name, so a `null` name means exactly
+    that."""
 
     model_config = ConfigDict(extra="forbid")
 
     id: UUID
-    name: str
+    name: str | None
     street: str | None
     postal_code: str | None
     town: str | None

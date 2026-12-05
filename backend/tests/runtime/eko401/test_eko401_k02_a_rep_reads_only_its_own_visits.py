@@ -1,8 +1,9 @@
-"""EKO-4-01 K-02 (ACC-4, PRH-4, ACC-8; the accepted addendum's ADR-0003-C42): a rep reads only the
-visits it owns, by the visit's own owner and never its customer's; the manager reads every visit.
+"""EKO-4-01 K-02 (ACC-4, PRH-4, ACC-8; the accepted addendum's ADR-0003-C42, as restated by
+EKO-3-07, G-6 A, G-11 A): a rep reads the visits it owns and the visits of the customers it owns;
+the manager reads every visit.
 
-Today the two owners always coincide, so one visit owned by A on a customer owned by someone else
-is planted through SQL: only that row tells the visit-owner predicate from a customer-owner one.
+One visit owned by A on a customer owned by someone else is planted through SQL: A reads it, by the
+visit-owner branch, without the customer's name or address, which its scope does not hold (G-6 A).
 Another rep's visit by identifier is answered exactly as an identifier that exists nowhere.
 Runtime, on real PostgreSQL and the OIDC stub; every value is synthetic.
 """
@@ -95,7 +96,9 @@ def test_k02_the_manager_reads_every_visit(crm: Crm, roles: list[str]) -> None:
         assert read_visit(manager, visit_id).status_code == 200
 
 
-def test_k02_visibility_follows_the_visits_owner_not_its_customers(crm: Crm) -> None:
+def test_k02_a_rep_reads_its_own_visit_on_another_owners_customer_without_its_values(
+    crm: Crm,
+) -> None:
     rep_a, rep_b = crm.login(REP_A, ["rep"]), crm.login(REP_B, ["rep"])
     elsewhere = plant_customer(crm.pg, ELSEWHERE, "Gospodarstwo Gdzie Indziej")
     starts = datetime(2026, 11, 30, 9, 0, tzinfo=UTC)
@@ -104,8 +107,16 @@ def test_k02_visibility_follows_the_visits_owner_not_its_customers(crm: Crm) -> 
     assert ids(all_visits(rep_a)) == [planted]
     shown = read_visit(rep_a, planted)
     assert shown.status_code == 200
-    # A-3 A: the customer values a visit carries are read under the visit's scope.
-    assert shown.json()["customer"]["name"] == "Gospodarstwo Gdzie Indziej"
+    # G-6 A (EKO-3-07): the customer values reach a visit answer only under the customer's scope.
+    assert shown.json()["customer"] == {
+        "id": elsewhere,
+        "name": None,
+        "street": None,
+        "postal_code": None,
+        "town": None,
+        "voivodeship": None,
+        "county": None,
+    }
     assert items_of(period(rep_b, DAY)) == EMPTY
     assert items_of(all_visits(rep_b)) == EMPTY
     assert answer(read_visit(rep_b, planted)) == answer(read_visit(rep_b, str(uuid.uuid4())))

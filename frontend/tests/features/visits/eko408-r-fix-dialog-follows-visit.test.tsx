@@ -13,6 +13,7 @@ import {
   stubVisitApi,
   visit,
   VISITS_URL,
+  type NamedVisitCustomer,
   type ReplySource,
   type VisitReply,
 } from "../../support/visits-http";
@@ -30,7 +31,7 @@ const TODAY = "2026-10-24";
 const HELD_TEXT = "Ta wizyta już się odbyła, więc nie można zmienić jej terminu.";
 const CANCELLED_TEXT = "Ta wizyta została odwołana i nie można jej już zmienić.";
 const RESTORE_TEXT = "Klient tej wizyty jest zarchiwizowany. Przywróć go, aby zmienić termin wizyty.";
-const APIARY: Visit["customer"] = { ...ORCHARD, id: "6f2a3d4c-5e6f-4a7b-8c9d-0e1f2a3b4c5d", name: "Pasieka Testowa" };
+const APIARY: NamedVisitCustomer = { ...ORCHARD, id: "6f2a3d4c-5e6f-4a7b-8c9d-0e1f2a3b4c5d", name: "Pasieka Testowa" };
 
 const FIRST = visit("2026-10-24T13:00:00Z", "2026-10-24T14:00:00Z", "planned", FARM, "Łąkowa 3");
 const SECOND = visit("2026-10-24T15:00:00Z", "2026-10-24T16:00:00Z", "planned", ORCHARD);

@@ -130,10 +130,12 @@ class VisitChange:
 @dataclass(frozen=True)
 class VisitCustomer:
     """The customer values a visit is shown with (ADR-0003-C42: identifier, name and current
-    address), read under the visit's scope (A-3 A)."""
+    address), read in the visit's statement (A-3 A). The name and every address part are `None`
+    when the caller's scope does not hold the customer: a rep reading a visit it owns on a
+    customer another rep owns sees the identifier alone (G-6 A; C42 as restated by EKO-3-07)."""
 
     id: UUID
-    name: str
+    name: str | None
     address: Address
 
 

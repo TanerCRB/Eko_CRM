@@ -52,7 +52,8 @@ def side_database(pg: Postgres) -> str:
 def side(pg: Postgres, side_database: str) -> Iterator[str]:
     with connect_to(pg, side_database) as connection:
         connection.execute(
-            "TRUNCATE action_status_change, action, note, visit, customer_contact, customer"
+            "TRUNCATE action_status_change, action, note, visit_calendar_transfer, visit, "
+            "customer_contact, customer"
         )
     yield side_database
 

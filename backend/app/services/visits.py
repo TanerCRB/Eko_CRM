@@ -11,8 +11,9 @@ state (409). The state of every visit answered is derived from the injected cloc
 operation, never from the system time (ADR-0002-C13).
 
 A change's answers come in the order ADR-0003-C44 fixes, after the body was judged: the change
-scope (403 for a caller without `rep`), the visit under the caller's own records (404), for an
-all-records caller a visit it can read but does not own (403), and only then the own visit's
+scope (403 for a caller without `rep`), the visit under the caller's own records and, for a caller
+holding `rep` without `manager`, on its own customer (404 for a visit it cannot read, 403 `not
+permitted` for one it can: C44 as restated by EKO-3-07, G-10 A), and only then the own visit's
 state, judged by the store on the row its scoped statement selected (409).
 """
 
@@ -26,9 +27,11 @@ from app.domain.customers import CustomerArchived, CustomerNotFound
 from app.domain.ownership import (
     NotPermitted,
     not_permitted_scope,
+    refused_write_scope,
     visibility_scope,
     visit_change_scope,
     visit_creation_scope,
+    visit_customer_condition,
 )
 from app.domain.visits import (
     NotChanged,
@@ -84,8 +87,10 @@ def edit_visit(
 ) -> ShownVisit:
     """The whole visit as `change` states it (A-5 A); Moved when the start instant changes."""
     scope = visit_change_scope(caller)
+    customer = visit_customer_condition(caller)
     now = clock.now()
-    return shown(_changed(store, caller, visit_id, store.edit(scope, visit_id, change, now)), now)
+    edited = store.edit(scope, customer, visit_id, change, now)
+    return shown(_changed(store, caller, visit_id, edited), now)
 
 
 def reschedule_visit(
@@ -93,17 +98,17 @@ def reschedule_visit(
 ) -> ShownVisit:
     """The delete prompt's reschedule: new times, Moved whatever the start (Q-1 A)."""
     scope = visit_change_scope(caller)
+    customer = visit_customer_condition(caller)
     now = clock.now()
-    return shown(
-        _changed(store, caller, visit_id, store.reschedule(scope, visit_id, times, now)), now
-    )
+    rescheduled = store.reschedule(scope, customer, visit_id, times, now)
+    return shown(_changed(store, caller, visit_id, rescheduled), now)
 
 
 def cancel_visit(store: VisitStore, caller: Caller, visit_id: UUID, clock: Clock) -> ShownVisit:
     """Cancelled, also as "did not happen" on a Held visit (VIS-13); a repeat answers the visit
     unchanged (A-7 A)."""
     scope = visit_change_scope(caller)
-    cancelled = store.cancel(scope, visit_id)
+    cancelled = store.cancel(scope, visit_customer_condition(caller), visit_id)
     if cancelled is None:
         raise _missing(store, caller, visit_id)
     return shown(cancelled, clock.now())
@@ -124,9 +129,8 @@ def _changed(
 
 
 def _missing(store: VisitStore, caller: Caller, visit_id: UUID) -> Exception:
-    """A visit outside the caller's own records: 403 `not permitted` only for a caller the
-    ownership rule lets know it exists (ADR-0003-C44), else the missing visit's 404."""
-    wider = not_permitted_scope(caller)
-    if wider is not None and store.find(wider, visit_id) is not None:
+    """A visit the caller may not change: 403 `not permitted` when it can still read it, else the
+    missing visit's 404 (ADR-0003-C44 as restated by EKO-3-07, G-10 A)."""
+    if store.find(refused_write_scope(caller), visit_id) is not None:
         return NotPermitted()
     return VisitNotFound()

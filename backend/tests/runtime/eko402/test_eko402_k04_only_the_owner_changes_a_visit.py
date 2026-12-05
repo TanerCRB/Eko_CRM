@@ -1,6 +1,7 @@
 """EKO-4-02 K-04 (ACC-5, ACC-4, ACC-8; the ADR-0003 addendum of 2026-11-28, ADR-0003-C44; G-4 A,
-A-1 A, A-2 A): only the visit's owner changes it, judged on the visit's own `owner_subject`, never
-its customer's; anyone else learns nothing about the visit.
+A-1 A, A-2 A): only the visit's owner changes it, judged on the visit's own `owner_subject`; anyone
+else learns nothing about the visit. Since EKO-3-07 (C44 restated, G-10 A) a rep also needs to own
+the visit's customer, and a rep that can read the visit but may not change it gets 403.
 
 Every operation is walked: the edit (move), the reschedule and the cancel ("did not happen" and
 the delete prompt's cancel are the same call; A-6). A visit of rep A on a customer rep B owns, and
@@ -153,18 +154,22 @@ def test_k04_contrast_a_rep_and_manager_caller_changes_its_own_visit(
 
 
 @pytest.mark.parametrize("operation", sorted(OPERATIONS))
-def test_k04_the_visits_owner_decides_not_its_customers_owner(crm: Crm, operation: str) -> None:
+def test_k04_a_visit_on_another_reps_customer_is_changed_by_neither_rep(
+    crm: Crm, operation: str
+) -> None:
+    """ADR-0003-C44 as restated by EKO-3-07 (G-10 A, G-11 A): a rep changes a visit only when it
+    owns both the visit and its customer. Both reps can read the planted visit, so both are 403."""
     crm.app.state.clock = FakeClock(datetime(2026, 11, 30, 7, 0, tzinfo=UTC))
     rep_a, rep_b = crm.login(REP_A, ["rep"]), crm.login(REP_B, ["rep"])
     of_b = customer(rep_b, "Gospodarstwo K04 B")
     planted = plant_visit(crm.pg, REP_A, of_b, STARTS_AT, ENDS_AT)
     before = raw_visit_row(crm.pg, planted)
-    # Rep B owns the customer, not the visit: the missing visit's answer, nothing changed.
-    foreign = OPERATIONS[operation](rep_b, planted)
-    assert answer(foreign) == answer(OPERATIONS[operation](rep_b, str(uuid.uuid4())))
+    # Rep B owns the customer, not the visit: it reads the visit (G-11 A) and may not change it.
+    assert status_and_json(OPERATIONS[operation](rep_b, planted)) == NOT_PERMITTED
     assert raw_visit_row(crm.pg, planted) == before
-    changed = ok(OPERATIONS[operation](rep_a, planted))
-    assert changed["customer"]["id"] == of_b
+    # Rep A owns the visit, not the customer: it reads the visit and may not change it (G-10 A).
+    assert status_and_json(OPERATIONS[operation](rep_a, planted)) == NOT_PERMITTED
+    assert raw_visit_row(crm.pg, planted) == before
     row = stored_visit(crm.pg, planted)
     assert (row["id"], row["customer_id"], row["owner_subject"]) == (planted, of_b, REP_A)
 

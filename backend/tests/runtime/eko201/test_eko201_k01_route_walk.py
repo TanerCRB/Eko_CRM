@@ -103,6 +103,9 @@ NOTE_PARAMETER = "{note_id}"
 ACTION_PARAMETER = "{action_id}"
 ACTION_CREATE = ("POST", "/api/actions")
 LINK_COMPLETE = ("POST", "/api/calendar-link/complete")
+# EKO-3-07: a reassignment of the caller's own customer to the caller itself, whose copy records
+# `rep` from the walk's login: accepted and nothing changes (G-3 A).
+REASSIGN = ("POST", "/api/customers/reassign")
 
 
 def visit_body(customer_id: str) -> dict[str, Any]:
@@ -133,6 +136,9 @@ def call(
         valid = action_body(note_id or str(uuid.uuid4()))
     if (method, path) == LINK_COMPLETE and link is not None:
         valid = link
+    if (method, path) == REASSIGN:
+        target = oidc_stub.User().sub
+        valid = {"json": {"customer_ids": [customer_id or str(uuid.uuid4())], "target": target}}
     return browser.send(method, concrete, **valid).status_code
 
 
@@ -324,62 +330,71 @@ def test_k01_every_protected_operation_answers_per_session_state(
     walked = protected_operations(make_app())
     assert PROTECTED <= set(walked), walked
     for method, path in walked:
-        stub.refresh_mode = "answer"
-        stub.published = [oidc_stub.public_jwk(stub.signing_key, stub.kid)]
-        browser = first = browser_for(make_app())
-        if scenario == "valid":
-            # Roles that grant every operation, the manager-only reps list included (EKO-3-08,
-            # human decision of 2026-11-23 on Issue #216).
-            stub.next_user = oidc_stub.User(client_roles=["rep", "manager"])
-        if scenario != "none":
-            browser.login()
-        before = session_count(pg)
-        if scenario == "signature":
-            stub.published = [oidc_stub.public_jwk(oidc_stub.new_key(), stub.kid)]
-            browser = Browser(browser_for(make_app()).client, dict(browser.jar))
-        elif scenario in {"refused", "unreachable"}:
-            clock.advance(**EXPIRED)
-            stub.refresh_mode = "refuse" if scenario == "refused" else "error"
-        owned = visit = None
-        needs_customer = any(
-            p in path
-            for p in (CUSTOMER_PARAMETER, VISIT_PARAMETER, NOTE_PARAMETER, ACTION_PARAMETER)
-        )
-        needs_note = NOTE_PARAMETER in path or ACTION_PARAMETER in path
-        creates = (method, path) in (VISIT_CREATE, ACTION_CREATE)
-        if scenario == "valid" and (needs_customer or creates):
-            owned = existing_customer(browser)
-        if scenario == "valid" and VISIT_PARAMETER in path and owned is not None:
-            made = browser.send("POST", "/api/visits", **visit_body(owned))
-            assert made.status_code == 201, made.text
-            visit = made.json()["id"]
-        note = None
-        if scenario == "valid" and owned is not None and (needs_note or creates):
-            written = browser.send("POST", f"/api/customers/{owned}/notes", json={"text": "Trasa"})
-            assert written.status_code == 201, written.text
-            note = written.json()["id"]
-        action = None
-        if scenario == "valid" and ACTION_PARAMETER in path and note is not None:
-            made = browser.send("POST", "/api/actions", **action_body(note))
-            assert made.status_code == 201, made.text
-            action = made.json()["id"]
-        link = None
-        if scenario == "valid" and (method, path) == LINK_COMPLETE:
-            link = link_completion(browser)
-        status = call(browser, method, path, owned, visit, note, action, link)
-        if scenario == "valid":
-            assert status not in {401, 403, 404, 405, 503}, (method, path, status)
-            assert status < 400, (method, path, status)
-        else:
-            assert status == expected[scenario], (method, path, status)
-        if scenario == "refused":
-            assert session_count(pg) == before - 1, (method, path)
-        if scenario == "unreachable":
-            assert session_count(pg) == before, (method, path)
-        # This operation's apps are shut down before the next: a lifespan exit disposes the app's
-        # engine, so no pool outlives its operation (`browser_for` exits them again, a no-op).
-        for client in {first.client, browser.client}:
-            client.__exit__(None, None, None)
+        # Each operation's apps are shut down after it (D-3 on Issue #318): a lifespan exit
+        # disposes the app's engine, so no pool outlives its operation and passes the role's
+        # connection limit (`browser_for` exits them again at the end, a no-op).
+        browsers: list[Browser] = []
+
+        try:
+            stub.refresh_mode = "answer"
+            stub.published = [oidc_stub.public_jwk(stub.signing_key, stub.kid)]
+            browser = browser_for(make_app())
+            browsers.append(browser)
+            if scenario == "valid":
+                # Roles that grant every operation, the manager-only reps list included (EKO-3-08,
+                # human decision of 2026-11-23 on Issue #216).
+                stub.next_user = oidc_stub.User(client_roles=["rep", "manager"])
+            if scenario != "none":
+                browser.login()
+            before = session_count(pg)
+            if scenario == "signature":
+                stub.published = [oidc_stub.public_jwk(oidc_stub.new_key(), stub.kid)]
+                browser = Browser(browser_for(make_app()).client, dict(browser.jar))
+                browsers.append(browser)
+            elif scenario in {"refused", "unreachable"}:
+                clock.advance(**EXPIRED)
+                stub.refresh_mode = "refuse" if scenario == "refused" else "error"
+            owned = visit = None
+            needs_customer = any(
+                p in path
+                for p in (CUSTOMER_PARAMETER, VISIT_PARAMETER, NOTE_PARAMETER, ACTION_PARAMETER)
+            )
+            needs_note = NOTE_PARAMETER in path or ACTION_PARAMETER in path
+            creates = (method, path) in (VISIT_CREATE, ACTION_CREATE)
+            if scenario == "valid" and (needs_customer or creates or (method, path) == REASSIGN):
+                owned = existing_customer(browser)
+            if scenario == "valid" and VISIT_PARAMETER in path and owned is not None:
+                made = browser.send("POST", "/api/visits", **visit_body(owned))
+                assert made.status_code == 201, made.text
+                visit = made.json()["id"]
+            note = None
+            if scenario == "valid" and owned is not None and (needs_note or creates):
+                written = browser.send(
+                    "POST", f"/api/customers/{owned}/notes", json={"text": "Trasa"}
+                )
+                assert written.status_code == 201, written.text
+                note = written.json()["id"]
+            action = None
+            if scenario == "valid" and ACTION_PARAMETER in path and note is not None:
+                made = browser.send("POST", "/api/actions", **action_body(note))
+                assert made.status_code == 201, made.text
+                action = made.json()["id"]
+            link = None
+            if scenario == "valid" and (method, path) == LINK_COMPLETE:
+                link = link_completion(browser)
+            status = call(browser, method, path, owned, visit, note, action, link)
+            if scenario == "valid":
+                assert status not in {401, 403, 404, 405, 503}, (method, path, status)
+                assert status < 400, (method, path, status)
+            else:
+                assert status == expected[scenario], (method, path, status)
+            if scenario == "refused":
+                assert session_count(pg) == before - 1, (method, path)
+            if scenario == "unreachable":
+                assert session_count(pg) == before, (method, path)
+        finally:
+            for opened in browsers:
+                opened.client.__exit__(None, None, None)
 
 
 def test_k01_health_stays_public_and_status_only(make_app: AppFactory, browser_for: Any) -> None:

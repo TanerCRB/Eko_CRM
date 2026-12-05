@@ -55,7 +55,7 @@ from app.data.database import Database
 from app.data.sessions import SessionStore, StorageUnavailable
 from app.domain.actions import ActionNotFound, TransitionRefused
 from app.domain.calendar_link import LinkRefused, ProviderDown, TryLater
-from app.domain.customers import CustomerArchived, CustomerNotFound, NipTaken
+from app.domain.customers import CustomerArchived, CustomerNotFound, NipTaken, TargetRefused
 from app.domain.notes import NoteNotFound
 from app.domain.ownership import NotPermitted
 from app.domain.visits import VisitCancelled, VisitHeld, VisitNotFound
@@ -326,6 +326,15 @@ async def _transition_refused(request: Request, exc: Exception) -> Response:
     return _problem(409, TRANSITION_REFUSED)
 
 
+# EKO-3-07 (K-04): one detail for every refused reassignment target; it names no subject.
+TARGET_REFUSED = "target not accepted"
+
+
+async def _target_refused(request: Request, exc: Exception) -> Response:
+    # Judged after the body and before any customer (the EKO-3-07 addendum's answer order).
+    return _problem(409, TARGET_REFUSED)
+
+
 async def _link_refused(request: Request, exc: Exception) -> Response:
     # One answer for every refused completion: which check failed is not said (ADR-0006-C1).
     return _problem(409, LINK_REFUSED)
@@ -484,6 +493,7 @@ def create_app() -> FastAPI:
         app.add_exception_handler(VisitCancelled, _visit_cancelled)
         app.add_exception_handler(TransitionRefused, _transition_refused)
         app.add_exception_handler(NipTaken, _nip_taken)
+        app.add_exception_handler(TargetRefused, _target_refused)
         app.add_exception_handler(LinkRefused, _link_refused)
         app.add_exception_handler(TryLater, _try_later)
         app.add_exception_handler(ProviderDown, _unavailable)

@@ -37,10 +37,11 @@ export interface VisitTimesInput {
   end: WallTimeInput;
 }
 
-// The customer's current address (G-8 A), shown when the visit has no own address.
+// The customer's current address (G-8 A), shown when the visit has no own address. `name` and the
+// address parts are null when the caller's scope lacks the customer (EKO-3-07 G-6 A); `id` is always set.
 export interface VisitCustomer {
   id: string;
-  name: string;
+  name: string | null;
   street: string | null;
   postal_code: string | null;
   town: string | null;
@@ -136,7 +137,7 @@ function parseCustomer(value: unknown): VisitCustomer | null {
     return null;
   }
   const { id, name } = value;
-  if (!isText(id) || !isCustomerId(id) || !isText(name)) {
+  if (!isText(id) || !isCustomerId(id) || !isOptionalText(name)) {
     return null;
   }
   const parts = ADDRESS_PARTS.map((part) => value[part]);

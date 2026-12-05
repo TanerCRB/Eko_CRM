@@ -11,6 +11,7 @@ import { Field } from "../../components/Field";
 import { messages } from "../../i18n/pl";
 import { formatInstantTime, warsawDateOf, warsawTimeOf } from "../../time/warsaw";
 import { holdsManager, holdsRep, useSession } from "../session/sessionContext";
+import { customerLabel } from "./customerLabel";
 import { offeredActions, type VisitAction } from "./offers";
 import { useVisitChanges } from "./visitChanges";
 import { VisitDialog } from "./VisitDialog";
@@ -233,7 +234,7 @@ function MoveDialog({ visit, settle, onClose, focusAfter }: DialogProps) {
   return (
     <VisitDialog
       title={messages.visit.moveTitle}
-      subtitle={visit.customer.name}
+      subtitle={customerLabel(visit)}
       onClose={onClose}
       focusAfter={focusAfter}
     >
@@ -259,7 +260,7 @@ function RemoveDialog({ visit, settle, onClose, focusAfter }: DialogProps) {
     return (
       <VisitDialog
         title={messages.visit.rescheduleTitle}
-        subtitle={visit.customer.name}
+        subtitle={customerLabel(visit)}
         onClose={onClose}
         focusAfter={focusAfter}
       >
@@ -277,7 +278,7 @@ function RemoveDialog({ visit, settle, onClose, focusAfter }: DialogProps) {
   return (
     <VisitDialog
       title={messages.visit.removeTitle}
-      subtitle={visit.customer.name}
+      subtitle={customerLabel(visit)}
       onClose={onClose}
       focusAfter={focusAfter}
     >
@@ -314,7 +315,7 @@ function DidNotHappenDialog({ visit, settle, onClose, focusAfter }: DialogProps)
   return (
     <VisitDialog
       title={messages.visit.didNotHappenTitle}
-      subtitle={visit.customer.name}
+      subtitle={customerLabel(visit)}
       onClose={onClose}
       focusAfter={focusAfter}
     >
@@ -377,7 +378,7 @@ export function VisitActions({ visit, onChanged }: VisitActionsProps) {
     formatInstantTime(visit.starts_at),
     formatInstantTime(visit.ends_at),
   );
-  const named = (action: string) => messages.visit.actionOn(action, visit.customer.name, time);
+  const named = (action: string) => messages.visit.actionOn(action, customerLabel(visit), time);
 
   return (
     <div className="visit-actions">

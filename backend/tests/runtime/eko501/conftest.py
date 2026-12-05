@@ -71,7 +71,7 @@ def calendar_env(**overrides: str) -> dict[str, str]:
 def clean_links(pg: Postgres) -> None:
     with pg.connect() as connection:
         for table in LINK_TABLES:
-            # Before revision 0014 exists the tables do not, and the test fails on its own terms.
+            # Before revision 0015 exists the tables do not, and the test fails on its own terms.
             if connection.execute("SELECT to_regclass(%s)", (table,)).fetchone() != (None,):
                 connection.execute(sql.SQL("TRUNCATE {} CASCADE").format(sql.Identifier(table)))
 

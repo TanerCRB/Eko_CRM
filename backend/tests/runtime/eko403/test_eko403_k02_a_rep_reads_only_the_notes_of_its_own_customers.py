@@ -3,10 +3,11 @@ Q-E, Q-F A): a rep reads every note of its own customers, of every author, and n
 rep's; the manager reads every note; a note's visibility is decided by its customer's owner, never
 by its author or its visit's owner. A note answer shows its author's name only to a caller whose
 scope holds the note, says whether the caller authored it, and carries no staff subject and no
-visit value but the visit's identifier.
+visit value but the visit's identifier. Since EKO-3-07 (ADR-0003-C45 as restated, G-7 A) a rep
+also reads a note it authored on a visit it owns, and writes it only on its own customer (G-10 A).
 
-A visit of rep A on a customer rep B owns is planted through SQL: it is the only fixture that
-separates a note's customer owner from its visit's owner before reassignment exists. Runtime, on
+A visit of rep A on a customer rep B owns, with rep A's note on it, is planted through SQL: it
+separates a note's customer owner from its visit's owner and its author. Runtime, on
 real PostgreSQL and the OIDC stub; every value is synthetic.
 """
 
@@ -44,6 +45,7 @@ from tests.runtime.eko403.conftest import (
     edit_note,
     listed,
     listed_ids,
+    plant_note,
     set_display_name,
     visit_notes,
 )
@@ -123,7 +125,11 @@ class Scene:
                 datetime(2026, 12, 3, 9, 0, tzinfo=UTC),
                 datetime(2026, 12, 3, 10, 0, tzinfo=UTC),
             )
-            self.planted_note = self.note(add_to_visit, self.rep_a, self.planted_visit)
+            # Planted: since EKO-3-07 rep A may not write a note on a visit of rep B's customer.
+            self.clock.advance(minutes=1)
+            self.planted_note = plant_note(
+                crm.pg, REP_A, self.customer_b, TEXT_A, self.planted_visit
+            )
 
     def note(self, add: Any, browser: Browser, parent: str, text: str = TEXT_A) -> str:
         self.clock.advance(minutes=1)
@@ -257,25 +263,28 @@ def test_k02_a_name_marker_appears_only_as_its_notes_author_name(
             assert response.text.count(marker) == authors.count(marker)
 
 
-def test_k02_planted_row_a_note_follows_its_customer_owner_not_its_visit_owner(
+def test_k02_planted_row_a_note_on_an_own_visit_is_read_by_its_author_and_the_customers_owner(
     crm: Crm,
 ) -> None:
     scene = Scene(crm, planted=True)
     assert scene.planted_visit is not None and scene.planted_note is not None
-    # Rep A may read its own planted visit (ADR-0003-C42), but not the note on rep B's customer.
+    # Rep A reads its own planted visit (C42) and its own note on it (C45 restated, G-7 A), but not
+    # rep B's customer, whose note list stays the missing answer.
     assert ok(scene.rep_a.send("GET", f"/api/visits/{scene.planted_visit}"))["id"]
-    assert listed(visit_notes(scene.rep_a, scene.planted_visit)) == []
+    assert listed_ids(visit_notes(scene.rep_a, scene.planted_visit)) == [scene.planted_note]
     assert scene.planted_note not in listed_ids(customer_notes(scene.rep_a, scene.customer_a))
+    assert customer_notes(scene.rep_a, scene.customer_b).status_code == 404
     # Rep B, the customer's owner, lists it with its author's name (ADR-0005-C25).
     b_lists = {n["id"]: n for n in listed(customer_notes(scene.rep_b, scene.customer_b))}
     assert scene.planted_note in b_lists
     assert b_lists[scene.planted_note]["author_name"] == NAME_MARKERS[REP_A]
     assert b_lists[scene.planted_note]["visit_id"] == scene.planted_visit
-    # Rep B cannot read the visit itself (C42), so not its note list either.
-    assert visit_notes(scene.rep_b, scene.planted_visit).status_code == 404
+    # Rep B reads the visit through its customer (C42 restated, G-11 A), and so its note list.
+    assert listed_ids(visit_notes(scene.rep_b, scene.planted_visit)) == [scene.planted_note]
     assert scene.planted_note in listed_ids(customer_notes(scene.manager, scene.customer_b))
-    # The author edits only inside its note scope.
-    assert edit_note(scene.rep_a, scene.planted_note, {"text": "zmiana"}).status_code == 404
+    # The author reads the note but may not write it on a customer it does not own (G-10 A).
+    refused = edit_note(scene.rep_a, scene.planted_note, {"text": "zmiana"})
+    assert (refused.status_code, refused.json()) == (403, {"detail": "not permitted"})
 
 
 def test_k02_edge_no_notes_is_an_empty_list_and_one_note_a_list_of_one(scene: Scene) -> None:

@@ -137,6 +137,30 @@ def change_an_action(staff: Staff, subject: str) -> None:
     )
 
 
+def mark_a_transfer(staff: Staff, subject: str) -> None:
+    """A calendar-transfer mark naming `subject` as a visit's previous owner, on a visit and a
+    customer of a subject with no copy: only `visit_calendar_transfer.from_owner_subject` refers
+    to `subject` (EKO-3-07, ADR-0005-C27). Planted through SQL: the reassignment that writes a mark
+    also makes the target the visit's owner."""
+    staff.login(subject, ["rep"], "Olga Testowa")
+    customer_id, visit_id = str(uuid.uuid4()), str(uuid.uuid4())
+    staff.pg.rows(
+        "INSERT INTO customer (id, name, country, owner_subject) "
+        "VALUES (%s, 'Ferma K05 przeniesienie', 'PL', %s) RETURNING id",
+        (customer_id, NO_COPY),
+    )
+    staff.pg.rows(
+        "INSERT INTO visit (id, customer_id, owner_subject, starts_at, ends_at) "
+        "VALUES (%s, %s, %s, '2026-12-10T09:00:00Z', '2026-12-10T10:00:00Z') RETURNING id",
+        (visit_id, customer_id, NO_COPY),
+    )
+    staff.pg.rows(
+        "INSERT INTO visit_calendar_transfer (visit_id, from_owner_subject, reassigned_at) "
+        "VALUES (%s, %s, '2026-12-03T12:00:00Z') RETURNING visit_id",
+        (visit_id, subject),
+    )
+
+
 def own_a_calendar_link(staff: Staff, subject: str) -> None:
     """A calendar link `subject` holds: only `calendar_link.owner_subject` refers to it (EKO-5-01,
     ADR-0005-C21). Planted through SQL: linking needs the provider."""
@@ -169,6 +193,7 @@ REFERRING: dict[str, Callable[[Staff, str], None]] = {
     "action.owner_subject": own_an_action,
     "action.author_subject": author_an_action,
     "action_status_change.changer_subject": change_an_action,
+    "visit_calendar_transfer.from_owner_subject": mark_a_transfer,
     "calendar_link.owner_subject": own_a_calendar_link,
     "calendar_link_transaction.owner_subject": start_a_calendar_link,
 }

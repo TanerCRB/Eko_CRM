@@ -9,7 +9,7 @@ from typing import Annotated, Any
 
 import pytest
 from fastapi import APIRouter, Cookie, Depends, FastAPI, Header
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from tests.support import api_surface as api
@@ -325,6 +325,25 @@ def rule9_app(kind: str) -> FastAPI:
         def x7() -> JSONResponse:
             return JSONResponse({"ok": True})
 
+    elif kind == "no-content-204":
+        # D-2 on Issue #318: a 204 with the plain `Response` and no model carries no body.
+        app.add_api_route(
+            "/api/x", lambda: Response(status_code=204), methods=["GET"], status_code=204,
+            response_class=Response,
+        )  # fmt: skip
+    elif kind == "plain-response-200":
+        # The same route answering 200: a body may follow, so it is judged and has no model.
+        app.add_api_route(
+            "/api/x", lambda: Response(status_code=200), methods=["GET"], status_code=200,
+            response_class=Response,
+        )  # fmt: skip
+    elif kind == "json-response-204":
+        # 204 declared, but a JSON response class: the exemption is for the plain `Response` only.
+        app.add_api_route(
+            "/api/x", lambda: JSONResponse({}, status_code=204), methods=["GET"],
+            status_code=204, response_class=JSONResponse,
+        )  # fmt: skip
+
     return app
 
 
@@ -339,13 +358,15 @@ def rule9_app(kind: str) -> FastAPI:
         "hidden",
         "included-router",
         "starlette-route",
+        "plain-response-200",
+        "json-response-204",
     ],
 )
 def test_eko110_k05_route_without_a_pydantic_response_fails(kind: str) -> None:
     assert api.route_response_problems(rule9_app(kind)) != [], kind
 
 
-@pytest.mark.parametrize("kind", ["model", "json-response-with-model"])
+@pytest.mark.parametrize("kind", ["model", "json-response-with-model", "no-content-204"])
 def test_eko110_k05_route_with_a_pydantic_response_passes(kind: str) -> None:
     app = rule9_app(kind)
     assert "GET /api/x" in api.judged_routes(app)
