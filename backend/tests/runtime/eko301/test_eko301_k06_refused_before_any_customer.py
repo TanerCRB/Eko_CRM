@@ -62,6 +62,9 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
     },
     ("PUT", "/api/actions/{action_id}"): {"description": "Akcja Odmowa"},
     ("POST", "/api/actions/{action_id}/status"): {"status": "done"},
+    # EKO-5-01: a link start and a completion; no refused caller reaches them.
+    ("POST", "/api/calendar-link/start"): {},
+    ("POST", "/api/calendar-link/complete"): {"code": "code-odmowa", "state": "state-odmowa"},
 }
 BODIES: dict[str, dict[str, Any]] = {
     "not-json": {

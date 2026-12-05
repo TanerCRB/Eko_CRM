@@ -163,3 +163,19 @@ main:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* EKO-5-01: the reconnect notice above every page's content (P2 SyncNotice). */
+.sync-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-4) var(--space-5) 0;
+  border-radius: var(--radius-control);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+.sync-notice p { flex: 1 1 20rem; margin: 0; }
+.sync-notice strong { display: block; }
+.calendar-link-status { font-weight: 600; }

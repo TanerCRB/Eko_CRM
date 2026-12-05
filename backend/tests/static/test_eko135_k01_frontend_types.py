@@ -25,6 +25,7 @@ REPS = "frontend/src/api/reps.ts"
 VISITS = "frontend/src/api/visits.ts"
 NOTES = "frontend/src/api/notes.ts"
 ACTIONS = "frontend/src/api/actions.ts"
+CALENDAR_LINK = "frontend/src/api/calendarLink.ts"
 Document = dict[str, Any]
 Plant = Callable[[Document], None]
 
@@ -154,6 +155,11 @@ def test_eko135_k01_checked_set_is_g_c() -> None:
         (ACTIONS, "ActionHistory", "ActionHistory"),
         # EKO-4-05 (Issue #313, K-04): the reminders answer.
         (ACTIONS, "ActionReminders", "ActionReminders"),
+        # EKO-5-01 (Issue #328): the calendar link client.
+        (CALENDAR_LINK, "LinkCompletionInput", "LinkCompleteIn"),
+        (CALENDAR_LINK, "LinkStart", "LinkStartOut"),
+        (CALENDAR_LINK, "LinkState", "LinkStatusOut"),
+        (CALENDAR_LINK, "Unlinked", "UnlinkOut"),
     }
 
 

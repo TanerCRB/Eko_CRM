@@ -28,6 +28,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.api.actions import LARGEST_ACTION_BODY, TRANSITION_REFUSED
 from app.api.actions import router as actions_router
 from app.api.auth import router as auth_router
+from app.api.calendar_link import router as calendar_link_router
 from app.api.customers import LARGEST_CREATE_BODY, NIP_TAKEN, NipTakenProblem
 from app.api.customers import router as customers_router
 from app.api.health import router as health_router
@@ -49,14 +50,17 @@ from app.auth.oidc import OidcClient, http_client
 from app.auth.sessions import Authenticator, Unauthenticated, Unavailable
 from app.core.clock import SystemClock
 from app.core.logs import RequestLine, correlation_id, install_interpreter_hooks
-from app.core.settings import AuthSettings, Settings, load_settings
+from app.core.settings import AuthSettings, CalendarSettings, Settings, load_settings
 from app.data.database import Database
 from app.data.sessions import SessionStore, StorageUnavailable
 from app.domain.actions import ActionNotFound, TransitionRefused
+from app.domain.calendar_link import LinkRefused, ProviderDown, TryLater
 from app.domain.customers import CustomerArchived, CustomerNotFound, NipTaken
 from app.domain.notes import NoteNotFound
 from app.domain.ownership import NotPermitted
 from app.domain.visits import VisitCancelled, VisitHeld, VisitNotFound
+from app.integrations.google import GoogleCalendarProvider
+from app.integrations.google import http_client as calendar_http_client
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +91,11 @@ BODY_TOO_LARGE = "request body too large"
 _ERROR_COUNT_LIMIT = 50
 _ERROR_TEXT_LIMIT = 200
 SERVER_ERROR_BODY = b"Internal Server Error"
+# The single-page application's route the calendar provider redirects the browser to (ADR-0006
+# *Binding to the rep's own session*, step 2); the backend serves no callback of its own.
+CALENDAR_LINK_CALLBACK = "/google-link/callback"
+LINK_REFUSED = "link refused"
+TRY_LATER = "try again later"
 
 
 def _is_api(path: str) -> bool:
@@ -317,6 +326,16 @@ async def _transition_refused(request: Request, exc: Exception) -> Response:
     return _problem(409, TRANSITION_REFUSED)
 
 
+async def _link_refused(request: Request, exc: Exception) -> Response:
+    # One answer for every refused completion: which check failed is not said (ADR-0006-C1).
+    return _problem(409, LINK_REFUSED)
+
+
+async def _try_later(request: Request, exc: Exception) -> Response:
+    # Only the caller's own unlinked link reaches this (Q-A3 A): no token, no provider message.
+    return _problem(409, TRY_LATER)
+
+
 async def _nip_taken(request: Request, exc: Exception) -> Response:
     # The reference is set only by the service, for an all-records caller (ADR-0003-C38).
     existing = exc.existing if isinstance(exc, NipTaken) else None
@@ -385,9 +404,18 @@ def create_app() -> FastAPI:
     try:
         settings = load_settings(Settings)
         auth_settings = load_settings(AuthSettings)
+        calendar_settings = load_settings(CalendarSettings)
         database = Database.from_settings(settings)
         clock = SystemClock()
         http = http_client()
+        calendar_http = calendar_http_client()
+        # The one composition of the calendar provider in `backend` (ADR-0006-C27): the
+        # configured name is `google`, the only value the settings accept.
+        calendar_provider = GoogleCalendarProvider.from_settings(
+            calendar_settings,
+            calendar_http,
+            redirect_uri=f"{auth_settings.app_origin}{CALENDAR_LINK_CALLBACK}",
+        )
         auth = Authenticator(
             origin=auth_settings.app_origin,
             store=SessionStore(database),
@@ -400,6 +428,7 @@ def create_app() -> FastAPI:
         async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             yield
             http.close()
+            calendar_http.close()
             database.dispose()
 
         # The OpenAPI document and docs stay outside /api/: proxy forwards only /api/ to backend,
@@ -416,6 +445,8 @@ def create_app() -> FastAPI:
         app.state.database = database
         app.state.clock = clock
         app.state.auth = auth
+        app.state.calendar_provider = calendar_provider
+        app.state.calendar_sealer = Sealer(calendar_settings.token_key())
         app.include_router(health_router, prefix="/api")
         app.include_router(auth_router, prefix="/api")
         app.include_router(customers_router, prefix="/api")
@@ -424,6 +455,7 @@ def create_app() -> FastAPI:
         app.include_router(visits_router, prefix="/api")
         app.include_router(notes_router, prefix="/api")
         app.include_router(actions_router, prefix="/api")
+        app.include_router(calendar_link_router, prefix="/api")
         _check_access_first(app)
         if LARGEST_CREATE_BODY > REQUEST_BODY_LIMIT:
             raise RuntimeError("the request body limit refuses a valid customer")
@@ -452,6 +484,9 @@ def create_app() -> FastAPI:
         app.add_exception_handler(VisitCancelled, _visit_cancelled)
         app.add_exception_handler(TransitionRefused, _transition_refused)
         app.add_exception_handler(NipTaken, _nip_taken)
+        app.add_exception_handler(LinkRefused, _link_refused)
+        app.add_exception_handler(TryLater, _try_later)
+        app.add_exception_handler(ProviderDown, _unavailable)
         install_request_handling(app)
         return app
     except Exception:

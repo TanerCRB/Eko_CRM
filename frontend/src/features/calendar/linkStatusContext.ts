@@ -1,0 +1,24 @@
+import { createContext, useContext } from "react";
+import type { readLinkStatus } from "../../api/calendarLink";
+
+type StatusResult = Awaited<ReturnType<typeof readLinkStatus>>;
+export type LinkStatusState = { kind: "loading" } | StatusResult;
+
+export interface LinkStatus {
+  state: LinkStatusState;
+  // Reads the status again: after a link, an unlink or a retry made in this SPA.
+  changed: () => void;
+}
+
+// `null` where no status is read: outside the signed-in app, or for a session without `rep`,
+// which may not hold a link (C-3 A) and is never asked about one.
+export const LinkStatusContext = createContext<LinkStatus | null>(null);
+
+export function useLinkStatus(): LinkStatus | null {
+  return useContext(LinkStatusContext);
+}
+
+// The one state the reconnect notice is shown for (VIS-8); loading and a failed read show none.
+export function accessLost(status: LinkStatus | null): boolean {
+  return status?.state.kind === "read" && status.state.status === "access_lost";
+}

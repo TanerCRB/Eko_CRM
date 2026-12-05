@@ -137,6 +137,30 @@ def change_an_action(staff: Staff, subject: str) -> None:
     )
 
 
+def own_a_calendar_link(staff: Staff, subject: str) -> None:
+    """A calendar link `subject` holds: only `calendar_link.owner_subject` refers to it (EKO-5-01,
+    ADR-0005-C21). Planted through SQL: linking needs the provider."""
+    staff.login(subject, ["rep"], "Olga Testowa")
+    staff.pg.rows(
+        "INSERT INTO calendar_link (id, owner_subject, token, granted_scope, state, "
+        "linked_at) VALUES (%s, %s, NULL, 'scope', 'access_lost', '2026-12-04T10:00:00Z') "
+        "RETURNING id",
+        (str(uuid.uuid4()), subject),
+    )
+
+
+def start_a_calendar_link(staff: Staff, subject: str) -> None:
+    """A link transaction `subject` started: only `calendar_link_transaction.owner_subject`
+    refers to it (EKO-5-01, ADR-0005-C21). Planted through SQL, past the worker's purge."""
+    staff.login(subject, ["rep"], "Olga Testowa")
+    staff.pg.rows(
+        "INSERT INTO calendar_link_transaction (id, owner_subject, session_hash, state_hash, "
+        "verifier, created_at) VALUES (%s, %s, 'h', %s, %s, '2026-12-04T10:00:00Z') "
+        "RETURNING id",
+        (str(uuid.uuid4()), subject, str(uuid.uuid4()), b"sealed"),
+    )
+
+
 # Each column of the reference set and how a test makes a record that refers to a subject there.
 REFERRING: dict[str, Callable[[Staff, str], None]] = {
     "customer.owner_subject": own_a_customer,
@@ -145,6 +169,8 @@ REFERRING: dict[str, Callable[[Staff, str], None]] = {
     "action.owner_subject": own_an_action,
     "action.author_subject": author_an_action,
     "action_status_change.changer_subject": change_an_action,
+    "calendar_link.owner_subject": own_a_calendar_link,
+    "calendar_link_transaction.owner_subject": start_a_calendar_link,
 }
 
 

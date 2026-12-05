@@ -1,0 +1,424 @@
+"""Calendar links, link transactions and the revocation jobs in PostgreSQL (EKO-5-01; ADR-0006
+*Token storage*, *Binding to the rep's own session*, *Background work*; the EKO-5-01 addenda,
+sections 3, 4 and 6).
+
+Neither link table is an owned table (Q-A6 A). Every function serving a request takes the caller's
+subject as a required parameter and applies it in its statement, so a request value never selects
+another staff member's row. The worker's functions serve no request and read across links. This
+module sees credentials and verifiers only sealed; it never logs a row value. Every write is its
+own short transaction; no transaction stays open while a provider is called.
+"""
+
+import logging
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import Enum
+
+from sqlalchemy import Connection, Delete, delete, func, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as upsert
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.data.database import Database
+from app.data.models import BackgroundJobRow, CalendarLinkRow, CalendarLinkTransactionRow
+from app.data.sessions import StorageUnavailable
+from app.domain.calendar_link import LinkState
+
+logger = logging.getLogger(__name__)
+
+REVOKE_LINK = "revoke_link"
+# How long a claimed job stays out of other claims if its worker dies before it reports back.
+CLAIM_LEASE = timedelta(seconds=60)
+
+
+@dataclass(frozen=True)
+class StoredTransaction:
+    session_hash: str
+    verifier: bytes
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class StoredLink:
+    id: uuid.UUID
+    state: LinkState
+    has_credential: bool
+
+
+class UnlinkStart(Enum):
+    NO_LINK = "no_link"
+    NOTHING_HELD = "nothing_held"
+    ALREADY_UNLINKED = "already_unlinked"
+    BEGUN = "begun"
+
+
+@dataclass(frozen=True)
+class Unlinking:
+    outcome: UnlinkStart
+    link_id: uuid.UUID | None = None
+    credential: bytes | None = None
+
+
+@dataclass(frozen=True)
+class WorkingLink:
+    id: uuid.UUID
+    owner_subject: str
+    credential: bytes
+    # The last successful check, or the link instant before the first.
+    checked_at: datetime
+
+
+@dataclass(frozen=True)
+class ClaimedRevocation:
+    job_id: uuid.UUID
+    link_id: uuid.UUID
+    attempts: int
+    owner_subject: str | None
+    credential: bytes | None
+
+
+@dataclass(frozen=True)
+class Upcoming:
+    """The earliest instants the worker's calendar jobs depend on."""
+
+    job_due_at: datetime | None
+    transaction_created_at: datetime | None
+
+
+class CalendarLinkStore:
+    def __init__(self, database: Database) -> None:
+        self._engine = database.engine
+
+    @contextmanager
+    def _connection(self) -> Iterator[Connection]:
+        try:
+            with self._engine.connect() as connection:
+                yield connection
+        except SQLAlchemyError as exc:
+            # The type only: driver messages carry statement parameters.
+            logger.warning("calendar link storage unavailable: %s", type(exc).__name__)
+            raise StorageUnavailable from None
+
+    # Link transactions (requests) ---------------------------------------------------------------
+
+    def add_transaction(
+        self,
+        owner_subject: str,
+        session_hash: str,
+        state_hash: str,
+        verifier: bytes,
+        now: datetime,
+    ) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                insert(CalendarLinkTransactionRow).values(
+                    id=uuid.uuid4(),
+                    owner_subject=owner_subject,
+                    session_hash=session_hash,
+                    state_hash=state_hash,
+                    verifier=verifier,
+                    created_at=now,
+                )
+            )
+            connection.commit()
+
+    def take_transaction(self, owner_subject: str, state_hash: str) -> StoredTransaction | None:
+        """Deletes the caller's transaction for this `state` and returns it: a completion consumes
+        it whatever its outcome, and a second completion finds nothing."""
+        with self._connection() as connection:
+            row = connection.execute(
+                delete(CalendarLinkTransactionRow)
+                .where(
+                    CalendarLinkTransactionRow.owner_subject == owner_subject,
+                    CalendarLinkTransactionRow.state_hash == state_hash,
+                )
+                .returning(
+                    CalendarLinkTransactionRow.session_hash,
+                    CalendarLinkTransactionRow.verifier,
+                    CalendarLinkTransactionRow.created_at,
+                )
+            ).one_or_none()
+            connection.commit()
+        return None if row is None else StoredTransaction(*row)
+
+    def discard_transactions(self, owner_subject: str, session_hash: str) -> None:
+        """The caller's transactions started from this session: a completion naming no live
+        `state` of theirs ends them (ADR-0006 *Binding*, step 4)."""
+        with self._connection() as connection:
+            connection.execute(
+                delete(CalendarLinkTransactionRow).where(
+                    CalendarLinkTransactionRow.owner_subject == owner_subject,
+                    CalendarLinkTransactionRow.session_hash == session_hash,
+                )
+            )
+            connection.commit()
+
+    # Links (requests) ---------------------------------------------------------------------------
+
+    def find(self, owner_subject: str) -> StoredLink | None:
+        with self._connection() as connection:
+            row = connection.execute(
+                select(
+                    CalendarLinkRow.id,
+                    CalendarLinkRow.state,
+                    CalendarLinkRow.token.is_not(None),
+                ).where(CalendarLinkRow.owner_subject == owner_subject)
+            ).one_or_none()
+            connection.commit()
+        return None if row is None else StoredLink(row[0], LinkState(row[1]), bool(row[2]))
+
+    def store(
+        self, owner_subject: str, credential: bytes, granted_scope: str, now: datetime
+    ) -> bool:
+        """The caller's one link, made or replaced (relink); False, writing nothing, while an
+        earlier revocation of theirs is unconfirmed (Q-A3 A)."""
+        items = {
+            "token": credential,
+            "granted_scope": granted_scope,
+            "state": LinkState.LINKED.value,
+            "linked_at": now,
+            "last_used_at": None,
+            "lost_at": None,
+        }
+        with self._connection() as connection:
+            written = connection.execute(
+                upsert(CalendarLinkRow)
+                .values(id=uuid.uuid4(), owner_subject=owner_subject, **items)
+                .on_conflict_do_update(
+                    index_elements=[CalendarLinkRow.owner_subject],
+                    set_=items,
+                    where=CalendarLinkRow.state != LinkState.UNLINKED.value,
+                )
+                .returning(CalendarLinkRow.id)
+            ).one_or_none()
+            connection.commit()
+        return written is not None
+
+    def begin_unlink(
+        self, owner_subject: str, first_retry_at: datetime, now: datetime
+    ) -> Unlinking:
+        """Marks the caller's link unlinked and queues its revocation job, in one transaction, so a
+        token is never held without the job that ends it. A link holding no token is removed."""
+        with self._connection() as connection:
+            row = connection.execute(
+                select(CalendarLinkRow.id, CalendarLinkRow.state, CalendarLinkRow.token)
+                .where(CalendarLinkRow.owner_subject == owner_subject)
+                .with_for_update()
+            ).one_or_none()
+            if row is None:
+                connection.commit()
+                return Unlinking(UnlinkStart.NO_LINK)
+            link_id, state, credential = row
+            if state == LinkState.UNLINKED.value:
+                connection.commit()
+                return Unlinking(UnlinkStart.ALREADY_UNLINKED, link_id)
+            if credential is None:
+                connection.execute(delete(CalendarLinkRow).where(CalendarLinkRow.id == link_id))
+                connection.commit()
+                return Unlinking(UnlinkStart.NOTHING_HELD, link_id)
+            connection.execute(
+                update(CalendarLinkRow)
+                .where(CalendarLinkRow.id == link_id)
+                .values(state=LinkState.UNLINKED.value)
+            )
+            connection.execute(
+                insert(BackgroundJobRow).values(
+                    id=uuid.uuid4(),
+                    kind=REVOKE_LINK,
+                    record_id=link_id,
+                    # The unlink's own attempt counts as the first.
+                    attempts=1,
+                    due_at=first_retry_at,
+                    created_at=now,
+                )
+            )
+            connection.commit()
+        return Unlinking(UnlinkStart.BEGUN, link_id, bytes(credential))
+
+    def end_unlink(self, owner_subject: str, link_id: uuid.UUID) -> None:
+        """The caller's unlinked link and its revocation job, once the access is gone."""
+        with self._connection() as connection:
+            removed = connection.execute(
+                delete(CalendarLinkRow)
+                .where(
+                    CalendarLinkRow.id == link_id,
+                    CalendarLinkRow.owner_subject == owner_subject,
+                    CalendarLinkRow.state == LinkState.UNLINKED.value,
+                )
+                .returning(CalendarLinkRow.id)
+            ).one_or_none()
+            if removed is not None:
+                connection.execute(_delete_revocation_job(link_id))
+            connection.commit()
+
+    def postpone_revocation(self, owner_subject: str, link_id: uuid.UUID, due_at: datetime) -> None:
+        """The caller's revocation job waits at least as long as the provider asked."""
+        with self._connection() as connection:
+            linked = select(CalendarLinkRow.id).where(
+                CalendarLinkRow.id == link_id, CalendarLinkRow.owner_subject == owner_subject
+            )
+            connection.execute(
+                update(BackgroundJobRow)
+                .where(
+                    BackgroundJobRow.kind == REVOKE_LINK,
+                    BackgroundJobRow.record_id.in_(linked),
+                )
+                .values(due_at=func.greatest(BackgroundJobRow.due_at, due_at))
+            )
+            connection.commit()
+
+    # The worker (no request) -------------------------------------------------------------------
+
+    def purge_transactions(self, created_at_or_before: datetime) -> int:
+        with self._connection() as connection:
+            count = connection.execute(
+                delete(CalendarLinkTransactionRow).where(
+                    CalendarLinkTransactionRow.created_at <= created_at_or_before
+                )
+            ).rowcount
+            connection.commit()
+        return int(count or 0)
+
+    def working_links(self) -> list[WorkingLink]:
+        """Every link in state "linked" with its sealed credential: the links the check reaches.
+        "Unlinked", "access lost" and absent links are never read here."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                select(
+                    CalendarLinkRow.id,
+                    CalendarLinkRow.owner_subject,
+                    CalendarLinkRow.token,
+                    func.coalesce(CalendarLinkRow.last_used_at, CalendarLinkRow.linked_at),
+                )
+                .where(
+                    CalendarLinkRow.state == LinkState.LINKED.value,
+                    CalendarLinkRow.token.is_not(None),
+                )
+                .order_by(CalendarLinkRow.id)
+            ).all()
+            connection.commit()
+        return [WorkingLink(r[0], r[1], bytes(r[2]), r[3]) for r in rows]
+
+    def lost_with_credential(self) -> list[WorkingLink]:
+        """Links lost because their token did not open with the key in use: the token is kept
+        (ADR-0006-C3). Read only to try the key again; never sent anywhere from here."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                select(
+                    CalendarLinkRow.id,
+                    CalendarLinkRow.owner_subject,
+                    CalendarLinkRow.token,
+                    CalendarLinkRow.linked_at,
+                )
+                .where(
+                    CalendarLinkRow.state == LinkState.ACCESS_LOST.value,
+                    CalendarLinkRow.token.is_not(None),
+                )
+                .order_by(CalendarLinkRow.id)
+            ).all()
+            connection.commit()
+        return [WorkingLink(r[0], r[1], bytes(r[2]), r[3]) for r in rows]
+
+    def _change_if_unchanged(
+        self, link_id: uuid.UUID, expected: LinkState, seen: bytes, **values: object
+    ) -> None:
+        """Changes the link only if it still holds what the check read: a relink or an unlink
+        in between wins."""
+        with self._connection() as connection:
+            connection.execute(
+                update(CalendarLinkRow)
+                .where(
+                    CalendarLinkRow.id == link_id,
+                    CalendarLinkRow.state == expected.value,
+                    CalendarLinkRow.token == seen,
+                )
+                .values(**values)
+            )
+            connection.commit()
+
+    def mark_checked(self, link_id: uuid.UUID, seen: bytes, now: datetime) -> None:
+        self._change_if_unchanged(link_id, LinkState.LINKED, seen, last_used_at=now)
+
+    def mark_lost(self, link_id: uuid.UUID, seen: bytes, now: datetime, *, keep: bool) -> None:
+        values: dict[str, object] = {"state": LinkState.ACCESS_LOST.value, "lost_at": now}
+        if not keep:
+            values["token"] = None
+        self._change_if_unchanged(link_id, LinkState.LINKED, seen, **values)
+
+    def mark_restored(self, link_id: uuid.UUID, seen: bytes) -> None:
+        self._change_if_unchanged(
+            link_id, LinkState.ACCESS_LOST, seen, state=LinkState.LINKED.value, lost_at=None
+        )
+
+    def claim_revocation(self, now: datetime) -> ClaimedRevocation | None:
+        """The earliest due revocation job, taken with `SKIP LOCKED` and leased: its due instant
+        moves past the lease until its worker reports, so a dead worker's job comes back."""
+        with self._connection() as connection:
+            due = (
+                select(BackgroundJobRow.id)
+                .where(BackgroundJobRow.kind == REVOKE_LINK, BackgroundJobRow.due_at <= now)
+                .order_by(BackgroundJobRow.due_at, BackgroundJobRow.id)
+                .limit(1)
+                .with_for_update(skip_locked=True)
+                .scalar_subquery()
+            )
+            job = connection.execute(
+                update(BackgroundJobRow)
+                .where(BackgroundJobRow.id == due)
+                .values(due_at=now + CLAIM_LEASE)
+                .returning(
+                    BackgroundJobRow.id, BackgroundJobRow.record_id, BackgroundJobRow.attempts
+                )
+            ).one_or_none()
+            if job is None:
+                connection.commit()
+                return None
+            link = connection.execute(
+                select(CalendarLinkRow.owner_subject, CalendarLinkRow.token).where(
+                    CalendarLinkRow.id == job[1],
+                    CalendarLinkRow.state == LinkState.UNLINKED.value,
+                )
+            ).one_or_none()
+            connection.commit()
+        if link is None:
+            return ClaimedRevocation(job[0], job[1], job[2], None, None)
+        sealed = None if link[1] is None else bytes(link[1])
+        return ClaimedRevocation(job[0], job[1], job[2], link[0], sealed)
+
+    def retry_revocation(self, job_id: uuid.UUID, attempts: int, due_at: datetime) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                update(BackgroundJobRow)
+                .where(BackgroundJobRow.id == job_id)
+                .values(attempts=attempts, due_at=due_at)
+            )
+            connection.commit()
+
+    def finish_revocation(self, job_id: uuid.UUID, link_id: uuid.UUID) -> None:
+        """The access is gone, or cannot be withdrawn: the unlinked link and its job."""
+        with self._connection() as connection:
+            connection.execute(
+                delete(CalendarLinkRow).where(
+                    CalendarLinkRow.id == link_id,
+                    CalendarLinkRow.state == LinkState.UNLINKED.value,
+                )
+            )
+            connection.execute(delete(BackgroundJobRow).where(BackgroundJobRow.id == job_id))
+            connection.commit()
+
+    def upcoming(self) -> Upcoming:
+        with self._connection() as connection:
+            job = connection.execute(select(func.min(BackgroundJobRow.due_at))).scalar_one()
+            created = connection.execute(
+                select(func.min(CalendarLinkTransactionRow.created_at))
+            ).scalar_one()
+            connection.commit()
+        return Upcoming(job, created)
+
+
+def _delete_revocation_job(link_id: uuid.UUID) -> Delete:
+    return delete(BackgroundJobRow).where(
+        BackgroundJobRow.kind == REVOKE_LINK, BackgroundJobRow.record_id == link_id
+    )

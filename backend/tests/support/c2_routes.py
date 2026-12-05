@@ -50,7 +50,13 @@ def body_routes(app: FastAPI) -> list[BodyRoute]:
 
 def invalid_bodies(route: BodyRoute, marker: str) -> dict[str, dict[str, Any]]:
     """Request variants (httpx keyword arguments) that fail validation, each carrying the marker."""
-    wrong_type = {name: {"value": marker, "nested": [marker]} for name in route.fields}
+    # A body model with no fields accepts only an empty object, so the body itself is given the
+    # wrong type (EKO-5-01, gate decision on #328).
+    wrong_type: Any = (
+        {name: {"value": marker, "nested": [marker]} for name in route.fields}
+        if route.fields
+        else [marker]
+    )
     return {
         "every-field-wrong-type": {"json": wrong_type},
         "every-field-a-marker-string-plus-unknown": {

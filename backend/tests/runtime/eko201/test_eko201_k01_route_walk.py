@@ -7,6 +7,7 @@ against the stub, and the verifying side is changed by exactly one element (publ
 expected issuer, expected audience, refresh outcome).
 """
 
+import urllib.parse
 import uuid
 from typing import Any
 
@@ -22,6 +23,7 @@ from tests.runtime.eko201.conftest import (
 )
 from tests.support import oidc_stub
 from tests.support.api_surface import route_contexts
+from tests.support.fake_calendar_provider import FakeProvider
 from tests.support.pg_instance import Postgres
 
 pytestmark = pytest.mark.runtime
@@ -86,6 +88,10 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
     # caller's own note, so it is built per call.
     ("PUT", "/api/actions/{action_id}"): {"json": {"description": "Akcja Trasa"}},
     ("POST", "/api/actions/{action_id}/status"): {"json": {"status": "in_progress"}},
+    # EKO-5-01: a link start; a completion's body names a link the caller started, so the valid
+    # session's is built per call (`link_completion`), and this one serves the refused callers.
+    ("POST", "/api/calendar-link/start"): {"json": {}},
+    ("POST", "/api/calendar-link/complete"): {"json": {"code": "code-trasa", "state": "trasa"}},
 }
 CUSTOMER_PARAMETER = "{customer_id}"
 # EKO-4-01: a visit's identifier in its path, and the create that names an owned customer.
@@ -96,6 +102,7 @@ NOTE_PARAMETER = "{note_id}"
 # EKO-4-04: an action's identifier in its path, and the create that names the caller's own note.
 ACTION_PARAMETER = "{action_id}"
 ACTION_CREATE = ("POST", "/api/actions")
+LINK_COMPLETE = ("POST", "/api/calendar-link/complete")
 
 
 def visit_body(customer_id: str) -> dict[str, Any]:
@@ -111,6 +118,7 @@ def call(
     visit_id: str | None = None,
     note_id: str | None = None,
     action_id: str | None = None,
+    link: dict[str, Any] | None = None,
 ) -> int:
     concrete = (
         path.replace(CUSTOMER_PARAMETER, customer_id or str(uuid.uuid4()))
@@ -123,7 +131,23 @@ def call(
         valid = visit_body(customer_id or str(uuid.uuid4()))
     if (method, path) == ACTION_CREATE:
         valid = action_body(note_id or str(uuid.uuid4()))
+    if (method, path) == LINK_COMPLETE and link is not None:
+        valid = link
     return browser.send(method, concrete, **valid).status_code
+
+
+def link_completion(browser: Browser) -> dict[str, Any]:
+    """A link the caller started, against the tests' fake provider (EKO-5-01), so the completion
+    is the operation's own success and needs no network."""
+    fake = FakeProvider()
+    app = browser.client.app
+    assert isinstance(app, FastAPI)
+    app.state.calendar_provider = fake
+    started = browser.send("POST", "/api/calendar-link/start", json={})
+    assert started.status_code == 200, started.text
+    url = started.json()["consent_url"]
+    state = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))["state"]
+    return {"json": {"code": fake.issue(), "state": state}}
 
 
 def action_body(note_id: str) -> dict[str, Any]:
@@ -339,7 +363,10 @@ def test_k01_every_protected_operation_answers_per_session_state(
             made = browser.send("POST", "/api/actions", **action_body(note))
             assert made.status_code == 201, made.text
             action = made.json()["id"]
-        status = call(browser, method, path, owned, visit, note, action)
+        link = None
+        if scenario == "valid" and (method, path) == LINK_COMPLETE:
+            link = link_completion(browser)
+        status = call(browser, method, path, owned, visit, note, action, link)
         if scenario == "valid":
             assert status not in {401, 403, 404, 405, 503}, (method, path, status)
             assert status < 400, (method, path, status)

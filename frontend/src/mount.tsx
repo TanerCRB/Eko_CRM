@@ -2,6 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { RemindersProvider } from "./features/actions/RemindersProvider";
+import { takeLinkCallback } from "./features/calendar/callback";
+import { LinkStatusProvider } from "./features/calendar/LinkStatusProvider";
 import { AccountPanel } from "./features/session/AccountPanel";
 import { LOGIN_FAILED_PATH, LoginFailed } from "./features/session/LoginFailed";
 import { SessionGate } from "./features/session/SessionGate";
@@ -14,6 +16,8 @@ export function mount(page: Document): () => void {
   if (container === null) {
     throw new Error(`No element with id "${ROOT_ID}" to mount the application into`);
   }
+  // Before the session gate can start a login: its `return_to` then carries no `code` or `state`.
+  const linkCallback = takeLinkCallback(page.location, window.history);
   const root = createRoot(container);
   root.render(
     <StrictMode>
@@ -24,7 +28,9 @@ export function mount(page: Document): () => void {
           {(session) => (
             <SessionContext value={session}>
               <RemindersProvider>
-                <App account={<AccountPanel session={session} />} />
+                <LinkStatusProvider>
+                  <App account={<AccountPanel session={session} />} linkCallback={linkCallback} />
+                </LinkStatusProvider>
               </RemindersProvider>
             </SessionContext>
           )}
