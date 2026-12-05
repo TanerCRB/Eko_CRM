@@ -1813,3 +1813,131 @@ re-read against `main` after EKO-4-04 merged); the text is that of
 | Control | Acceptance criterion |
 |---|---|
 | ADR-0003-C50 | With customers, notes and actions of reps A and B stored, an action created by a caller holding `manager` without `rep` from its own note on A's customer (owner A), actions created by a caller holding `rep` and `manager` on its own customer and on B's customer (owner B), an action owned and authored by A planted on a customer B owns, and, for each, actions in each status, with no due date and due before, on and after the clock's Europe/Warsaw day: the reminders read answers each caller exactly the actions inside its action scope whose `owner_subject` or `author_subject` is its subject, whose status is To do or In progress and whose due day is not after that day, and a count equal to the number of those entries; the planted action is in no caller's answer; the `manager`-only caller's answer holds only the actions it owns or authored; rep A's answer equals (status, body, headers other than `Eko-Correlation-Id`) its answer in the same world without B's customers and actions; a request value naming a subject, an owner, an author, a day or a status changes neither the entries nor the count; each entry's Overdue equals that of the same action's by-identifier read at the same instant; administrator-only and role-less callers get 403 and a request without a session 401; every application table is byte-equal after any reminders read, successful or refused; removing the action scope from the reminders statement while keeping the owner-or-author condition, or dropping that condition while keeping the scope, fails a test. |
+
+### 2026-12-03 — Reassigning customers: the owner a manager's request sets, the records that move, what the old and the new owner read and write; ADR-0003-C37, C41, C42, C44, C45 and C46 restated
+
+**Status:** Accepted 2026-12-03, as a declared deviation (gate 1 of EKO-3-07, Issue #318).
+
+**What it adds.** The addendum of 2026-11-26 on customers forwards the change of a customer's
+owner to reassignment (EKO-3-07). From this date:
+
+- Reassignment takes a list of 1 to 500 customer identifiers and one target subject, and needs
+  `manager`. Every other caller is refused 403 `not permitted` before the body is read, with one
+  answer whatever the body names. The answers come in this order: the access decision; the
+  `manager` requirement (403); the body alone (422: a malformed identifier, an empty list, more
+  than 500, an identifier named twice, a target outside the owner form); the target (409 with
+  one fixed detail for every refused target, repeating no submitted value); the customers under
+  the caller's visibility scope (any identifier selecting nothing gives the missing-customer
+  answer for a well-formed identifier that exists nowhere). A refused request changes nothing.
+- The target is accepted only when its display-name copy records a last login whose token held
+  `rep`, read in the transaction that writes.
+- For each named customer whose owner is not the target, with one instant read once from the
+  injected clock: the customer's owner becomes the target, and nothing else of the row is
+  written; every visit of that customer that is not cancelled, ends after the instant and is not
+  owned by the target gets the target as owner, and nothing else of the row is written; every
+  action of that customer in To do or In progress not owned by the target gets the target as
+  owner, and nothing else is written and no history row. The statements select by the customer,
+  never by a previous owner. Held and cancelled visits, Done and Cancelled actions, notes, the
+  display-name copy and every other customer's records are not written; nothing is deleted. A
+  customer already the target's is not written.
+- Every write of the request, the target check and each transfer mark (ADR-0006 addendum of the
+  same date) are one transaction held by a `data` function. Locks are taken in the order that
+  ADR-0003-C51 (addendum of 2026-12-03 on the effects of archiving a customer) fixes for every
+  operation writing more than one of these kinds in one transaction: the customer rows, their
+  visit rows, their action rows, then the inserts, here the transfer marks. The named customers
+  are locked among themselves in ascending identifier order. A reassignment and an archive,
+  restore or edit of the same customer therefore meet first on the customer row, and one waits
+  for the other.
+- A create that names a customer, directly or through a visit or a note (a visit, a note on a
+  customer, a note on a visit, an action), takes `FOR KEY SHARE` on that customer's row before it
+  judges the customer's owner, in the transaction that inserts the record, so a concurrent
+  reassignment, which holds the row `FOR UPDATE`, cannot interleave with it: the create waits for
+  the reassignment, and the owner is judged on the committed row. A create naming a customer that
+  has just moved away from the caller is answered as missing and stores nothing, and an action a
+  caller holding `manager` creates is owned by the customer's owner after the move. The created
+  record is read back under the caller's scope before the commit, so a read-back that finds
+  nothing stores nothing.
+- A caller holding `rep` without `manager` reads and lists a visit when it owns the visit or
+  owns the visit's customer. A visit answer carries its customer's name and current address
+  only when the caller's visibility scope holds that customer, read in the same statement;
+  otherwise it carries the customer identifier alone.
+- A caller holding `rep` without `manager` reads and lists a note when it owns the note's
+  customer, or when it authored the note and the note is on a visit it owns.
+- A change or cancel of a visit, a note on a visit, a note edit and an action create also need,
+  for a caller holding `rep` without `manager`, that the record's customer is one it owns. A
+  write naming a record the caller can read but may not write by this rule is answered 403
+  `{"detail":"not permitted"}` and changes nothing.
+- The display-name copy decides which subject a reassignment accepts as the new owner, and
+  nothing else. It decides no caller value, role check, visibility scope or access answer of any
+  caller.
+- Where ADR-0003-C33 speaks of a caller that "does not own the record", for the visit table it
+  means a caller that neither owns the visit nor owns its customer, and for the note table a
+  caller outside the note rule above (as the addendum of 2026-12-01 reads it for actions).
+- The transfer-mark table is not an owned table. No function is added to the closed system-read
+  list. No operation is added to the session-exempt, role-free or non-CRM lists.
+
+**What it restates.**
+
+- The addendum of 2026-11-17, *Owner*: "A request value never sets it" reads "A request value
+  never sets it, except the target of a reassignment". The addendum of 2026-11-26 on visits:
+  "a request value never sets it" reads the same way, and "Visibility of a visit is decided by
+  that column, never by its customer's owner" reads "Visibility of a visit is decided by that
+  column and, for a caller holding `rep` without `manager`, also by its customer's owner". The
+  addendum of 2026-11-30: "never by its author or its visit's owner" reads "never by its visit's
+  owner, and by its author only for a note on a visit the author owns". The addendum of
+  2026-12-01: "No change alters an action's identifier, note, customer, owner, ..." reads "No
+  change other than a reassignment alters an action's owner; no change alters an action's
+  identifier, note, customer, author, mark or creation instant".
+- The addendum of 2026-11-22: "no role check, visibility scope, ownership decision or access
+  answer reads it ... Its role item only selects the entries of the manager-only list of reps"
+  reads "... Its role item only selects the entries of the manager-only list of reps and decides
+  which subject a reassignment accepts as the new owner".
+- ADR-0003-C37, C41, C42, C44, C45 and C46 are restated (table below).
+
+**New controls ADR-0003-C52 and C53** (table below). ADR-0003-C33, C47, C48, C49 and C51 are
+unchanged.
+
+**Numbering.** This addendum is appended after the addenda of 2026-12-03 on the effects of
+archiving a customer (ADR-0003-C51) and of 2026-12-02 on the reminders read (ADR-0003-C50),
+whose gate-3 documentation PRs were merged first; it keeps the numbers C52 and C53 that the
+draft, the EKO-3-07 code and its tests use, and ADR-0003-C50 is unchanged too.
+
+**Changes from the draft, recorded at gate 3.** The text is the draft's with three changes. The
+lock-order sentence cites ADR-0003-C51 instead of stating the order anew, and the restatement of
+ADR-0003-C42 is written over C42 as the addendum of 2026-12-03 left it, as the draft's
+*Composition with EKO-4-06* section asks when EKO-4-06 merges first. The clause on creates taking
+`FOR KEY SHARE` is added: it records the fix of the Reviewer's R-01 and R-02 in the two fix
+rounds of the code PR (#326), which goes further than the Out-of-scope line accepted at gate 1 ("a
+create that read the old owner can commit after the move") and which the human accepted by
+merging #326 at gate 2 on 2026-12-05.
+
+**Why.** CUS-10 has the manager move a customer, its future visits and its open actions, which
+four accepted sentences forbid to any request. C-2 A needs a rep target, and the copy is the
+only trace of a subject's role the application holds; keeping it out of every caller's rights
+keeps the reason for "never an authority". C-4 A has the old owner read its own past visits and
+notes and the new owner the full history, which the visit and note visibility rules forbid. A
+rep writing on a customer it can no longer read would reopen what ACC-4 closes. One transaction
+and one lock order keep a bulk request all or nothing (C-3 A) and free of deadlocks with an
+archive; a create that judged the previous owner without a lock could commit a visit, note or
+action against a customer that had just moved, leaving a future visit nobody may change or an
+open action with the previous rep. Restating accepted rules and controls is a declared
+deviation, following the addenda of 2026-11-20 (C33), 2026-11-22 (C35), 2026-11-26 (C33),
+2026-11-28 (C41), 2026-11-30 (C33) and 2026-12-03 (C42); the label `adr-deviation` is on
+Issue #318. Approved by the human at gate 1 of EKO-3-07 on 2026-12-03 (Issue #318: every
+recommendation accepted, G-1..G-11 A and the G-4 refinement A, after C-1..C-4 A in the
+clarification round); the text is that of
+[`EKO-3-07-reassignment-adr0003-adr0005-adr0006-addendum-draft-2026-12-03.md`](EKO-3-07-reassignment-adr0003-adr0005-adr0006-addendum-draft-2026-12-03.md),
+with the changes above.
+
+**ADR-0003-C52, C53 and the restated controls.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0003-C52 | Setup, with the injected clock fixed: rep A's customers X and Y, rep B's V and rep C's W; X holds visits starting later, under way, ending exactly at the instant, ending one microsecond after it, Held, cancelled with a later end, and Planned with Moved set, a future visit owned by C, actions in To do, In progress, Done and Cancelled, an action a manager created that A owns, and notes; rep D's and rep A's copies record `rep`, manager M's copy does not. Then: a reassignment of X to D by a caller holding `manager` without `rep`, and by one holding both, each on a fresh copy, makes `customer.owner_subject` of X equal to D with every other column of X and its contacts byte-equal; sets `owner_subject` = D on exactly the visits of X not cancelled and ending after the instant, every other column of them byte-equal; sets `owner_subject` = D on exactly the To do and In progress actions of X, every other column byte-equal and no history row added; leaves every other row of every owned table and of the copy table byte-equal, Y, V and W included; a bulk of X and Y does the same for each; the same request with X already D's changes no row; a rep (for X, for V and for a well-formed identifier that exists nowhere), an administrator-only and a role-less caller get 403 with equal status and body, and nothing changes; a target of M, of a subject with no copy and of a malformed subject is refused and nothing changes; a list with one identifier that exists nowhere, an empty list, 501 identifiers and a list naming X twice are refused and nothing changes; with a database error injected on the last write of a two-customer bulk and on its first visit write, the answer is an error, every row and mark is byte-equal, and the same request sent again applies each effect once; no outbound connection is opened; removing from the visit or action statement the condition on the customer, the instant or the status, or removing the `manager` requirement, fails a test. |
+| ADR-0003-C53 | After rep A's customer X, holding A's ended visit P with A's note on P, a manager's note on P, A's note on X itself and a moved future visit F, is reassigned to rep B: A gets the missing answer for X, for X's note and action lists, for F and for each action of X; A reads and lists P with X's identifier and no customer name or address, and lists on P only its own note; B reads and lists P and F with X's name and address, and reads every note and action of X; a caller holding `manager` reads everything as before; A's cancel of P, A's note create on P, A's edit of its note on P and A's action create from it, and B's change of P and B's note create on P, each get 403 `{"detail":"not permitted"}` and change nothing; a rep naming another rep's visit or note it cannot read still gets the missing answer; removing the customer-owner branch from the visit read, the author branch from the note read, or the customer condition from a write fails a test. |
+| ADR-0003-C37 (restated) | As ADR-0003-C37 of 2026-11-22, its last clause reading "a copy rewritten in the database to the opposite `rep` item, or to any role, changes no answer of any operation for that subject, its session read included, and changes no other answer except whether a reassignment accepts that subject as its target"; every other clause unchanged. |
+| ADR-0003-C41 (restated) | As ADR-0003-C41 restated on 2026-11-28, its opening words reading "For every operation that changes a customer named by identifier (at this date: edit, archive and restore; reassignment is governed by ADR-0003-C52)"; every clause after them is unchanged. |
+| ADR-0003-C42 (restated) | As ADR-0003-C42 of 2026-11-26, with its clause on archiving as restated on 2026-12-03 (ADR-0003-C51), its clause "every visit read and list answers a caller holding `rep` without `manager` exactly the visits whose `owner_subject` is its subject, a visit it owns on a customer another subject owns included" reading "... exactly the visits whose `owner_subject` is its subject or whose customer it owns, a visit it owns on a customer another subject owns included, and such a visit carries no customer name or address", and its clause "the stored owner is its subject whatever owner the request names" holding for every create; every other clause unchanged. |
+| ADR-0003-C44 (restated) | As ADR-0003-C44 of 2026-11-28, its planted-visit clause reading "a caller holding `rep` without `manager` changes only visits whose `owner_subject` is its subject and whose customer it owns; on a visit it owns of a customer another subject owns, and on a visit of a customer it owns that another subject owns, it gets 403 `{"detail":"not permitted"}` and nothing changes"; every other clause unchanged. |
+| ADR-0003-C45 (restated) | As ADR-0003-C45 of 2026-11-30, its read clause reading "every note read and list answers a caller holding `rep` without `manager` exactly the notes of the customers it owns, of every author, and the notes it authored on visits it owns" and its visit-note create clause also requiring that the caller owns the visit's customer, with 403 `{"detail":"not permitted"}` for a visit it can read but whose customer it does not own; every other clause unchanged. |
+| ADR-0003-C46 (restated) | As ADR-0003-C46 of 2026-11-30, with the clause added: "the author of a note it can read only as the author of a note on a visit it owns, on a customer it does not own, gets 403 `{"detail":"not permitted"}` and the note is byte-equal"; every other clause unchanged. |
