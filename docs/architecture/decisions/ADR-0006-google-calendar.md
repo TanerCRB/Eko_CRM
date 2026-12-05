@@ -836,3 +836,37 @@ Every other rule and control of this decision is unchanged.
 without a bounded recovery path, can reverse a Google time move already applied to the visit, or
 can suspend an unrelated rep's work. The resolutions retain the existing primary-calendar-only
 scope, marker, field list, notifications, access-loss handling and synthetic-data restriction. They
+
+### 2026-12-03 — The calendar-transfer mark written by a reassignment before the job queue exists
+
+**Status:** Accepted 2026-12-03 (gate 1 of EKO-3-07, Issue #318).
+
+**What it adds.** *Reassignment (CUS-10)* forwards the move of events to EKO-5-06. From this
+date, until EKO-5-06 decides otherwise at its gate 1:
+
+- Each visit whose owner a reassignment changes gets, in the reassignment's transaction, one row
+  of `visit_calendar_transfer`: the visit's identifier (no cascading action), the owner before
+  the change (`from_owner_subject`) and the reassignment's instant. The new owner is the visit's
+  current owner, read when the transfer runs.
+- A visit already marked keeps its row at a later reassignment, so the stored owner stays the
+  one whose calendar would hold the event; after A→B→A the row stays.
+- The mark carries no customer value, is no job, is sent nowhere, and is read by no operation
+  until EKO-5-06. A reassignment makes no call to Google and queues nothing.
+- What a mark means once its visit is moved, cancelled or erased before the transfer, and
+  whether event records replace it, is decided by EKO-5-06.
+
+**New control ADR-0006-C27** (table below). This adds a rule and restates none, so it is not a
+deviation. Every other rule and control of this decision is unchanged.
+
+**Why.** ADR-0006 keeps an event's owner in its event record, and neither event records nor the
+queue exist. Without a stored mark, a reassignment made before EKO-5-02 leaves no trace of the
+calendar its future events would leave, and ADR-0006-C16's A→B→A case cannot be told from no
+reassignment. Approved by the human at gate 1 of EKO-3-07 on 2026-12-03 (Issue #318: every
+recommendation accepted, G-4 A and its refinement A among them); the text is that of
+[`EKO-3-07-reassignment-adr0003-adr0005-adr0006-addendum-draft-2026-12-03.md`](EKO-3-07-reassignment-adr0003-adr0005-adr0006-addendum-draft-2026-12-03.md).
+
+**ADR-0006-C27.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0006-C27 | After a reassignment of a customer with future visits: each visit whose owner changed has exactly one transfer row naming it, its previous `owner_subject` and the instant, and no other visit has one; a second reassignment (A→B→C and A→B→A) leaves that row byte-equal; a reassignment to the current owner adds none; the transfer table has no column holding a customer value and its visit foreign key has no cascading action; no outbound connection is opened and nothing is queued. |
