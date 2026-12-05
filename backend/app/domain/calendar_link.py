@@ -77,7 +77,7 @@ def retry_wait(failed_attempts: int, asked: timedelta | None = None) -> timedelt
 
 
 def link_owner(caller: Caller) -> str:
-    """Link, relink, unlink and the status read need `rep` (the addendum draft, section 6, C29;
+    """Link, relink, unlink and the status read need `rep` (the addendum draft, section 6, C30;
     Q-G3 A); the link is always the caller's own, named by the session's subject only."""
     if Role.REP not in caller.roles:
         raise NotPermitted

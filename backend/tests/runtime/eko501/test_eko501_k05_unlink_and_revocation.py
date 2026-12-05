@@ -1,6 +1,6 @@
 """EKO-5-01 K-05 (ADR-0006 *When a stored token is deleted*, *Retry* cadence; VIS-8 "unlinking
 deletes no event"; C-4 A; the draft addendum's sections 3 and 4, Q-A3 A, Q-A4 A; ADR-0006-C4,
-C31): unlinking revokes the grant, retries a revocation Google does not confirm, deletes the token
+C32): unlinking revokes the grant, retries a revocation Google does not confirm, deletes the token
 only once Google confirms or answers the grant invalid, and deletes no Google event and no
 application record.
 

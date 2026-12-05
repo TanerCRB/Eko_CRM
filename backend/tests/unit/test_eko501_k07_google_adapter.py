@@ -32,7 +32,7 @@ def adapter(double: gd.Double) -> Any:
         http=httpx.Client(timeout=5.0),
         endpoints=Endpoints(
             authorization=double.authorization_endpoint,
-            token=double.token_endpoint,
+            exchange_endpoint=double.token_endpoint,
             revocation=double.revocation_endpoint,
         ),
     )

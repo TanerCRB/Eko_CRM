@@ -4,9 +4,10 @@
 <!-- Only a human changes this status. The "Addendum text" sections below are appended to ADR-0006
 and ADR-0005 as dated addenda (date = human acceptance) in this task's gate-3 documentation PR.
 This file is never itself appended to or edited inside an accepted text.
-Numbering: ADR-0006 ends at C26 in its accepted text and in every draft found on 2026-12-04, so
-the new controls are ADR-0006-C27..C31. This draft adds no ADR-0005 control: ADR-0005-C21 covers
-the reference-set change. -->
+Numbering: ADR-0006 ends at C26 in its accepted text. The new controls are ADR-0006-C28..C32.
+Renumbered on 2026-12-05 (human decision) from C27..C31, because the EKO-3-07 addendum draft
+of 2026-12-03, merged into main first, took ADR-0006-C27; the substance is unchanged.
+This draft adds no ADR-0005 control: ADR-0005-C21 covers the reference-set change. -->
 
 ## Context
 
@@ -85,7 +86,7 @@ What they leave open:
   only in the tests' own wiring under `backend/tests/`.
 - No row is added to the layer table: ADR-0001 already lets `services` depend on `integrations`,
   and `integrations` may not depend on `services`, `data`, `api` or `auth`. The composition rule
-  above is enforced by a whole-tree static test (ADR-0006-C27), not by `scripts/layer-check.sh`.
+  above is enforced by a whole-tree static test (ADR-0006-C28), not by `scripts/layer-check.sh`.
 - Every ADR-0006 rule (scope, marker, event content, change detection, conflict, retry, erasure,
   logging) binds the Google adapter and the code that calls it, whatever the interface hides.
 
@@ -169,7 +170,7 @@ What they leave open:
 
 | Option | Cost | Closes off |
 |---|---|---|
-| **A. A provider-neutral module under `backend/app/integrations/`, the Google adapter in its own package beside it** (recommended) | The split inside one layer is invisible to `scripts/layer-check.sh` and to ruff's per-layer bans, so a whole-tree static test (C27) carries it. | Nothing. |
+| **A. A provider-neutral module under `backend/app/integrations/`, the Google adapter in its own package beside it** (recommended) | The split inside one layer is invisible to `scripts/layer-check.sh` and to ruff's per-layer bans, so a whole-tree static test (C28) carries it. | Nothing. |
 | B. A port in `backend/app/domain/` | ADR-0001 says `domain` "knows no storage, transport or external system"; refresh, revocation, rate-limit waits and unreachable-provider answers are transport concerns, so the port stretches that line, or ADR-0001 needs an addendum. | Keeping `domain` free of external-system concepts. |
 
 ### Q-A2, a provider name on the link record (C-1, G-6)
@@ -257,7 +258,7 @@ relink during a pending revocation; and the link check's use of the refresh is u
 >   the closed system-read list.
 > - **Assumptions A-22 and A-23** are added to *Assumptions about Google* as the draft states them.
 >
-> **New controls ADR-0006-C27..C31** (table below). This adds rules and restates none, so it is
+> **New controls ADR-0006-C28..C32** (table below). This adds rules and restates none, so it is
 > not a deviation. Every other rule and control of this decision is unchanged.
 >
 > **Why.** EKO-5-01 builds linking first and puts every Google call behind an interface that
@@ -296,11 +297,11 @@ relink during a pending revocation; and the link check's use of the refresh is u
 
 | Control | Acceptance criterion |
 |---|---|
-| ADR-0006-C27 | A static test reads every file under `backend/app/`: outside the Google adapter's package, `backend/app/main.py` and `backend/app/worker.py`, no module imports the adapter in any import form or names its module path in a string, and outside the adapter no module contains a Google host, the scope string or a Google field name; a fixture module with one planted violation of each kind fails, and the same lines inside the adapter pass. The link, status and unlink services and the worker's link check run end to end against a test provider injected in the tests' wiring, and no outbound connection is opened. |
-| ADR-0006-C28 | A configured provider name other than `google`, empty included, stops `backend` and the worker at start, and `google` starts them; a link request carrying a `provider` field, `google` included, is answered 422; after `alembic upgrade head` the link table and the link-transaction table have no column naming a provider. |
-| ADR-0006-C29 | Link start, completion, unlink and the status read answer 403 to an account holding `manager` without `rep` and to an administrator-only account, and store nothing; an account holding `rep` and `manager` links its own calendar; rep B's status answer is byte-equal (status, body, headers other than `Eko-Correlation-Id`) whether rep A has no link, a working link or a lost one; no operation accepts a subject in its request; the reference set held in the code and in the test holds both link subject columns. |
-| ADR-0006-C30 | With the clock fixed, against the test double: each "linked" link is refreshed at least once in every 2 minutes; a refresh answered as an invalid grant makes the link "access lost", sets the instant it was lost and deletes the token; a server error, a rate limit and an unreachable double change no link; "unlinked", "access lost" and never-linked owners get no request; no status read sends a request to the double; the double records only token, refresh and revocation requests. |
-| ADR-0006-C31 | Against the test double: an unlink whose revocation the double fails leaves the link "unlinked" with its token, and a job naming the link by identifier, holding no token, retries it after 30 seconds, doubling to 15 minutes, then every 15 minutes, until the double confirms or answers the grant invalid, when the token is deleted; while it waits, a link or relink by that owner is refused, stores nothing and creates no link transaction, and the token is sent in no request but the revocation; after the confirmation the owner links again; the link table holds no retry column. |
+| ADR-0006-C28 | A static test reads every file under `backend/app/`: outside the Google adapter's package, `backend/app/main.py` and `backend/app/worker.py`, no module imports the adapter in any import form or names its module path in a string, and outside the adapter no module contains a Google host, the scope string or a Google field name; a fixture module with one planted violation of each kind fails, and the same lines inside the adapter pass. The link, status and unlink services and the worker's link check run end to end against a test provider injected in the tests' wiring, and no outbound connection is opened. |
+| ADR-0006-C29 | A configured provider name other than `google`, empty included, stops `backend` and the worker at start, and `google` starts them; a link request carrying a `provider` field, `google` included, is answered 422; after `alembic upgrade head` the link table and the link-transaction table have no column naming a provider. |
+| ADR-0006-C30 | Link start, completion, unlink and the status read answer 403 to an account holding `manager` without `rep` and to an administrator-only account, and store nothing; an account holding `rep` and `manager` links its own calendar; rep B's status answer is byte-equal (status, body, headers other than `Eko-Correlation-Id`) whether rep A has no link, a working link or a lost one; no operation accepts a subject in its request; the reference set held in the code and in the test holds both link subject columns. |
+| ADR-0006-C31 | With the clock fixed, against the test double: each "linked" link is refreshed at least once in every 2 minutes; a refresh answered as an invalid grant makes the link "access lost", sets the instant it was lost and deletes the token; a server error, a rate limit and an unreachable double change no link; "unlinked", "access lost" and never-linked owners get no request; no status read sends a request to the double; the double records only token, refresh and revocation requests. |
+| ADR-0006-C32 | Against the test double: an unlink whose revocation the double fails leaves the link "unlinked" with its token, and a job naming the link by identifier, holding no token, retries it after 30 seconds, doubling to 15 minutes, then every 15 minutes, until the double confirms or answers the grant invalid, when the token is deleted; while it waits, a link or relink by that owner is refused, stores nothing and creates no link transaction, and the token is sent in no request but the revocation; after the confirmation the owner links again; the link table holds no retry column. |
 
 ## Open questions for gate 1
 

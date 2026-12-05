@@ -180,7 +180,7 @@ def _answer_mode(handler: BaseHTTPRequestHandler, mode: str, double: Double) -> 
 
 def _handler(double: Double) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - stdlib signature
+        def log_message(self, fmt: str, *args: Any) -> None:
             return
 
         def _form(self) -> dict[str, str]:

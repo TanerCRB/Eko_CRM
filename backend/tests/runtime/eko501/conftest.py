@@ -100,7 +100,7 @@ def point_at(app: FastAPI, double: gd.Double) -> None:
     if provider is not None:
         provider.endpoints = Endpoints(
             authorization=double.authorization_endpoint,
-            token=double.token_endpoint,
+            exchange_endpoint=double.token_endpoint,
             revocation=double.revocation_endpoint,
         )
 

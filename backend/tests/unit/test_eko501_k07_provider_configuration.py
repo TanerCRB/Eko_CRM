@@ -1,5 +1,5 @@
 """EKO-5-01 K-07 configuration half, and K-02's secrets edge (the draft addendum's section 1,
-ADR-0006-C28; ADR-0006 *Secrets*; ADR-0004-C9, C10; C-1 A): the running application offers exactly
+ADR-0006-C29; ADR-0006 *Secrets*; ADR-0004-C9, C10; C-1 A): the running application offers exactly
 one provider, Google; a configured provider name other than `google`, empty included, stops
 `backend` and the worker at start, and so does a missing or empty Google client identifier, client
 secret or token encryption key. The refusal names the variable and never its value.

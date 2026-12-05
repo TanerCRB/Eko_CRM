@@ -1,5 +1,5 @@
 """EKO-5-01 K-04, server half (ACC-2, VIS-8, PRH-3; ADR-0006 *Token storage*, *Lost access*; the
-draft addendum's section 5, ADR-0006-C30; C-2 A): the worker checks each working link at least
+draft addendum's section 5, ADR-0006-C31; C-2 A): the worker checks each working link at least
 every 2 minutes by a refresh; a refresh Google refuses as an invalid grant makes the link "access
 lost" and deletes the token; any other failure changes nothing; no status read sends anything to
 Google; and the loss changes no visit, note, action or customer.

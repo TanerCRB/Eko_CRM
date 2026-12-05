@@ -4,7 +4,7 @@ sections 1, 3 and 6).
 
 The four operations are CRM-data class: none is listed as non-CRM or role-free, so the access
 dependency refuses an administrator-only caller first (ADR-0003 addendum of 2026-11-16). Each
-then needs `rep`: a caller without it is refused with 403 before its request is judged (C29,
+then needs `rep`: a caller without it is refused with 403 before its request is judged (C30,
 Q-G3 A). The link is always the caller's own: its subject comes from the session, and no body or
 query names a subject or a provider; any unknown key, `provider` included, is a 422 (C-1 A).
 

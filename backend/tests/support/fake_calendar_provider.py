@@ -1,4 +1,4 @@
-"""A second calendar provider, for the tests' own wiring only (EKO-5-01 K-07, ADR-0006-C27).
+"""A second calendar provider, for the tests' own wiring only (EKO-5-01 K-07, ADR-0006-C28).
 
 It implements the provider-neutral interface of `app.integrations.calendar` in memory and records
 every call by operation name, so a test sees which operations a service, the worker or the API

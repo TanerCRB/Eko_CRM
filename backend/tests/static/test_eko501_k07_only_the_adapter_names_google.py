@@ -1,4 +1,4 @@
-"""EKO-5-01 K-07, static half (the draft addendum's section 1, ADR-0006-C27; Q-A1 A, Q-G1 A): the
+"""EKO-5-01 K-07, static half (the draft addendum's section 1, ADR-0006-C28; Q-A1 A, Q-G1 A): the
 whole of `backend/app/` is read, every file, not only the lines a change adds.
 
 - Outside the Google adapter's package (`backend/app/integrations/google/`) and the two
@@ -12,7 +12,7 @@ whole of `backend/app/` is read, every file, not only the lines a change adds.
 
 The existing layer check reads added lines only and lets a dynamic import pass (capabilities row
 20), and ruff's per-layer bans cannot tell the neutral module from the adapter, both being under
-`integrations` (draft addendum C27). A planted fixture of each kind fails; the same lines inside
+`integrations` (draft addendum C28). A planted fixture of each kind fails; the same lines inside
 the adapter pass.
 """
 

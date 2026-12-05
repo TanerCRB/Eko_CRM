@@ -1,4 +1,4 @@
-"""EKO-5-01 K-07, runtime half (the draft addendum's section 1, ADR-0006-C27, C28; C-1 A): link,
+"""EKO-5-01 K-07, runtime half (the draft addendum's section 1, ADR-0006-C28, C29; C-1 A): link,
 status, unlink and the worker's check run end to end against a second, fake provider injected in
 the tests' own wiring, with no outbound connection; and no request names a provider.
 

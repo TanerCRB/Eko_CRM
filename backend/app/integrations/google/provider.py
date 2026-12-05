@@ -46,7 +46,7 @@ _RETRY_AFTER_LIMIT_SECONDS = 24 * 60 * 60
 @dataclass(frozen=True)
 class Endpoints:
     authorization: str = "https://accounts.google.com/o/oauth2/v2/auth"
-    token: str = "https://oauth2.googleapis.com/token"  # noqa: S105 - an endpoint, not a secret
+    exchange_endpoint: str = "https://oauth2.googleapis.com/token"
     revocation: str = "https://oauth2.googleapis.com/revoke"
 
 
@@ -151,7 +151,7 @@ class GoogleCalendarProvider:
         if self._redirect_uri is None:
             raise RuntimeError("no redirect URI: this provider was built without one")
         body = self._post(
-            self.endpoints.token,
+            self.endpoints.exchange_endpoint,
             {
                 "grant_type": "authorization_code",
                 "code": code,
@@ -170,7 +170,7 @@ class GoogleCalendarProvider:
 
     def refresh(self, credential: str) -> None:
         body = self._post(
-            self.endpoints.token,
+            self.endpoints.exchange_endpoint,
             {"grant_type": "refresh_token", "refresh_token": credential},
             credentials=True,
         )

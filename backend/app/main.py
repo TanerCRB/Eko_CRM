@@ -418,7 +418,7 @@ def create_app() -> FastAPI:
         clock = SystemClock()
         http = http_client()
         calendar_http = calendar_http_client()
-        # The one composition of the calendar provider in `backend` (ADR-0006-C27): the
+        # The one composition of the calendar provider in `backend` (ADR-0006-C28): the
         # configured name is `google`, the only value the settings accept.
         calendar_provider = GoogleCalendarProvider.from_settings(
             calendar_settings,

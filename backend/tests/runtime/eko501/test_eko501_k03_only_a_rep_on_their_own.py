@@ -1,4 +1,4 @@
-"""EKO-5-01 K-03 (ADR-0006 *Who links*; the draft addendum's C29, Q-A6 A; Q-G3 A; C-3 A): only a
+"""EKO-5-01 K-03 (ADR-0006 *Who links*; the draft addendum's C30, Q-A6 A; Q-G3 A; C-3 A): only a
 `rep` acts on a link, only on their own, and another rep's link is indistinguishable from none.
 
 An administrator-only caller is refused by the CRM gate already (capabilities row 39); the narrow

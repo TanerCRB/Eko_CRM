@@ -1,5 +1,5 @@
 """The provider-neutral calendar-provider interface (EKO-5-01; the ADR-0006 addendum draft of
-EKO-5-01, section 1, ADR-0006-C27; G-5 A, Q-A1 A).
+EKO-5-01, section 1, ADR-0006-C28; G-5 A, Q-A1 A).
 
 Services, the worker's job code and the API depend on this module only. It declares linking (the
 authorization request and the code exchange), the refresh that checks a link, the revocation, and
