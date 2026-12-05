@@ -2355,3 +2355,16 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   128 and 129) and the reminders scope (row 136), the sensitive-paths rows for
   `backend/app/data/customers.py` and `backend/app/auth/gate.py` and the sentence for
   `backend/app/domain/ownership.py` are in this documentation PR.
+
+- [ ] **EKO-3-13** — Close the reopen-versus-reassignment race on actions and refresh reminders after a reassignment (#330).
+  *Done when:* server and frontend tests prove: a rep's reopen of a Done or Cancelled action racing
+  a reassignment of its customer never leaves an open action owned by the previous rep on a
+  customer the new rep owns (deterministic race test; contrast: a rep still cannot change an
+  action on a customer it does not own, answered as for one that does not exist); reassignment
+  moves exactly what ADR-0003-C52 says and adds no history row; after an accepted reassignment by
+  a caller holding rep and manager the reminders count and list are re-read without a reload, and
+  a refused reassignment or a manager without rep triggers no read; no Google call is made.
+  **Out of scope (explicit):** general concurrent-edit conflicts; races of a reassignment with
+  visit or note writes; live reminders for other users; repair of rows already produced by the
+  race; reassignment history and notifications; changes to the reassignment contract.
+  After EKO-3-07 and EKO-4-05.
