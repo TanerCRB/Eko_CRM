@@ -18,6 +18,11 @@ scope and the owner-and-author condition. Only when a write wrote nothing is the
 the same scope. Every write is read back under its scope before the commit, so a write that cannot
 be read back is rolled back (the EKO-4-08 pattern).
 
+A create, a status change and an edit first lock their customer's row `FOR KEY SHARE`, so a
+reassignment holding it `FOR UPDATE` makes them wait, and their scoped statement, started after the
+lock is granted, judges the committed owner (the creates clause of the EKO-3-07 addendum;
+ADR-0003-C54). The lock is their first, in the order of ADR-0003-C51.
+
 The one write that selects actions by their customer is the cancellation an archive makes
 (EKO-4-06, ADR-0003-C51): statements that commit nothing, run in the archive's transaction by
 `app.data.customers`, under the action scope without C48's owner condition.
@@ -456,7 +461,8 @@ class ActionStore:
         statuses the target may be reached from, all together; then its status change, from the
         status that statement replaced, in the same transaction. Nothing but the status is
         written to the action. `MISSING`, `NOT_PERMITTED` or `TRANSITION` when it wrote nothing,
-        in that order of precedence (ADR-0003-C48, Q-C A)."""
+        in that order of precedence (ADR-0003-C48, Q-C A). The action's customer is locked first
+        (ADR-0003-C54), so a reassignment of it in flight is waited for, never written past."""
         conditions = [
             ActionRow.id == action_id,
             _in_scope(scope),
@@ -465,6 +471,17 @@ class ActionStore:
         if changer.owner_only:
             conditions.append(ActionRow.owner_subject == changer.subject)
         with self._connection() as connection:
+            # ADR-0003-C54: the customer is found by identifier alone only to pick the row to
+            # lock; the scoped statement below, started after the lock, decides the answer.
+            customer_id = connection.execute(
+                select(ActionRow.customer_id).where(ActionRow.id == action_id)
+            ).scalar_one_or_none()
+            if customer_id is not None:
+                connection.execute(
+                    select(CustomerRow.id)
+                    .where(CustomerRow.id == customer_id)
+                    .with_for_update(read=True, key_share=True)
+                )
             replaced: Row[Any] | None = connection.execute(
                 update(ActionRow)
                 .where(*conditions)
@@ -500,8 +517,20 @@ class ActionStore:
     ) -> Action | NotWritten:
         """The action's description and due date, written by one `UPDATE` that selects the action
         by identifier under the action scope with its owner and its author both the editor
-        (ADR-0003-C49). Nothing else is written and no status change is recorded."""
+        (ADR-0003-C49). Nothing else is written and no status change is recorded. The action's
+        customer is locked first, as for a status change (ADR-0003-C54)."""
         with self._connection() as connection:
+            # ADR-0003-C54: the customer is found by identifier alone only to pick the row to
+            # lock; the scoped statement below, started after the lock, decides the answer.
+            customer_id = connection.execute(
+                select(ActionRow.customer_id).where(ActionRow.id == action_id)
+            ).scalar_one_or_none()
+            if customer_id is not None:
+                connection.execute(
+                    select(CustomerRow.id)
+                    .where(CustomerRow.id == customer_id)
+                    .with_for_update(read=True, key_share=True)
+                )
             written = connection.execute(
                 update(ActionRow)
                 .where(
@@ -528,8 +557,9 @@ def _unchanged(
     """Why a scoped status change wrote nothing, asked under the same scope in the same
     transaction: outside it the action is missing whatever its owner or status (scope first);
     inside it, a caller the owner condition refuses is not permitted (permission before the
-    transition, Q-C A); otherwise only the stored status failed. The owner never changes, so this
-    is judged on what the refused statement saw."""
+    transition, Q-C A); otherwise only the stored status failed. Only a reassignment changes an
+    action's owner or its customer's, and it waits for the customer lock this transaction holds,
+    so this is judged on what the refused statement saw."""
     owned = connection.execute(
         select(ActionRow.owner_subject == changer.subject).where(
             ActionRow.id == action_id, _in_scope(scope)

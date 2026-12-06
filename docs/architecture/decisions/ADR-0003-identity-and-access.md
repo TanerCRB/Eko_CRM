@@ -1941,3 +1941,50 @@ with the changes above.
 | ADR-0003-C44 (restated) | As ADR-0003-C44 of 2026-11-28, its planted-visit clause reading "a caller holding `rep` without `manager` changes only visits whose `owner_subject` is its subject and whose customer it owns; on a visit it owns of a customer another subject owns, and on a visit of a customer it owns that another subject owns, it gets 403 `{"detail":"not permitted"}` and nothing changes"; every other clause unchanged. |
 | ADR-0003-C45 (restated) | As ADR-0003-C45 of 2026-11-30, its read clause reading "every note read and list answers a caller holding `rep` without `manager` exactly the notes of the customers it owns, of every author, and the notes it authored on visits it owns" and its visit-note create clause also requiring that the caller owns the visit's customer, with 403 `{"detail":"not permitted"}` for a visit it can read but whose customer it does not own; every other clause unchanged. |
 | ADR-0003-C46 (restated) | As ADR-0003-C46 of 2026-11-30, with the clause added: "the author of a note it can read only as the author of a note on a visit it owns, on a customer it does not own, gets 403 `{"detail":"not permitted"}` and the note is byte-equal"; every other clause unchanged. |
+
+### 2026-12-05 — A status change or edit of an action waits for a reassignment of its customer
+
+**Status:** Accepted 2026-12-05 (gate 1 of EKO-3-13, Issue #330).
+
+**What it adds.** The addendum of 2026-12-03 on reassignment has a create that names a customer
+take `FOR KEY SHARE` on that customer's row. ADR-0003-C48 and C49 apply the scope and the owner
+in the statement that writes an action. From this date:
+
+- A status change and an edit of an action named by identifier take `FOR KEY SHARE` on the row
+  of that action's customer, for every caller, before the statement that judges the scope, the
+  owner and the stored status, in the transaction that writes the action. A reassignment, which
+  holds the row `FOR UPDATE`, makes the write wait, and the owner is judged on the committed row.
+- The customer is found from the action's identifier alone. An action's customer never changes,
+  so that lookup decides only which row is locked, never an answer. The answer is decided by the
+  scoped writing statement, as ADR-0003-C48 and C49 require. An identifier that names no action
+  takes no lock.
+- A caller holding `rep` without `manager` whose action's customer has moved away from it gets
+  the missing-action answer, and nothing is written.
+- The customer lock is the write's first lock, in the order of ADR-0003-C51.
+- For a caller holding `manager` the wait changes no answer; ADR-0003-C48 is unchanged.
+- No route, request or answer changes. No function is added to the closed system-read list. No
+  operation is added to the session-exempt, role-free or non-CRM lists.
+
+**New control ADR-0003-C54** (table below). This adds a rule and restates none, so it is not a
+deviation. ADR-0003-C47, C48, C49, C51, C52 and C53 and the clause of 2026-12-03 on creates are
+unchanged.
+
+**Numbering.** This addendum is appended after the addendum of 2026-12-03 on reassigning
+customers (ADR-0003-C52 and C53), whose gate-3 documentation PR was merged first and whose
+ADR-0003-C53 was the last control appended; it keeps the number C54 that the draft, the
+EKO-3-13 code and its tests use.
+
+**Why.** CUS-10 and ADR-0003-C52 leave a Done or Cancelled action with its owner when its customer
+moves. A reopen or an edit that judged the customer's owner on a snapshot taken before the move
+committed could leave an open action with the previous rep on the new owner's customer, outside
+every reminders answer (ADR-0003-C50), which the new owner may not change and only a manager may
+close (the Reviewer's R-01 at `f848a96` on #318). The addendum of 2026-12-03 closed the same shape
+for creates. Approved by the human at gate 1 of EKO-3-13 on 2026-12-05 (Issue #330: G-1 B′,
+G-2 B and G-3 A, after C-1 A in the clarification round); the text is that of
+[`EKO-3-13-action-writes-wait-for-reassignment-adr0003-addendum-draft-2026-12-05.md`](EKO-3-13-action-writes-wait-for-reassignment-adr0003-addendum-draft-2026-12-05.md).
+
+**ADR-0003-C54.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0003-C54 | Setup: rep A's customers X and Y; on X a future visit, and a Done, a Cancelled and a To do action that A owns and authored. While a reassignment of X to rep B holds X uncommitted (after its writes, and separately before its action statement), rep A's status change of the Done and of the Cancelled action to To do and to In progress, its status change of the To do action to In progress, and its edit of each action, sent after the reassignment took X and completed after it commits, are each answered equal to the same request on a well-formed identifier that exists nowhere (status, body, headers other than `Eko-Correlation-Id`); afterwards every action of X and its history are byte-equal to their state right after the reassignment, and no action of X in To do or In progress is owned by A; the same requests while the reassignment holds Y instead are accepted without waiting; no request is answered 5xx or ends in a deadlock (SQLSTATE 40P01), and no status change or edit adds a transfer mark or opens an outbound connection; the C51 archive tests and the C52 reassignment tests pass unchanged; taking the customer lock after the action statement, taking it on the action row instead, or judging the scope or the owner on values read before the lock was granted, fails a test. |

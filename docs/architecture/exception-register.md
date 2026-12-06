@@ -192,3 +192,7 @@ Accepted at gate 2 of EKO-3-12 in [PR #291](https://github.com/TanerCRB/Eko_CRM/
 Accepted at gate 2 of EKO-4-08 in [PR #300](https://github.com/TanerCRB/Eko_CRM/pull/300):
 
 - Exception EKO-4-08/M-EKO408-23 — owner: @TanerCRB — reason: removing `key={next.id}` on `NextVisit` is an equivalent mutation, because after the fix the next-visit card's subtree holds no per-visit state, so the key guards nothing observable and no test can kill it; accepted 2026-12-01 — blocks again: 2027-06-01
+
+Accepted at gate 2 of EKO-3-13 in [PR #332](https://github.com/TanerCRB/Eko_CRM/pull/332) (decided by the human on 2026-12-06, recorded on #330); the mutation is M-EKO-3-13-11 of the capability register's mutation table, and F07 (M-EKO-3-13-28), not accepted as an exception, was killed by QA round 3:
+
+- Exception EKO-3-13/M07a — owner: @TanerCRB — reason: equivalent mutation; dropping the `is not None` guard locks `WHERE customer.id IS NULL`, which matches no row because the primary key is never NULL, so answers and lock set are identical; accepted at gate 2 on 2026-12-06 following EKO-1-24/M5 — blocks again: 2027-03-06
