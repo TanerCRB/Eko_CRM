@@ -8,6 +8,7 @@ import { pageNavigation } from "../../../src/api/navigation";
 import type { RepList } from "../../../src/api/reps";
 import { RemindersProvider } from "../../../src/features/actions/RemindersProvider";
 import { SessionContext } from "../../../src/features/session/sessionContext";
+import { messages } from "../../../src/i18n/pl";
 import { action } from "../../support/actions-http";
 import { REMINDERS_URL, deferredReply, reminders, type AppReply } from "../../support/reminders-http";
 
@@ -34,7 +35,11 @@ const KOWAL = {
 
 const due = action({ description: "Zaległy telefon do Kowala" });
 
-type Reply = { status: 204 } | { status: 403 | 404 | 422 | 500; body: unknown } | "network";
+type Reply = { status: 204 } | { status: 403 | 404 | 409 | 422 | 500; body: unknown } | "network";
+
+// The server's answer when the target may not own customers: a 409 with this exact detail
+// (frontend/src/api/customers.ts, TARGET_REFUSED_DETAIL); any other 409 reads as "failed".
+const TARGET_REFUSED: Reply = { status: 409, body: { detail: "target not accepted" } };
 
 beforeAll(async () => {
   await import("../../../src/features/Klienci");
@@ -176,6 +181,7 @@ describe.each(callers)("K-05/K-06: an accepted reassignment re-reads the reminde
 
   const refusals: [string, Reply][] = [
     ["403", { status: 403, body: { detail: "x" } }],
+    ["409 (target refused)", TARGET_REFUSED],
     ["422", { status: 422, body: { detail: [] } }],
     ["404", { status: 404, body: { detail: "x" } }],
     ["500", { status: 500, body: { detail: "x" } }],
@@ -197,10 +203,35 @@ describe.each(callers)("K-05/K-06: an accepted reassignment re-reads the reminde
     expect(reads()).toBe(1);
     expect(badge()).toBe("1");
   });
+
+  // QA (EKO-3-13, round 2): the target-refused 409 is its own branch (`targetRefused`), not the
+  // generic failure; the alert proves the case reached it, so a re-read added to that branch alone
+  // turns this red (QA mutation M-EKO-3-13-F06).
+  it("answered 409 target refused: the target-refused alert, no reminders read, the badge keeps the first answer", async () => {
+    const { reads, posts } = stub(() => Promise.resolve(TARGET_REFUSED), served(reminders(due), reminders()));
+    const user = await open(roles, P.name);
+    await vi.waitFor(() => {
+      expect(badge()).toBe("1");
+    });
+
+    await confirm(user);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(messages.customer.reassignTargetRefused);
+    expect(posts()).toBe(1);
+    await settle();
+    expect(reads()).toBe(1);
+    expect(badge()).toBe("1");
+  });
 });
 
 describe("K-05 edges", () => {
-  it("a second confirm while the first is in flight sends one reassignment and at most one extra read", async () => {
+  // QA (EKO-3-13, round 2): the user really tries a second confirm while the first is held: a fast
+  // double click on the confirm button, then Enter and a click on the button that opens the dialog
+  // (focus returns there). Each user input is its own browser task and React commits in between, so
+  // the dialog is gone and the opener disabled before the second input lands; this is what stops a
+  // second reassignment. The `inFlight` ref behind it is only reached by two confirms in one task,
+  // which no user input produces (QA round 2, M-EKO-3-13-F07: equivalent for every user path).
+  it("a second confirm while the first is in flight sends one reassignment and one extra read", async () => {
     const gate = deferredReply();
     const { reads, posts } = stub(
       async () => {
@@ -213,15 +244,29 @@ describe("K-05 edges", () => {
     await vi.waitFor(() => {
       expect(badge()).toBe("1");
     });
-    await confirm(user);
-    expect(screen.getByRole("button", { name: OPEN_DIALOG })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: OPEN_DIALOG }));
+    const dialog = await screen.findByRole("dialog");
+    await user.dblClick(within(dialog).getByRole("button", { name: CONFIRM }));
+    await vi.waitFor(() => {
+      expect(posts()).toBe(1);
+    });
+
+    const opener = screen.getByRole("button", { name: OPEN_DIALOG });
+    expect(opener).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await user.click(opener);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(opener).toBeDisabled();
+    await settle();
+    expect(posts()).toBe(1);
+
     gate.resolve({ status: 200, body: { count: 0, items: [] } }); // value unused: only releases the held POST
     await vi.waitFor(() => {
       expect(badge()).toBeNull();
     });
     await settle();
     expect(posts()).toBe(1);
-    expect(reads()).toBeLessThanOrEqual(2);
+    expect(reads()).toBe(2);
   });
 
   it("a reminders read still in flight when the reassignment is accepted does not overwrite the later read's answer", async () => {
@@ -283,11 +328,12 @@ describe.each(callers)("K-07 (QA): a reassignment requests nothing but its own a
     );
   });
 
-  it("refused 403: the reassignment alone, nothing else", async () => {
-    const { calls, posts } = stub(
-      () => Promise.resolve({ status: 403, body: { detail: "x" } }),
-      served(reminders(due), reminders()),
-    );
+  const refused: [string, Reply][] = [
+    ["403", { status: 403, body: { detail: "x" } }],
+    ["409 target refused", TARGET_REFUSED],
+  ];
+  it.each(refused)("refused %s: the reassignment alone, nothing else", async (_name, reply) => {
+    const { calls, posts } = stub(() => Promise.resolve(reply), served(reminders(due), reminders()));
     const user = await open(roles, P.name);
     await vi.waitFor(() => {
       expect(badge()).toBe("1");
