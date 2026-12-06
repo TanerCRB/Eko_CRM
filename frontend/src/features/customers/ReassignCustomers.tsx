@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { REASSIGN_MAX_CUSTOMERS, reassignCustomers, type CustomerSummary } from "../../api/customers";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { useRemindersWritten } from "../actions/remindersContext";
 import { messages } from "../../i18n/pl";
 import type { OwnerOption } from "./ownerOptions";
 
@@ -38,6 +39,7 @@ export function ReassignCustomers({ selected, options, onReassigned }: ReassignC
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const inFlight = useRef(false);
+  const remindersWritten = useRemindersWritten();
 
   const offered = options ?? [];
   const chosen = offered.find((option) => option.subject === target);
@@ -60,6 +62,8 @@ export function ReassignCustomers({ selected, options, onReassigned }: ReassignC
     setPending(false);
     if (result.kind === "reassigned") {
       setNotice({ kind: "status", text: messages.customer.reassigned(selected.length) });
+      // Every accepted reassignment may change whose actions are due, whoever it involves (EKO-3-13).
+      remindersWritten();
       onReassigned();
       return;
     }
