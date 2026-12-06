@@ -223,7 +223,7 @@ describe("K-06 and K-01: a callback without both values, or with an error, sends
     ["server_error", "Łączenie nie zostało dokończone. Możesz spróbować ponownie.", "Nie wyrażono zgody na dostęp do Kalendarza Google."],
     [null, "Łączenie nie zostało dokończone. Możesz spróbować ponownie.", "Nie wyrażono zgody na dostęp do Kalendarza Google."],
   ])("with error=%s the error_description is never shown, only the fixed message for the code", async (error, shown, notShown) => {
-    const description = 'Zadzwoń pod 600-000-000 <img src=x onerror="window.__eko501=1"><b>Odmowa</b>';
+    const description = 'ATTACKER-TEXT-MARKER <img src=x onerror="window.__eko501=1"><b>Odmowa</b>';
     const query = new URLSearchParams({ error_description: description });
     if (error !== null) {
       query.set("error", error);
@@ -235,7 +235,7 @@ describe("K-06 and K-01: a callback without both values, or with an error, sends
     expect(await within(main).findByText(DID_NOT_HAPPEN)).toBeVisible();
     expect(within(main).getByText(shown)).toBeVisible();
     expect(within(main).queryByText(notShown)).toBeNull();
-    expect(main.textContent).not.toContain("600-000-000");
+    expect(main.textContent).not.toContain("ATTACKER-TEXT-MARKER");
     expect(main.textContent).not.toContain("Odmowa");
     expect(main.textContent).not.toContain("Odpowiedź Google");
     expect(main.querySelector("img")).toBeNull();
