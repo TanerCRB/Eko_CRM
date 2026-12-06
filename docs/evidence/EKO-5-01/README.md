@@ -6,7 +6,8 @@ recorded here is synthetic. A local run proves nothing about a shared or product
 | File | What it records | State |
 |---|---|---|
 | [`composition-settings-2026-12-04.md`](composition-settings-2026-12-04.md) | `backend` and `worker` start with the four calendar settings, each refuses to start without one, and no other service or container holds them. | Recorded, synthetic values only. |
-| This file, [*G-3: the real-Google consent run*](#g-3-the-real-google-consent-run-to-be-run) | The procedure for the dated run against the human's Google Cloud testing project. | **To be run.** It needs the frontend callback page. |
+| This file, [*G-3: the real-Google consent run*](#g-3-the-real-google-consent-run-recorded) | The procedure for the dated run against the human's Google Cloud testing project. | Procedure. |
+| [`google-consent-2026-12-06.md`](google-consent-2026-12-06.md) | G3-1..G3-4 run against the real Google client with one consumer Gmail test account: exactly `calendar.events.owned` granted and shown (ADR-0006 *Scope* / A-4 settled), relink gives a new refresh token, unlink revokes at Google, a revoked grant reaches the reconnect notice. | **Recorded** 2026-12-06. |
 
 ## The local environment file with the real Google values
 
@@ -224,13 +225,18 @@ this file, and do not run `cat .env.eko-dev`: both print every value.
    file), and stop the composition with `docker compose --env-file .env.eko-dev --profile dev down`.
    Delete the client secret in the Google Cloud project whenever it may have been exposed.
 
-## G-3: the real-Google consent run (to be run)
+<a id="g-3-the-real-google-consent-run-to-be-run"></a>
 
-**State: not run.** It needs the frontend callback page `/google-link/callback`, which
-`developer-frontend` is building in parallel. Until that page exists, Google's redirect lands on
-a route the SPA does not serve, and `POST /api/calendar-link/complete` is never called.
+## G-3: the real-Google consent run (recorded)
 
-When it is run, the record goes to `docs/evidence/EKO-5-01/google-consent-<date>.md` with the
+**State: recorded** on 2026-12-06 in
+[`google-consent-2026-12-06.md`](google-consent-2026-12-06.md), at the code of verified commit
+`49ec25b` (composition built from `f4f9200`). G3-1 settles ADR-0006 *Scope* / A-4: Google granted
+exactly `https://www.googleapis.com/auth/calendar.events.owned` for a private Gmail primary
+calendar, and the consent screen listed only that permission. The procedure below is kept for a
+rerun.
+
+A rerun's record goes to `docs/evidence/EKO-5-01/google-consent-<date>.md` with the
 date, the commit SHA (`git rev-parse HEAD`), each command or step below, and what was observed. It
 holds no e-mail address, account name, token, code, `state`, client id or client secret. The Gmail
 test account is written `<test account>`, and the rep `<synthetic rep>`.
