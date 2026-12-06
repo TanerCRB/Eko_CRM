@@ -91,13 +91,134 @@ this file, and do not run `cat .env.eko-dev`: both print every value.
    grep -q '^GOOGLE_OAUTH_CLIENT_ID=.*\.apps\.googleusercontent\.com$' .env.eko-dev && echo real-client-id
    ```
 
-5. **Start the development profile with it**, as in the README, with this file in place of
-   `../eko-dev.env`:
+5. **Start the development profile with it, Keycloak last.** Every service except `keycloak`
+   comes up first; then the bootstrap script starts Keycloak for the first time itself:
 
    ```bash
-   docker compose --env-file .env.eko-dev --profile dev up --build --wait
-   bash scripts/keycloak-bootstrap.sh .env.eko-dev
+   docker compose --env-file .env.eko-dev --profile dev down -v --remove-orphans   # only if a run already started keycloak
+   docker compose --env-file .env.eko-dev --profile dev build keycloak
+   docker compose --env-file .env.eko-dev --profile dev up --build --wait \
+     proxy frontend backend migrate worker postgres backup mailcatcher
+   bash scripts/keycloak-bootstrap.sh .env.eko-dev                                # ends with "public listener open", exit 0
    ```
+
+   This is the order the runtime harness uses (`prepare` and then `run_bootstrap` in
+   `backend/tests/runtime/keycloak_client.py`). **Do not run a plain `up` of every service before
+   the first bootstrap.** A plain `up` starts `keycloak` without `KC_BOOTSTRAP_ADMIN_*`, because
+   `compose.yaml` does not pass them. Keycloak then creates the master realm on the empty
+   database with no temporary administrator. Keycloak creates that administrator only when it
+   creates the master realm, so the bootstrap's later restart with `KC_BOOTSTRAP_ADMIN_*` adds
+   none. The bootstrap then fails with `Keycloak POST /realms/master/protocol/openid-connect/token:
+   HTTP 400` (`invalid_grant`). Recovery: `down -v` and the sequence above. After the first
+   successful bootstrap, a plain `up` plus a rerun of the bootstrap is the supported restart path:
+   the script detects the existing volume.
+
+5a. **Create the synthetic rep** `eko501-rep`, with the client role `rep` of `eko-backend`. This
+   follows `Realm.create_account` in `backend/tests/runtime/eko202_live.py`: the break-glass
+   account creates the user through Keycloak's admin API, from inside the `backend` container.
+   Pick a password at least 12 characters long (the realm's policy), keep it in a file outside
+   the repository, and pass it by name only:
+
+   ```bash
+   printf 'Eko501-%s\n' "$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')" > ../eko501-rep-password.txt
+   ( set -a; . ./.env.eko-dev; set +a
+     export EKO501_REP_PASSWORD="$(tr -d '\r\n' < ../eko501-rep-password.txt)"
+     docker compose --env-file .env.eko-dev --profile dev exec -T \
+       -e EKO112_BREAKGLASS_ONE_PASSWORD -e EKO501_REP_PASSWORD backend python - <<'PY'
+   """Create (or reset) one synthetic rep in realm `eko`, holding the `rep` role of client
+   `eko-backend`, through the master break-glass account, the way tests/runtime/eko202_live.py does.
+
+   Runs inside the backend container (Keycloak at http://keycloak:8080). Reads the break-glass
+   password and the rep's password from its environment; prints status words only, never a value.
+   """
+
+   import os
+   import sys
+
+   import httpx
+
+   BASE = "http://keycloak:8080"
+   USERNAME = "eko501-rep"
+   BREAKGLASS = "eko112-breakglass-one"
+
+
+   def main() -> int:
+       with httpx.Client(base_url=BASE, timeout=20) as http:
+           token_answer = http.post(
+               "/realms/master/protocol/openid-connect/token",
+               data={
+                   "grant_type": "password",
+                   "client_id": "admin-cli",
+                   "username": BREAKGLASS,
+                   "password": os.environ["EKO112_BREAKGLASS_ONE_PASSWORD"],
+               },
+           )
+           print("master token:", token_answer.status_code)
+           if token_answer.status_code != 200:
+               return 1
+           headers = {"Authorization": "Bearer " + token_answer.json()["access_token"]}
+           admin = "/admin/realms/eko"
+           found = http.get(
+               f"{admin}/users", params={"username": USERNAME, "exact": "true"}, headers=headers
+           ).json()
+           if not found:
+               created = http.post(
+                   f"{admin}/users",
+                   headers=headers,
+                   json={
+                       "username": USERNAME,
+                       "email": f"{USERNAME}@example.org",
+                       "firstName": "EKO501",
+                       "lastName": "Synthetic Rep",
+                       "enabled": True,
+                       "emailVerified": True,
+                   },
+               )
+               print("create user:", created.status_code)
+               found = http.get(
+                   f"{admin}/users", params={"username": USERNAME, "exact": "true"}, headers=headers
+               ).json()
+           else:
+               print("create user: already exists")
+           user_id = found[0]["id"]
+           reset = http.put(
+               f"{admin}/users/{user_id}/reset-password",
+               headers=headers,
+               json={"type": "password", "value": os.environ["EKO501_REP_PASSWORD"], "temporary": False},
+           )
+           print("set password:", reset.status_code)
+           [client] = http.get(
+               f"{admin}/clients", params={"clientId": "eko-backend"}, headers=headers
+           ).json()
+           role = http.get(f"{admin}/clients/{client['id']}/roles/rep", headers=headers).json()
+           mapped = http.post(
+               f"{admin}/users/{user_id}/role-mappings/clients/{client['id']}",
+               headers=headers,
+               json=[role],
+           )
+           print("map client role rep:", mapped.status_code)
+           held = http.get(
+               f"{admin}/users/{user_id}/role-mappings/clients/{client['id']}", headers=headers
+           ).json()
+           print("client roles held:", sorted(r["name"] for r in held))
+           ok = reset.status_code == 204 and mapped.status_code == 204
+       return 0 if ok else 1
+
+
+   if __name__ == "__main__":
+       sys.exit(main())
+   PY
+   )
+   ```
+
+   Expected output: `master token: 200`, `create user: 201` (or `already exists`),
+   `set password: 204`, `map client role rep: 204`, `client roles held: ['rep']`. A rerun resets
+   the password and keeps the role.
+
+   **First login:** at `https://localhost:8443/`, sign in as `eko501-rep` with that password.
+   The realm's browser flow requires a one-time code, so Keycloak first shows its one-time-code
+   set-up page. Scan it with an authenticator app (synthetic account; a personal app is fine),
+   enter the code, and the SPA opens as the rep. Later logins ask for the password and a code.
 
 6. **When the run is over**, delete the file or put the synthetic values back (step 1 into a new
    file), and stop the composition with `docker compose --env-file .env.eko-dev --profile dev down`.
@@ -123,7 +244,8 @@ test account is written `<test account>`, and the rep `<synthetic rep>`.
   `https://www.googleapis.com/auth/calendar.events.owned`, and no other.
 - `.env.eko-dev` is prepared as above, and the composition and Keycloak bootstrap are running from
   it at the commit under test. The frontend's callback page is part of that commit.
-- A synthetic Keycloak account `<synthetic rep>` with the realm role `rep` exists and can log in.
+- The synthetic account `eko501-rep` (step 5a; the client role `rep` of `eko-backend`) exists and
+  has enrolled its one-time code.
 - Personal data: synthetic only (DPIA-google-calendar.md). The `<test account>` calendar holds no
   real appointments, and this run reads and writes no event.
 
