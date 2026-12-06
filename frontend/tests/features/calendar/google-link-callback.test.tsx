@@ -216,16 +216,28 @@ describe("K-06 and K-01: a callback without both values, or with an error, sends
     ]);
   });
 
-  it("Google's error_description is rendered as text, never as markup", async () => {
-    const description = '<img src=x onerror="window.__eko501=1"><b>Odmowa</b>';
-    open(
-      `${CALLBACK}?error=access_denied&error_description=${encodeURIComponent(description)}`,
-      linkState("not_linked"),
-    );
+  // B-01: `error_description` is free text anyone can put into a link sent to a rep, so it is
+  // never shown; the fixed message is chosen by the `error` code alone.
+  it.each([
+    ["access_denied", "Nie wyrażono zgody na dostęp do Kalendarza Google.", "Łączenie nie zostało dokończone. Możesz spróbować ponownie."],
+    ["server_error", "Łączenie nie zostało dokończone. Możesz spróbować ponownie.", "Nie wyrażono zgody na dostęp do Kalendarza Google."],
+    [null, "Łączenie nie zostało dokończone. Możesz spróbować ponownie.", "Nie wyrażono zgody na dostęp do Kalendarza Google."],
+  ])("with error=%s the error_description is never shown, only the fixed message for the code", async (error, shown, notShown) => {
+    const description = 'Zadzwoń pod 600-000-000 <img src=x onerror="window.__eko501=1"><b>Odmowa</b>';
+    const query = new URLSearchParams({ error_description: description });
+    if (error !== null) {
+      query.set("error", error);
+    }
+    open(`${CALLBACK}?${query.toString()}`, linkState("not_linked"));
 
     await screen.findByRole("heading", { level: 1, name: "Kalendarz Google" });
     const main = screen.getByRole("main");
-    expect(await within(main).findByText(description, { exact: false })).toBeVisible();
+    expect(await within(main).findByText(DID_NOT_HAPPEN)).toBeVisible();
+    expect(within(main).getByText(shown)).toBeVisible();
+    expect(within(main).queryByText(notShown)).toBeNull();
+    expect(main.textContent).not.toContain("600-000-000");
+    expect(main.textContent).not.toContain("Odmowa");
+    expect(main.textContent).not.toContain("Odpowiedź Google");
     expect(main.querySelector("img")).toBeNull();
     expect(main.querySelector("b")).toBeNull();
     expect((window as unknown as Record<string, unknown>)["__eko501"]).toBeUndefined();

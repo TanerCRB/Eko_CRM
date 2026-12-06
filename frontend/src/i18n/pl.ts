@@ -428,7 +428,7 @@ export const messages = {
     completed: "Kalendarz Google został połączony.",
     notCompleted: "Nie połączono Kalendarza Google.",
     notCompletedExplanation: "Łączenie nie zostało dokończone. Możesz spróbować ponownie.",
-    providerSaid: (description: string) => `Odpowiedź Google: ${description}`,
+    consentRefused: "Nie wyrażono zgody na dostęp do Kalendarza Google.",
     toScreen: "Przejdź do ustawień Kalendarza Google",
     noticeTitle: "Połącz ponownie Kalendarz Google",
     noticeBody:

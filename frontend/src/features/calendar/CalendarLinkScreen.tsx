@@ -28,9 +28,8 @@ export function CalendarLinkScreen() {
     void unlink().then((result) => {
       inFlight.current = false;
       setUnlinking(result);
-      if (result.kind === "unlinked") {
-        status?.changed();
-      }
+      // A failed answer does not mean nothing changed: the server may already read "not linked".
+      status?.changed();
     });
   };
 

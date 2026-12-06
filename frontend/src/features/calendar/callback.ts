@@ -8,12 +8,14 @@ type Completion = ReturnType<typeof completeLink>;
 // a remount) sends one request.
 export type LinkCallback =
   | { kind: "returned"; complete: () => Completion }
-  | { kind: "notReturned"; errorDescription: string | null };
+  | { kind: "notReturned"; consentRefused: boolean };
 
 // Run once at page start, before anything is rendered or sent: the address bar is replaced by
 // the bare callback path, so `code` and `state` stay in this closure only. They reach no history
 // entry, no login `return_to` and no storage (K-06; ADR-0006 *Binding*, step 3). With `error`, or
 // without both values, nothing is ever sent (A-02 of the backend: the transaction is purged).
+// Only the `error` code is read: `error_description` is free text anyone can put into a link
+// sent to a rep, so it is never kept or shown (B-01).
 export function takeLinkCallback(location: Location, history: History): LinkCallback | null {
   if (location.pathname !== LINK_CALLBACK_PATH) {
     return null;
@@ -23,7 +25,7 @@ export function takeLinkCallback(location: Location, history: History): LinkCall
   const code = query.get("code");
   const state = query.get("state");
   if (query.has("error") || code === null || code === "" || state === null || state === "") {
-    return { kind: "notReturned", errorDescription: query.get("error_description") };
+    return { kind: "notReturned", consentRefused: query.get("error") === "access_denied" };
   }
   let sent: Completion | undefined;
   return {

@@ -28,7 +28,9 @@ addendum 2026-10-29), never from here.
 The link state's CHECK holds `linked`, `access_lost` and `unlinked` only: "held unused" belongs to
 the relink comparison, which EKO-5-02/EKO-5-06 build (G-1 A), and is added then by an expand
 migration that widens the CHECK. The worker polls the queue (it sleeps until the earliest due
-instant, at most 60 s); no LISTEN/NOTIFY is used. Both decided at gate 2 of EKO-5-01 (#328).
+instant, at most 60 s); no LISTEN/NOTIFY is used. Both are the human's implementation decisions
+on Issue #328 of 2026-12-04, before gate 2; polling is recorded in the EKO-5-01 ADR-0006
+addendum draft.
 
 Neither link table is an owned table (the EKO-5-01 addenda, Q-A6 A). Both `owner_subject` columns
 join the reference set of the staff display-name copy in the same release (ADR-0005-C21, Q-A5 A).

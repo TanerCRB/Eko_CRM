@@ -254,3 +254,33 @@ def test_eko501_k05_edge_two_unlinks_at_once_send_one_revocation(links: Links) -
     assert sorted(a.status_code for a in answers) == [200, 200], [a.text for a in answers]
     assert links.double.revoked_tokens() == ["rt-k05-twice"]
     assert link_rows(links.pg) == []
+
+
+@pytest.mark.parametrize("failing", ["end_unlink", "postpone_revocation"])
+def test_eko501_k05_edge_storage_lost_after_the_unlink_began_reads_not_linked(
+    links: Links, monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    """R-02 (fix round 1): the database fails after `begin_unlink` committed. The unlink answers
+    503, and the owner's next status read is "not linked", so a re-read recovers the screen;
+    the token is kept for the worker's revocation job only."""
+    from app.data.calendar_links import CalendarLinkStore
+    from app.data.sessions import StorageUnavailable
+
+    def unavailable(*_: object, **__: object) -> None:
+        raise StorageUnavailable
+
+    rep = links.login(REP_A, ["rep"])
+    linked(links, rep, refresh_token="rt-k05-r02")
+    if failing == "postpone_revocation":
+        links.double.revoke_mode = gd.RATE_LIMIT
+        links.double.retry_after = 120
+    monkeypatch.setattr(CalendarLinkStore, failing, unavailable)
+
+    failed = unlink(rep)
+
+    assert failed.status_code == 503, failed.text[:300]
+    monkeypatch.undo()
+    assert status_of(rep) == NOT_LINKED
+    kept = link_of(links.pg, REP_A)
+    assert kept is not None and kept["state"] == "unlinked" and kept["token"] is not None
+    assert len(job_rows(links.pg)) == 1

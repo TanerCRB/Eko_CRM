@@ -124,6 +124,19 @@ class Links:
     def login(self, subject: str, roles: list[Any]) -> Browser:
         return self.crm.login(subject, roles)
 
+    def worker_jobs(self, key: str = TOKEN_KEY) -> Any:
+        """One `LinkJobs` as the worker holds it across passes: its in-memory state survives
+        between `run_once` calls, which `worker_step` (a new instance per pass) never shows."""
+        from app.core.crypto import Sealer
+        from app.data.calendar_links import CalendarLinkStore
+        from app.services.calendar_link_jobs import LinkJobs
+
+        return LinkJobs(
+            CalendarLinkStore(self.app.state.database),
+            self.app.state.calendar_provider,
+            Sealer(base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))),
+        )
+
     def worker_step(self, key: str = TOKEN_KEY, provider: Any = None) -> float | None:
         """One pass of the worker's calendar jobs at the test's instant; None before it exists."""
         if importlib.util.find_spec("app.services.calendar_link_jobs") is None:

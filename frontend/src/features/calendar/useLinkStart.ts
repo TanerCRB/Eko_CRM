@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { startLink } from "../../api/calendarLink";
 import { pageNavigation } from "../../api/navigation";
 
@@ -11,6 +11,21 @@ export type LinkStartState = { kind: "idle" } | { kind: "starting" } | { kind: "
 export function useLinkStart() {
   const [state, setState] = useState<LinkStartState>({ kind: "idle" });
   const inFlight = useRef(false);
+
+  // Back from the provider's page can restore this page from the back/forward cache with the
+  // start still marked in flight; the start is offered again then (R-01).
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        inFlight.current = false;
+        setState({ kind: "idle" });
+      }
+    };
+    window.addEventListener("pageshow", restored);
+    return () => {
+      window.removeEventListener("pageshow", restored);
+    };
+  }, []);
 
   const start = () => {
     if (inFlight.current) {

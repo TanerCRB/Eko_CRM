@@ -11,13 +11,13 @@ type Outcome =
   | { kind: "completing" }
   | { kind: "linked" }
   | { kind: "refused" | "tryLater" | "unavailable" }
-  | { kind: "notReturned"; errorDescription: string | null };
+  | { kind: "notReturned"; consentRefused: boolean };
 
 function firstOutcome(callback: LinkCallback | null, rep: boolean): Outcome {
   if (callback?.kind === "notReturned") {
     return callback;
   }
-  return callback !== null && rep ? { kind: "completing" } : { kind: "notReturned", errorDescription: null };
+  return callback !== null && rep ? { kind: "completing" } : { kind: "notReturned", consentRefused: false };
 }
 
 // The provider's redirect lands here (ADR-0006 *Binding*, step 3). The address bar was already
@@ -76,10 +76,11 @@ export function LinkCallbackPage({ callback }: { callback: LinkCallback | null }
       {outcome.kind === "notReturned" ? (
         <>
           <p>{messages.calendarLink.notCompleted}</p>
-          <p>{messages.calendarLink.notCompletedExplanation}</p>
-          {outcome.errorDescription === null || outcome.errorDescription === "" ? null : (
-            <p>{messages.calendarLink.providerSaid(outcome.errorDescription)}</p>
-          )}
+          <p>
+            {outcome.consentRefused
+              ? messages.calendarLink.consentRefused
+              : messages.calendarLink.notCompletedExplanation}
+          </p>
         </>
       ) : (
         <p>{messages.calendarLink.startFailed[outcome.kind]}</p>

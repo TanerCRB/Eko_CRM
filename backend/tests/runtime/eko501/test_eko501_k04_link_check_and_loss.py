@@ -164,3 +164,54 @@ def test_eko501_k04_edge_relink_while_access_is_lost_removes_the_notice(links: L
 
     assert status_of(rep) == status_of(other_tab) == LINKED
     assert len(link_rows(links.pg)) == 1
+
+
+@pytest.mark.parametrize("mode", [gd.SERVER_ERROR, gd.RATE_LIMIT, gd.DROP])
+def test_eko501_k04_failed_check_is_not_retried_before_the_check_interval(
+    links: Links, mode: str
+) -> None:
+    """One worker instance across passes, as the running worker holds it: a check that fails
+    without a refusal is not retried until the check interval has passed since that attempt,
+    and the worker's wait is not cut to its minimum for that link (Reviewer gap, fix round 1)."""
+    from app.domain.calendar_link import CHECK_INTERVAL
+    from app.services.calendar_link_jobs import MIN_WAIT_SECONDS
+
+    rep = links.login(REP_A, ["rep"])
+    linked(links, rep)
+    jobs = links.worker_jobs()
+    links.double.refresh_mode = mode
+    links.clock.advance(minutes=2)
+    failed_at = links.clock.now()
+    jobs.run_once(failed_at)
+    assert len(links.double.refreshes()) == 1
+
+    for seconds in (0.0, 1.0, CHECK_INTERVAL.total_seconds() - 1):
+        links.clock.at = failed_at + timedelta(seconds=seconds)
+        wait = jobs.run_once(links.clock.now())
+        assert len(links.double.refreshes()) == 1, seconds
+        assert wait > MIN_WAIT_SECONDS, (seconds, wait)
+
+    links.clock.at = failed_at + CHECK_INTERVAL
+    jobs.run_once(links.clock.now())
+    assert len(links.double.refreshes()) == 2
+    assert status_of(rep) == LINKED
+
+
+def test_eko501_k04_contrast_a_successful_check_also_waits_the_interval(links: Links) -> None:
+    """Contrast: with the same instance, a working check sets the last-used instant and the
+    next refresh comes only after the interval, so the failure case above is not passing
+    merely because nothing is ever re-checked."""
+    from app.domain.calendar_link import CHECK_INTERVAL
+
+    rep = links.login(REP_A, ["rep"])
+    linked(links, rep)
+    jobs = links.worker_jobs()
+    links.clock.advance(minutes=2)
+    first = links.clock.now()
+    jobs.run_once(first)
+    links.clock.at = first + CHECK_INTERVAL - timedelta(seconds=1)
+    jobs.run_once(links.clock.now())
+    assert len(links.double.refreshes()) == 1
+    links.clock.at = first + CHECK_INTERVAL
+    jobs.run_once(links.clock.now())
+    assert len(links.double.refreshes()) == 2

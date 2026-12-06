@@ -157,6 +157,26 @@ What they leave open:
   scope is not personal data; the link transaction's `state`, PKCE verifier and session hash are
   PD-S3 under *What may appear in logs* (never written). No category is added.
 
+### 7. Two readings of the accepted text, recorded from the implementation (ADR-0006; human's implementation decisions 3 and 4 of 2026-12-04 on #328)
+
+These two readings were decided by the human on 2026-12-04 on Issue #328, during implementation.
+They were not decided at gate 1 or gate 2. They are recorded here so that the registry matches the
+artifact.
+
+- **The worker polls the job queue (decision 4).** *Background work* says the queue uses
+  "`LISTEN`/`NOTIFY` to wake the worker". The accepted reading is that the worker polls the queue
+  and `LISTEN`/`NOTIFY` is not built. The bound this gives: at most 60 seconds pass between a job
+  falling due and the worker seeing it. A later task may add `NOTIFY` as a wake-up without
+  changing the queue's contract: the job record, how a job names its record, and the retry
+  schedule it holds. This reading covers the jobs this task creates. *Change detection*'s "reads
+  the queue at least every 10 seconds" and its 15-second bound on the first attempt are unchanged
+  and still bind the visit jobs of EKO-5-02.
+- **The stored link state does not yet admit "held unused" (decision 3).** *Token storage* lists
+  "held unused" among the link states. The constraint on the stored state admits only "linked",
+  "access lost" and "unlinked" until the relink comparison is built (EKO-5-02/EKO-5-06, G-1 A).
+  That task widens the constraint by an expand migration (ADR-0002). *Token storage*'s list of
+  states is unchanged. This task's code never sets "held unused".
+
 ## Assumptions added to *Assumptions about Google* (unproven)
 
 | # | Assumption | Rests on | Rule that depends on it |
@@ -257,6 +277,17 @@ relink during a pending revocation; and the link check's use of the refresh is u
 >   takes the caller's subject as a required parameter with no default. No function is added to
 >   the closed system-read list.
 > - **Assumptions A-22 and A-23** are added to *Assumptions about Google* as the draft states them.
+> - **Reading of *Background work*: the worker polls.** The worker polls the job queue, and
+>   `LISTEN`/`NOTIFY` is not built. At most 60 seconds pass between a job falling due and the
+>   worker seeing it. A later task may add `NOTIFY` as a wake-up without changing the queue's
+>   contract. *Change detection*'s 10-second queue read and its 15-second bound on the first
+>   attempt are unchanged and bind the visit jobs. Decided by the human on 2026-12-04 on Issue
+>   #328 (implementation decision 4), not at gate 2.
+> - **Reading of *Token storage*: "held unused" is not yet a stored state.** Until the relink
+>   comparison is built, the constraint on the stored link state admits only "linked", "access
+>   lost" and "unlinked". The task that builds the comparison widens it by an expand migration.
+>   The list of states is unchanged. Decided by the human on 2026-12-04 on Issue #328
+>   (implementation decision 3), not at gate 2.
 >
 > **New controls ADR-0006-C28..C32** (table below). This adds rules and restates none, so it is
 > not a deviation. Every other rule and control of this decision is unchanged.

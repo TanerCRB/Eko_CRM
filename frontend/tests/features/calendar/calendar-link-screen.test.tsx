@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { pageNavigation } from "../../../src/api/navigation";
@@ -139,6 +139,56 @@ describe("link and relink", () => {
   });
 });
 
+// R-01: a started link leaves this page for Google. Back can restore the page from the
+// back/forward cache with its memory intact, and the start must be offered again then.
+describe("coming back from the provider's page", () => {
+  function pageShow(persisted: boolean) {
+    const event = new Event("pageshow");
+    Object.defineProperty(event, "persisted", { value: persisted });
+    act(() => {
+      window.dispatchEvent(event);
+    });
+  }
+
+  it("a page restored from the back/forward cache offers the start again", async () => {
+    const { calls, user, main } = await open(SCREEN, linkState("not_linked"), {
+      routes: { [`POST ${LINK_START_URL}`]: started },
+    });
+    const button = await within(main).findByRole("button", { name: "Połącz z Google" });
+    await user.click(button);
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledTimes(1);
+    });
+    expect(button).toBeDisabled();
+
+    pageShow(true);
+
+    expect(button).toBeEnabled();
+    await user.click(button);
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledTimes(2);
+    });
+    expect(posts(calls, LINK_START_URL)).toHaveLength(2);
+  });
+
+  it("contrast: a pageshow that is not a restore changes nothing", async () => {
+    const { calls, user, main } = await open(SCREEN, linkState("not_linked"), {
+      routes: { [`POST ${LINK_START_URL}`]: started },
+    });
+    const button = await within(main).findByRole("button", { name: "Połącz z Google" });
+    await user.click(button);
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledTimes(1);
+    });
+
+    pageShow(false);
+
+    expect(button).toBeDisabled();
+    await user.click(button);
+    expect(posts(calls, LINK_START_URL)).toHaveLength(1);
+  });
+});
+
 describe("unlink", () => {
   it.each([
     ["withdrawn", "Rozłączono Kalendarz Google. Dostęp w Google został cofnięty."],
@@ -206,6 +256,47 @@ describe("unlink", () => {
 
     expect(await within(main).findByText("Nie połączono")).toBeVisible();
     expect(within(main).queryByRole("button", { name: "Rozłącz" })).toBeNull();
+  });
+
+  // R-02: a failed answer does not say the unlink did not happen, so the status is read again.
+  it("an unlink answered 503 whose next status read is 'not linked' shows not linked and the failure", async () => {
+    let asked = false;
+    const { calls, user, main } = await open(
+      SCREEN,
+      () => Promise.resolve(linkState(asked ? "not_linked" : "linked")),
+      {
+        routes: {
+          [`DELETE ${LINK_URL}`]: () => {
+            asked = true;
+            return Promise.resolve(problem(503, "temporarily unavailable"));
+          },
+        },
+      },
+    );
+    const before = statusReads(calls);
+
+    await user.click(await within(main).findByRole("button", { name: "Rozłącz" }));
+
+    expect(await within(main).findByText("Nie połączono")).toBeVisible();
+    expect(within(main).getByText("Nie udało się rozłączyć. Spróbuj ponownie.")).toBeVisible();
+    expect(within(main).queryByRole("button", { name: "Rozłącz" })).toBeNull();
+    expect(statusReads(calls)).toBeGreaterThan(before);
+  });
+
+  it("contrast: an unlink answered 503 whose status still reads 'linked' keeps Rozłącz", async () => {
+    const { calls, user, main } = await open(SCREEN, linkState("linked"), {
+      routes: { [`DELETE ${LINK_URL}`]: problem(503, "temporarily unavailable") },
+    });
+    const before = statusReads(calls);
+
+    await user.click(await within(main).findByRole("button", { name: "Rozłącz" }));
+
+    expect(await within(main).findByText("Nie udało się rozłączyć. Spróbuj ponownie.")).toBeVisible();
+    await waitFor(() => {
+      expect(statusReads(calls)).toBeGreaterThan(before);
+    });
+    expect(within(main).getByText("Połączono")).toBeVisible();
+    expect(within(main).getByRole("button", { name: "Rozłącz" })).toBeEnabled();
   });
 
   it("a double click sends one unlink", async () => {
