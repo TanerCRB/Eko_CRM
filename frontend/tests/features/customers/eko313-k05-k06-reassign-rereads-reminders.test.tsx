@@ -293,6 +293,47 @@ describe("K-05 edges", () => {
   });
 });
 
+// QA (EKO-3-13, round 3): the `inFlight` ref in `reassign` is the only thing standing between two
+// confirms dispatched within one task and two reassignments: React has not yet committed
+// `setConfirming(false)` / `setPending(true)`, so the confirm button is still attached and the opener
+// still enabled. No single user input produces this (see "K-05 edges" above); a script calling
+// `click()` twice, or a future caller of `reassign` outside the dialog, does. Without this case the
+// ref can be dropped unnoticed (QA mutation M-EKO-3-13-F07).
+describe.each(callers)("K-05 edge (QA): the in-flight ref holds against two confirms dispatched in one task — %s", (_label, roles) => {
+  it("two confirm clicks in the same task while the first is held send one reassignment and, after release, one extra read", async () => {
+    const gate = deferredReply();
+    const { reads, posts } = stub(
+      async () => {
+        await gate.promise;
+        return { status: 204 };
+      },
+      served(reminders(due), reminders()),
+    );
+    const user = await open(roles, P.name);
+    await vi.waitFor(() => {
+      expect(badge()).toBe("1");
+    });
+    await user.click(screen.getByRole("button", { name: OPEN_DIALOG }));
+    const dialog = await screen.findByRole("dialog");
+    const button = within(dialog).getByRole("button", { name: CONFIRM });
+    const readsBefore = reads();
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await settle();
+    expect(posts()).toBe(1);
+
+    gate.resolve({ status: 200, body: { count: 0, items: [] } }); // value unused: only releases the held POST
+    await vi.waitFor(() => {
+      expect(badge()).toBeNull();
+    });
+    await settle();
+    expect(posts()).toBe(1);
+    expect(reads() - readsBefore).toBe(1);
+  });
+});
+
 // QA (EKO-3-13 K-07): the requests a confirm makes, by method and path, are exactly the
 // reassignment, the reminders read and the customer list's own re-read (EKO-3-07) when accepted,
 // and the reassignment alone when refused; no other host is ever called. Without this the K-05 and
