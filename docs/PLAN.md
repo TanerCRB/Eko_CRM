@@ -2356,15 +2356,139 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   `backend/app/data/customers.py` and `backend/app/auth/gate.py` and the sentence for
   `backend/app/domain/ownership.py` are in this documentation PR.
 
-- [ ] **EKO-3-13** — Close the reopen-versus-reassignment race on actions and refresh reminders after a reassignment (#330).
-  *Done when:* server and frontend tests prove: a rep's reopen of a Done or Cancelled action racing
-  a reassignment of its customer never leaves an open action owned by the previous rep on a
-  customer the new rep owns (deterministic race test; contrast: a rep still cannot change an
-  action on a customer it does not own, answered as for one that does not exist); reassignment
-  moves exactly what ADR-0003-C52 says and adds no history row; after an accepted reassignment by
-  a caller holding rep and manager the reminders count and list are re-read without a reload, and
-  a refused reassignment or a manager without rep triggers no read; no Google call is made.
-  **Out of scope (explicit):** general concurrent-edit conflicts; races of a reassignment with
-  visit or note writes; live reminders for other users; repair of rows already produced by the
-  race; reassignment history and notifications; changes to the reassignment contract.
+- [x] **EKO-3-13** — Close the reopen-versus-reassignment race on actions and refresh reminders after a reassignment (#330).
+  *Done when:* server and frontend tests prove: a status change or an edit of an action by a caller
+  holding `rep` without `manager`, racing a reassignment of the action's customer, waits for the
+  reassignment and is judged on the committed owner, the status change and the edit each locking the
+  customer first, so it never leaves an open action owned by the previous rep on a customer the new
+  rep owns (deterministic race tests; contrast: the same write while a reassignment of another
+  customer is held completes at once); the customer lock keeps the order of ADR-0003-C51, so no
+  deadlock appears; outside any race, a rep's status change or edit of an action on a customer it no
+  longer owns is answered as for one that does not exist; reassignment moves exactly what
+  ADR-0003-C52 says and adds no history row; every accepted reassignment re-reads the reminders
+  count and list without a reload, whatever the caller's roles (a caller holding `rep` and
+  `manager`, or `manager` alone, and a reassignment between two other owners included), while a
+  refused or failed reassignment reads nothing and the existing refresh triggers are unchanged; no
+  Google call, e-mail or push is made, and no status change or edit adds a calendar-transfer mark
+  (rewritten at gate 3 for the gate-1 decisions C-1 A and G-2 B, the Invariant Guardian's and the
+  Reviewer's X-01 at `bc5b31c`).
+  **Out of scope (explicit):** general concurrent-edit conflicts; races of a reassignment with visit
+  or note writes; live reminders for other users; repair of rows already produced by the race;
+  reassignment history and notifications; changes to the reassignment contract; a reopen, after a
+  committed reassignment, by a caller holding `rep` and `manager` of a Done or Cancelled action it
+  still owns (the last added from the Issue's Out of scope list at gate 1, 2026-12-05, G-3 A).
   After EKO-3-07 and EKO-4-05.
+  **Done 2026-12-06:** merged in [PR #332](https://github.com/TanerCRB/Eko_CRM/pull/332) as
+  `152f6bf` on 2026-12-06 at 18:15 UTC by the human, from the operator's account (TanerCRB; the
+  repository has one account, so the gate-2 rule "one person" holds); verified at `bc5b31c` (QA's
+  checkpoint on its mutation base `6ce6777`, which follows the developer checkpoint `07b8e64` with
+  only the leftovers-check allowance for the draft's name; the SHA the evaluator verdicts name),
+  then at `069b258` (QA round 2, one frontend test file) and at `f2d2f9b` (QA round 3, the same
+  file), the production code identical at all three; the merged head `7b66e3b` adds only a
+  cost-register row after `f2d2f9b`. Production change: `ActionStore.change_status` and
+  `ActionStore.edit` in `backend/app/data/actions.py`, and
+  `frontend/src/features/customers/ReassignCustomers.tsx`. Tests: backend
+  `backend/tests/runtime/eko313/` (K-01..K-04 and the backend half of K-07; 27 runtime tests on real
+  PostgreSQL 18 with OIDC-stub tokens and a fixed injected clock, in 6 files, with the scene, the
+  two pause points (`AFTER_WRITES`, the eko307 trigger on the transfer-mark insert, and
+  `BEFORE_ACTIONS`, a BEFORE UPDATE trigger on `visit`) and the K-07 helper
+  `nothing_sent_but_the_moves` in its `conftest.py`, the eko307 fixtures and the C52 `outbound`
+  recorder bound by import; 4 of them in QA's
+  `test_eko313_qa_k07_an_accepted_status_change_or_edit_adds_no_mark_and_no_call.py` and
+  `test_eko313_qa_c54_lock_strength_an_archive_in_flight_holds_no_status_change_or_edit.py`);
+  frontend `frontend/tests/features/customers/eko313-k05-k06-reassign-rereads-reminders.test.tsx`
+  (K-05, K-06 and the frontend half of K-07; 34 tests, 16 of them QA's: the K-07 request lists of
+  round 1, the 409 target-refused cases and the rewritten in-flight test of round 2, and the
+  same-task double confirm of round 3); no existing test changed, the EKO-3-07 reassignment,
+  EKO-4-04 action, EKO-4-05 reminders and C51 archive-versus-action tests passing unmodified.
+  Counts: the developer's full backend runtime run passed 2327 with 4 skipped (2331 collected, 23 of
+  them eko313; whether the 4 skips exist on `main` was not checked, none is in eko313), and its
+  default suite 3534 of 3538 with 4 eko131 failures that pass alone and on `main` (the nested pytest
+  losing `%TEMP%` paths); at `bc5b31c` the default suite passed 3538, the eko313 runtime selection
+  27 and the eko406 and eko307 runtime selections 142; the frontend 936 at the developer checkpoint,
+  944 at `bc5b31c`, 950 at `069b258` and 952 at `f2d2f9b`; CI being the authority. Clarification
+  round 1 (2026-12-05): C-1 A (the action status change and the action edit both lock the customer).
+  Gate 1 (2026-12-05, the human): G-1 B′ (the rule recorded as a new ADR-0003 addendum with control
+  ADR-0003-C54, which adds a rule and restates none, so no `adr-deviation`); G-2 B (the SPA re-reads
+  the reminders after every accepted reassignment, whatever the caller's roles, ADR-0003-C48
+  allowing an action owner that holds `manager` alone; K-06 rewritten accordingly); G-3 A (the
+  sequential reopen by a caller holding `rep` and `manager` out of scope, an Out of scope line
+  added); the Architect's impact map: ADR-0003-C47, C48, C49, C51, C52 and C53 fit unchanged, the
+  new rule C54, no HTTP API change, risk classes auth, personal-data and schema. The scope was first
+  locked at fingerprint `8aedaeb8`, re-locked at `32b1906e` after the gate-1 decisions rewrote K-06
+  and items 3 and 4 of the Definition of done and added the Out of scope line, and held at the
+  verified SHA. Gate 2 (2026-12-06, the human, on #330, the first record of A-01 and A-02 there
+  corrected the same day): the developer's backend assumptions A-01 (K-03 holds the reassignment
+  after it locked the customer and before its action statement with a BEFORE UPDATE trigger on
+  `visit` instead of editing the shared runtime conftest, relying on the scene's future visit on the
+  customer) and A-02 (Done to In progress and Cancelled to In progress, refused by the glossary with
+  409 outside a race, are answered 404 inside it like every pair, equal to a nonexistent action,
+  because scope is judged before the transition, EKO-4-04 Q-C A) accepted; the frontend assumption
+  A-03 (the in-flight test allowing "at most one extra read") accepted as superseded by QA round 2,
+  whose rewritten test asserts exactly one; the criteria's "422 (target refused)" corrected here:
+  the code answers a refused target 409 `target not accepted` and maps 422 to a rejected body, the
+  code stands, and both are covered as refusals; the surviving mutation M07a (M-EKO-3-13-11)
+  accepted as a recorded exception, an equivalent mutation, following EKO-1-24/M5 (also a
+  schema-class task); the surviving mutation F07 (M-EKO-3-13-28) not accepted as an exception, the
+  risk class being `schema` and the QA probe showing that two confirms in one task send two requests
+  under it, so QA round 3 (a frontend test only, no production change) killed it before gate 2 was
+  reached again at `7b66e3b`. QA ran its M01..M09d (with M03a, M03b, M04a, M04b, M05a, M05b, M06a,
+  M06b, M07a..M07c, M08a..M08d and M09a..M09d) and F01..F05 against `6ce6777`, F06..F08 against
+  `bc5b31c` and F07 again against `069b258`, recorded as EKO-3-13/M-EKO-3-13-01..29 in the mutation
+  register, and returned PROOF HOLDS each time: every mutation is killed by the final suite except
+  M-EKO-3-13-11 (M07a, the `is not None` guard dropped before the lock, which then locks `WHERE
+  customer.id IS NULL`, no row: equivalent, the recorded exception below); M-EKO-3-13-14 and 15 (a
+  transfer-mark insert after an accepted status change or edit), 18..21 (the C54 lock strengthened
+  to `FOR SHARE` or `FOR UPDATE`) and 26 (an extra outbound request after an accepted reassignment)
+  survived the developers' suites and are killed only by QA's tests; M-EKO-3-13-27 (a re-read on a
+  409 target refusal) survived round 1 and is killed only by QA's round-2 cases; M-EKO-3-13-28 (the
+  `inFlight` ref dropped) survived rounds 1 and 2, no user input reaching it, and is killed only by
+  QA's round-3 same-task double confirm. Verdicts: QA PROOF HOLDS (at `6ce6777`, QA's files
+  committed as `bc5b31c`; at `bc5b31c`, round 2, QA's test committed as `069b258`; at `069b258`,
+  round 3, committed as `f2d2f9b`), Invariant Guardian PASS at `bc5b31c` with X-01 (Low: this
+  entry's *Done when* still described G-2 A, a manager without rep triggering no read; rewritten
+  above), Reviewer PASS at `bc5b31c` with the same X-01 (Low; the entry also omitted the edit that
+  C-1 A put in scope) and two test notes for QA (no 409 target-refused contrast; the double-confirm
+  test never confirmed twice), closed by QA rounds 2 and 3, Security Auditor PASS at `bc5b31c` (no
+  finding; risk classes auth, personal-data and schema; standing risks, not caused by this change:
+  the isolation level not pinned, no `lock_timeout` or `statement_timeout` and no rate limit for
+  request transactions, and the G-3 A reopen open until its own Issue); the Guardian's and the
+  Security Auditor's verdicts were delivered again once for the verdict format, substance unchanged;
+  no item UNDECIDABLE for any evaluator; the production code is identical at `bc5b31c`, `069b258`
+  and `f2d2f9b`, so the verdicts at `bc5b31c` cover it. CI: at the first gate-2 head `56f05c7` and
+  at the merged head `7b66e3b` all nine required checks completed green before the merge, at
+  `7b66e3b` the runtime jobs at 17:36Z and 17:40Z on 2026-12-06. Recorded exceptions: EKO-3-13/M07a
+  (the exception register). Follow-ups: #333, #334, #335 and #336 (the four the human named at gate 2: the
+  eko404 interleaving helper `ChangeBeforeTheUpdate` without a timeout, which a stronger C54 lock
+  hangs instead of failing; the eko313 `AFTER_WRITES` trigger masking mark inserts; the unexplained
+  red frontend runs; the runtime skips not compared with `main`); the evaluators' X-01 is closed by
+  this entry, and no other evaluator finding is left open. Not proven by this task: everything holds
+  at the engine's default READ COMMITTED, which nothing pins (register rows 130 and 143; under
+  REPEATABLE READ the write after its wait would fail with 40001 and be answered 503, the Reviewer's
+  reading); no `lock_timeout` or `statement_timeout` bounds a request transaction, so a write waits
+  as long as the reassignment or archive holding its customer; the interleavings run are the
+  reassignment held after its writes and before its action statement, plus the sequential orders,
+  the order in which the write locks first and the reassignment waits being reasoned, not run; an
+  archive against a write is run only with the archive holding the customer first, at one point, and
+  the lock strength is pinned against an archive only, not a customer edit; the races run for
+  callers holding `rep` without `manager`, a manager's wait is untested, and a caller holding `rep`
+  and `manager` can still reopen a Done or Cancelled action it owns after its customer moved (G-3 A,
+  out of scope until its own Issue); M-EKO-3-13-11 is argued equivalent from the compiled SQL, not
+  separated by a test; the `inFlight` ref is reached only by two clicks dispatched in one task, no
+  real user path depending on it, and that equivalence for user input rests on React 19 committing
+  discrete-event updates before the next task; the SPA runs in jsdom with typed stubs and a mocked
+  `fetch`, so nothing here shows what the server's reminders hold after a reassignment or another
+  user's badge (no polling, out of scope), and a 409 with any other detail maps to a failure,
+  covered only through the 500 and network cases; the outbound recorder sees Python sockets in the
+  test process only, and the outbound mutations relied on live DNS for the Google host; the eko406,
+  eko307 and eko404 runtime suites ran under M09b and M09d only, every other mutation against eko313
+  alone, and mutmut and Stryker were not run; races of a reassignment with visit or note writes stay
+  out of scope; the OIDC stub runs in process, not Keycloak. The draft
+  `docs/architecture/decisions/EKO-3-13-action-writes-wait-for-reassignment-adr0003-addendum-draft-2026-12-05.md`
+  stays as printed; its accepted text is appended to ADR-0003 as a dated addendum of 2026-12-05,
+  after the addendum of 2026-12-03 on reassigning customers (ADR-0003-C52, C53), keeping the number
+  ADR-0003-C54 that the code and tests cite; the capability and mutation rows, the restated
+  reminders-trigger row (row 140), the qualified rows of the action rules (row 122), the archive
+  effects (rows 128 and 129), the reminders scope (row 136), the reassignment (rows 142 and 143) and
+  the SPA reassignment (row 148), the exception EKO-3-13/M07a and the sensitive-paths row for
+  `backend/app/data/customers.py` are in this documentation PR.
