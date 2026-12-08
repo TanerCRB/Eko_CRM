@@ -1,21 +1,26 @@
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import mark from "../assets/mark.svg";
 import { messages } from "../i18n/pl";
+import { Icon, type IconName } from "./icons";
 
 export interface NavigationItem {
   href: string;
   label: string;
   current?: boolean;
+  icon?: IconName;
   // A count shown as given and its spoken text; absent means no badge. The number is hidden from
   // the item's name and read as its description, so the destination keeps its name.
   badge?: { count: number; description: string } | undefined;
 }
 
 interface AppShellProps {
-  section: string;
+  // The section shown, after the "Pulpit" root of the breadcrumb; absent on the dashboard itself.
+  section?: string | undefined;
   children: ReactNode;
   navigationItems?: readonly NavigationItem[];
   onNavigate?: (href: string) => void;
+  // The topbar's "Znajdź klienta" action; absent means no trigger. The shell knows no destination.
+  onFindCustomer?: () => void;
   // The signed-in account's area at the foot of the sidebar (P2 profile placement).
   account?: ReactNode;
   // A session-level notice above every page's content (P2 SyncNotice); absent means none.
@@ -29,6 +34,7 @@ export function AppShell({
   children,
   navigationItems = [{ href: "/", label: messages.dashboard, current: true }],
   onNavigate,
+  onFindCustomer,
   account,
   notice,
 }: AppShellProps) {
@@ -103,6 +109,7 @@ export function AppShell({
             <small>{messages.productTagline}</small>
           </div>
         </div>
+        <p className="nav-caption">{messages.navigationCaption}</p>
         {navigationItems.map((item) => {
           const badgeId = `${navId}-badge-${item.href}`;
           return (
@@ -116,10 +123,11 @@ export function AppShell({
                 activateDestination(item.href, event);
               }}
             >
-              {item.label}
+              {item.icon === undefined ? null : <Icon name={item.icon} />}
+              <span>{item.label}</span>
               {item.badge === undefined ? null : (
                 <>
-                  <span className="nav-badge" aria-hidden="true">
+                  <span className="nav-count" aria-hidden="true">
                     {item.badge.count}
                   </span>
                   <span id={badgeId} hidden>
@@ -156,8 +164,20 @@ export function AppShell({
             </svg>
           </button>
           <p className="breadcrumb">
-            <strong>{section}</strong>
+            <span>{messages.dashboard}</span>
+            {section === undefined ? null : (
+              <>
+                <Icon name="chevron" />
+                <strong>{section}</strong>
+              </>
+            )}
           </p>
+          {onFindCustomer === undefined ? null : (
+            <button type="button" className="search-trigger" onClick={onFindCustomer}>
+              <Icon name="search" />
+              <span>{messages.findCustomer}</span>
+            </button>
+          )}
         </header>
         {notice}
         <main id="main" tabIndex={-1}>

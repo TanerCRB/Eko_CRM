@@ -78,7 +78,9 @@ describe("K-05: the reminders send no notification and store nothing", () => {
 
     const area = await screen.findByRole("region", { name: "Przypomnienia" });
     expect(await within(area).findByRole("article", { name: "Opis-znacznik-K05" })).toBeVisible();
-    await user.click(within(screen.getByRole("main")).getByRole("link", { name: "Zadania" }));
+    // EKO-1-42 (C-3 A): reached through the main navigation since the welcome panel went.
+    const navigation = screen.getByRole("navigation", { name: "Nawigacja główna" });
+    await user.click(within(navigation).getByRole("link", { name: "Zadania" }));
     const card = await screen.findByRole("article", { name: "Opis-znacznik-K05" });
     await user.click(within(card).getByRole("button", { name: "Wykonane" }));
     await screen.findByText("Status zadania zmieniony.");

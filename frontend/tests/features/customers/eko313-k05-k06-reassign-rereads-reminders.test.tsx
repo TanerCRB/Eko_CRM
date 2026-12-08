@@ -127,10 +127,12 @@ async function confirm(user: ReturnType<typeof userEvent.setup>) {
   await user.click(within(dialog).getByRole("button", { name: CONFIRM }));
 }
 
+// The count sits on the Zadania item since EKO-1-42 (C-3 A); its number is read by text, not by
+// a class.
 function badge(): string | null {
   const navigation = screen.getByRole("navigation", { name: "Nawigacja główna" });
   return (
-    within(navigation).getByRole("link", { name: "Pulpit" }).querySelector(".nav-badge")
+    within(within(navigation).getByRole("link", { name: "Zadania" })).queryByText(/^\d+$/)
       ?.textContent ?? null
   );
 }

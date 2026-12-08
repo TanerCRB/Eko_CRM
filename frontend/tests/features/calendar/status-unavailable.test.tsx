@@ -113,6 +113,9 @@ describe("K-03: a session without `rep` sees no link UI and calls no link endpoi
 
     expect(await screen.findByRole("region", { name: NOTICE })).toBeVisible();
     expect(statusReads(app.calls)).toBeGreaterThan(0);
-    expect(within(screen.getByRole("main")).getByRole("link", { name: "Kalendarz Google" })).toBeVisible();
+    // EKO-1-42 C-1 A (C-2 A): offered as the navigation's item since the welcome panel went.
+    const navigation = screen.getByRole("navigation", { name: "Nawigacja główna" });
+    expect(within(navigation).getByRole("link", { name: "Kalendarz Google" })).toBeVisible();
+    expect(screen.getAllByRole("link", { name: "Kalendarz Google" })).toHaveLength(1);
   });
 });
