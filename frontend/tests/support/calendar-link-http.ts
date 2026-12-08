@@ -1,6 +1,6 @@
 import { act } from "@testing-library/react";
 import { vi } from "vitest";
-import type { ActionList, ActionReminders } from "../../src/api/actions";
+import type { Action, ActionList, ActionReminders } from "../../src/api/actions";
 import type { Problem, SessionInfo } from "../../src/api/auth";
 import type { LinkStart, LinkState, Unlinked } from "../../src/api/calendarLink";
 import type { CustomerList } from "../../src/api/customers";
@@ -24,6 +24,7 @@ export type CalendarReply =
   | { status: 200; body: CustomerList }
   | { status: 200; body: VisitList }
   | { status: 200; body: ActionList }
+  | { status: 200; body: Action }
   | { status: 200; body: ActionReminders }
   | { status: 200; body: RepList }
   | { status: 401 | 403 | 404 | 409 | 422 | 500 | 503; body: Problem }

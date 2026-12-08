@@ -582,6 +582,22 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   After EKO-1-38; before 2026-12-16 (Exception EKO-1-33/K-06a).
   **Done 2026-11-24 (G-1 A, accepted limit):** merged in [PR #246](https://github.com/TanerCRB/Eko_CRM/pull/246) as `662212f` by the human on 2026-11-24; verified at `921b05e` (the merge of `main` after QA's checkpoint; the PR head `520a640` differs from it only by one cost-register row). The cause is confirmed (Definition of done 1, branch a) by `backend/tests/runtime/eko201/test_eko140_k01_checkout_delay.py`: a 0.2-s per-checkout hold on the refresh holder's process makes the unchanged carrier body (as at `b099acc`) answer 503 from the non-retried `find` checkout before any blocker (signature S in 30 of 30 runs, and on both CI runners); all four recorded real loaded reds carry S. No test-only send schedule survives that delay within the guarded bounds (`docs/evidence/EKO-1-40/fix-attempts-2026-11-22.md`), so the carrier is unchanged and the dependency is an accepted limit; Exception EKO-1-33/K-06a was renewed by the human to 2027-02-16. K-03 and K-04 were amended to not applicable under G-1 at gate 2; K-05/K-06 are held by `backend/tests/runtime/eko201/test_eko140_qa_k05_k06_guards.py`. Gate-2 decisions are in the PR description and on #228; Reviewer R-02 is followed up in #248.
 
+- [ ] **EKO-1-42** — Complete the app shell against P2: every destination in the sidebar, breadcrumb, customer search trigger, profile avatar and role (#344).
+  *Done when:* frontend tests prove: the main navigation holds Pulpit, Mój dzień, Klienci, Wizyty
+  and Zadania in that order with exactly one `aria-current` item per path (contrast: `/moj-dzien`
+  does not mark Wizyty); the reminders count sits on Zadania with EKO-4-05's description and
+  no-badge rules (contrast: Pulpit carries none); the topbar shows "Pulpit › <section>" and a
+  "Znajdź klienta" button that lands on `/klienci` with focus in the search field and no term in
+  the location (ADR-0005-C13); the profile shows initials and one role line from `roles`
+  (contrast: rep+manager shows "Kierownik"); the welcome panel is gone; the ≤700px menu behaves
+  as before; only the assertions pinning one sidebar item or the "/" badge are amended, none
+  deleted; no backend change.
+  **Out of scope (explicit):** P2 packages 2–5 (#345, #346, #347, #348); Zespół and Kalendarz
+  Google items until their screens exist; P2's demo material and `.field-note`; the `/` shortcut;
+  role-dependent nav hiding; reminders rules (EKO-4-05) and retry (#322); any API change; a formal
+  accessibility audit.
+  After EKO-4-05.
+
 ## EKO-2 — Access
 
 - [x] **EKO-2-01** — Require login for the whole application.

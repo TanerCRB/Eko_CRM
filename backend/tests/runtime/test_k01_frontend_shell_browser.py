@@ -80,7 +80,7 @@ def test_k01_shell_navigation_focus_responsive_boundary_and_reduced_motion(
 
             expect(navigation).to_be_visible()
             expect(menu).to_be_hidden()
-            expect(navigation.get_by_role("link")).to_have_count(1)
+            expect(navigation.get_by_role("link")).to_have_count(6)
             expect(destination).to_have_attribute("aria-current", "page")
             expect(navigation.locator("[aria-current='page']")).to_have_count(1)
             expect(page.locator("header").get_by_text(SECTION, exact=True)).to_be_visible()
@@ -117,7 +117,9 @@ def test_k01_shell_navigation_focus_responsive_boundary_and_reduced_motion(
                 page.get_by_role("region", name=ACCOUNT).get_by_role("button", name=LOGOUT)
             ).to_be_focused()
             page.keyboard.press("Shift+Tab")
-            expect(destination).to_be_focused()
+            expect(
+                navigation.get_by_role("link", name="Kalendarz Google", exact=True)
+            ).to_be_focused()
             page.keyboard.press("Escape")
             expect(menu).to_have_attribute("aria-expanded", "false")
             expect(navigation).to_be_hidden()
