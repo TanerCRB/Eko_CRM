@@ -150,7 +150,7 @@ def test_eko502_k03_never_sent_values_absent_from_every_request(mirror: Mirror) 
 
 
 def test_eko502_k03_no_customer_value_in_logs_jobs_or_urls(
-    mirror: Mirror, caplog: pytest.LogCaptureFixture
+    mirror: Mirror, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     every_logger_at_debug(caplog)
     caplog.set_level(logging.DEBUG, logger="httpx")
@@ -162,7 +162,8 @@ def test_eko502_k03_no_customer_value_in_logs_jobs_or_urls(
         job_rows.extend(rows_of(mirror.pg, "background_job"))
         return original_run(provider)
 
-    mirror.run = run_and_dump  # type: ignore[method-assign]  # the pass is wrapped to dump jobs
+    # The pass is wrapped to dump the job rows before each run.
+    monkeypatch.setattr(mirror, "run", run_and_dump)
     every_path(mirror)
     formatter = logging.Formatter("%(name)s %(levelname)s %(message)s")
     logged = "\n".join(formatter.format(r) + " " + repr(vars(r)) for r in caplog.records)
