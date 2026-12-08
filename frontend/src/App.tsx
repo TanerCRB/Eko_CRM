@@ -9,7 +9,7 @@ import { accessLost, useLinkStatus } from "./features/calendar/linkStatusContext
 import { CALENDAR_PATH, isCalendarPath } from "./features/calendar/paths";
 import { ReconnectNotice } from "./features/calendar/ReconnectNotice";
 import { CUSTOMERS_PATH } from "./features/customers/paths";
-import { findCustomer } from "./features/customers/searchFocus";
+import { findCustomer, useSearchFocusExpiry } from "./features/customers/searchFocus";
 import { holdsRep, useSession } from "./features/session/sessionContext";
 import { isVisitsPath, MY_DAY_PATH, VISITS_PATH } from "./features/visits/paths";
 import { navigateTo, useLocationPath } from "./routing/location";
@@ -39,6 +39,7 @@ export function App({ account, linkCallback = null }: AppProps = {}) {
   const reminders = useReminders();
   const linkStatus = useLinkStatus();
   const rep = holdsRep(useSession());
+  useSearchFocusExpiry(path);
   const customersActive = path === CUSTOMERS_PATH || path.startsWith(`${CUSTOMERS_PATH}/`);
   const visitsActive = isVisitsPath(path);
   const followUpsActive = path === FOLLOW_UPS_PATH;
