@@ -66,11 +66,14 @@ function deletes(calls: ReturnType<typeof openApp>["calls"]) {
   return calls.filter((call) => call.method === "DELETE" && call.url === LINK_URL);
 }
 
-describe("the dashboard leads a rep to the Google Calendar screen", () => {
-  it("a link on the dashboard opens it", async () => {
-    const { user, main } = await open("/", linkState("not_linked"));
+// EKO-1-42 C-1 A (C-2 A): the welcome panel's link moved to a rep's navigation item.
+describe("the navigation leads a rep to the Google Calendar screen", () => {
+  it("the Kalendarz Google item in the main navigation opens it, and is the only such link", async () => {
+    const { user } = await open("/", linkState("not_linked"));
+    const navigation = screen.getByRole("navigation", { name: "Nawigacja główna" });
 
-    await user.click(within(main).getByRole("link", { name: "Kalendarz Google" }));
+    expect(screen.getAllByRole("link", { name: "Kalendarz Google" })).toHaveLength(1);
+    await user.click(within(navigation).getByRole("link", { name: "Kalendarz Google" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: "Kalendarz Google" })).toBeVisible();
     expect(window.location.pathname).toBe(SCREEN);

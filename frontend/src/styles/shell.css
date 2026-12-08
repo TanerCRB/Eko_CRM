@@ -43,6 +43,7 @@ p { margin-bottom: var(--space-4); max-width: 75ch; }
 .brand strong { font-family: var(--font-display); font-size: 28px; font-weight: 600; letter-spacing: -.7px; }
 .brand .brand-light { font-weight: 300; }
 .brand small { display: block; margin-top: -4px; font-size: 10px; letter-spacing: .3px; color: var(--color-on-forest-muted); }
+.nav-caption { margin: 0 15px 10px; font-size: 12px; color: var(--color-on-forest-caption); }
 .nav-link {
   display: flex; align-items: center; gap: var(--space-3);
   margin: 3px 0; padding: var(--space-3) 14px;
@@ -52,21 +53,33 @@ p { margin-bottom: var(--space-4); max-width: 75ch; }
 .nav-link:hover { background: var(--color-on-forest-hover); }
 /* The current page is marked by aria-current and by weight, not by colour alone. */
 .nav-link[aria-current="page"] { background: var(--color-leaf); color: var(--color-forest-deep); font-weight: 600; }
-/* EKO-4-05: the server's due count on the "/" item, pushed to the item's end. */
-.nav-badge {
-  margin-left: auto; min-width: 22px; padding: 1px 7px;
-  border-radius: 999px; background: var(--color-danger); color: var(--color-paper);
-  font-size: 12px; font-weight: 600; text-align: center;
+/* EKO-4-05's due count on the Zadania item (EKO-1-42 G-1 A): P2's quiet number in a thin outline,
+   pushed to the item's end. */
+.nav-count {
+  margin-left: auto; padding: 0 6px;
+  border: 1px solid var(--color-on-forest-count-line); border-radius: 6px;
+  font-size: 11px;
 }
+.nav-link[aria-current="page"] .nav-count { border-color: var(--color-count-line-current); }
 
-/* P2's profile block at the foot of the sidebar, here holding the name and logout. */
+/* P2's profile block at the foot of the sidebar: avatar, name and role line, then logout. */
 .profile {
   margin-top: auto;
   display: flex; flex-direction: column; gap: var(--space-2);
   padding: 14px 10px 0;
   border-top: 1px solid var(--color-on-forest-line);
 }
-.profile-name { color: var(--color-on-forest-strong); overflow-wrap: anywhere; }
+.profile-person { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.profile-text { min-width: 0; }
+.avatar {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 38px; height: 38px; border-radius: 50%;
+  background: var(--color-leaf); color: var(--color-forest);
+  font-size: 12px; font-weight: 600;
+}
+.avatar .icon { width: 18px; height: 18px; }
+.profile-name { display: block; color: var(--color-on-forest-strong); overflow-wrap: anywhere; }
+.profile-role { display: block; color: var(--color-on-forest-role); overflow-wrap: anywhere; }
 .profile-logout {
   width: 100%; margin: 0;
   border: 0; background: transparent; text-align: left;
@@ -88,8 +101,19 @@ p { margin-bottom: var(--space-4); max-width: 75ch; }
   border-bottom: 1px solid var(--color-line);
   background: var(--color-topbar);
 }
-.breadcrumb { margin: 0; font-size: 13px; }
-.breadcrumb strong { font-weight: 500; }
+.breadcrumb {
+  display: flex; align-items: center; gap: var(--space-3);
+  min-width: 0; margin: 0;
+  font-size: 13px; color: var(--color-muted); white-space: nowrap;
+}
+.breadcrumb .icon { width: 14px; height: 14px; }
+.breadcrumb strong { overflow: hidden; text-overflow: ellipsis; color: var(--color-ink); font-weight: 500; }
+.search-trigger {
+  display: flex; align-items: center; gap: 9px; flex-shrink: 0;
+  margin-left: auto; padding: 5px;
+  border: 0; background: none; color: var(--color-muted);
+}
+.search-trigger .icon { width: 18px; height: 18px; }
 .menu-button {
   display: none; place-items: center;
   width: 40px; height: 40px;
@@ -102,27 +126,8 @@ main:focus { outline: none; }
 .page-heading { margin-bottom: var(--space-5); }
 .page-heading p { margin: 0; color: var(--color-muted); }
 
-/* The single visual flourish (P2 DESIGN.md): field lines on one quiet forest panel. */
 .reminders { margin-bottom: var(--space-5); }
 .reminders h2 { font-size: var(--text-xl); }
-.welcome-panel {
-  position: relative; overflow: hidden;
-  padding: 26px 28px;
-  border-radius: var(--radius-panel);
-  background: var(--color-forest);
-  color: var(--color-on-forest-strong);
-}
-.welcome-panel::after {
-  content: "";
-  position: absolute; inset: 0 0 0 auto; width: 64%;
-  background: url("../assets/field-lines.svg") right center / cover;
-  opacity: .7;
-  pointer-events: none;
-}
-.welcome-panel > * { position: relative; z-index: 1; }
-.welcome-panel h2 { font-size: var(--text-xl); }
-.welcome-panel p { margin: 0; color: var(--color-on-forest-panel); }
-.lazy-destination { margin-top: var(--space-4); }
 
 @media (max-width: 1200px) {
   :root { --sidebar-width: 200px; }
@@ -158,7 +163,11 @@ main:focus { outline: none; }
   .menu-button { display: inline-grid; }
   main { padding: var(--space-5) 18px; }
   h1 { font-size: 28px; }
-  .welcome-panel { padding: 22px; }
+  /* The trigger keeps its name but shows only its icon, so the breadcrumb keeps the room. */
+  .search-trigger span {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0, 0, 0, 0); white-space: nowrap;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }

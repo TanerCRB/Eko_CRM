@@ -95,8 +95,15 @@ function dashboardLink(): HTMLElement {
   return within(navigation).getByRole("link", { name: "Pulpit" });
 }
 
+// The count sits on the Zadania item since EKO-1-42 (C-3 A); its number is read by text, not by
+// a class.
+function followUpsLink(): HTMLElement {
+  const navigation = screen.getByRole("navigation", { name: "Nawigacja główna" });
+  return within(navigation).getByRole("link", { name: "Zadania" });
+}
+
 function badge(): string | null {
-  return dashboardLink().querySelector(".nav-badge")?.textContent ?? null;
+  return within(followUpsLink()).queryByText(/^\d+$/)?.textContent ?? null;
 }
 
 async function badgeIs(expected: string | null) {
@@ -335,14 +342,14 @@ describe("K-07: navigation reads nothing new", () => {
     });
     const user = userEvent.setup({ delay: null });
     expect(await shownOnLanding()).toEqual(["Ostatnia odpowiedź"]);
-    const main = () => screen.getByRole("main");
+    const navigation = () => screen.getByRole("navigation", { name: "Nawigacja główna" });
 
-    await user.click(within(main()).getByRole("link", { name: "Zadania" }));
+    await user.click(followUpsLink());
     expect(await screen.findByRole("heading", { level: 1, name: "Zadania" })).toBeVisible();
     expect(badge()).toBe("1");
     await user.click(dashboardLink());
     expect(await shownOnLanding()).toEqual(["Ostatnia odpowiedź"]);
-    await user.click(within(main()).getByRole("link", { name: "Klienci" }));
+    await user.click(within(navigation()).getByRole("link", { name: "Klienci" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Klienci" })).toBeVisible();
     expect(badge()).toBe("1");
     await user.click(dashboardLink());

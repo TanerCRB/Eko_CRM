@@ -14,6 +14,7 @@ import { holdsManager, useSession } from "../session/sessionContext";
 import { ownerOptions } from "./ownerOptions";
 import { customerPath, NEW_CUSTOMER_PATH } from "./paths";
 import { ReassignCustomers } from "./ReassignCustomers";
+import { useSearchFocusRequest } from "./searchFocus";
 import { useReps } from "./useReps";
 
 type StateFilter = NonNullable<CustomerListQuery["state"]>;
@@ -115,6 +116,8 @@ export function CustomerList() {
   const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Read by the delayed search too, whose closure may predate the last request.
   const requested = useRef("");
+  const searchField = useRef<HTMLInputElement>(null);
+  useSearchFocusRequest(searchField);
 
   useEffect(() => {
     let current = true;
@@ -250,6 +253,7 @@ export function CustomerList() {
           </svg>
           <span className="sr-only">{messages.customer.search}</span>
           <input
+            ref={searchField}
             type="search"
             value={input}
             maxLength={SEARCH_MAX_LENGTH}

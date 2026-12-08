@@ -15,13 +15,21 @@ describe("App (walking skeleton shell, P2 look)", () => {
     expect(within(nav).getByText("Eko CRM")).toBeInTheDocument();
   });
 
-  it("offers only the one screen that exists, marked as the current page", () => {
+  // EKO-1-42 (C-2 A): the sidebar offers every destination, not only "/".
+  it("offers every destination in order, with the dashboard marked as the current page", () => {
     render(<App />);
     const nav = screen.getByRole("navigation", { name: "Nawigacja główna" });
     const links = within(nav).getAllByRole("link");
-    expect(links).toHaveLength(1);
+    expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["Pulpit", "/"],
+      ["Mój dzień", "/moj-dzien"],
+      ["Klienci", "/klienci"],
+      ["Wizyty", "/wizyty"],
+      ["Zadania", "/zadania"],
+    ]);
     expect(links[0]).toHaveAccessibleName("Pulpit");
     expect(links[0]).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getAllByRole("link", { current: "page" })).toEqual([links[0]]);
   });
 
   it("lets keyboard users skip to the main content", () => {
@@ -45,9 +53,13 @@ describe("App (walking skeleton shell, P2 look)", () => {
     expect(button).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("shows one welcome panel, named by its heading, that holds no customer data", () => {
+  // EKO-1-42 G-6 A (C-2 A): the welcome panel and its copy are gone; the heading and intro stay.
+  it("shows no welcome panel, and keeps the dashboard heading and intro", () => {
     render(<App />);
-    const panel = screen.getByRole("region", { name: "Eko CRM działa" });
-    expect(within(panel).getByText(/nie zawiera jeszcze danych klientów/)).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Eko CRM działa" })).toBeNull();
+    expect(screen.queryByText(/nie zawiera jeszcze danych klientów/)).toBeNull();
+    expect(within(screen.getByRole("main")).queryAllByRole("link")).toEqual([]);
+    expect(screen.getByRole("heading", { level: 1, name: "Pulpit" })).toBeVisible();
+    expect(screen.getByText("Pierwsze funkcje pojawią się w kolejnych wydaniach.")).toBeVisible();
   });
 });

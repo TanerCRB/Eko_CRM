@@ -4,6 +4,8 @@ export const messages = {
   productTagline: "Bliżej Twoich klientów",
   skipToContent: "Przejdź do treści",
   mainNavigation: "Nawigacja główna",
+  navigationCaption: "Twoje miejsce pracy",
+  findCustomer: "Znajdź klienta",
   toggleNavigation: "Otwórz lub zamknij nawigację",
   required: "wymagane",
   loading: "Ładowanie…",
@@ -228,9 +230,6 @@ export const messages = {
   },
   dashboard: "Pulpit",
   dashboardIntro: "Pierwsze funkcje pojawią się w kolejnych wydaniach.",
-  welcomeTitle: "Eko CRM działa",
-  welcomeBody:
-    "Ta wersja potwierdza, że aplikacja się uruchamia, i nie zawiera jeszcze danych klientów.",
   session: {
     checking: "Sprawdzanie sesji…",
     redirecting: "Przekierowanie do logowania…",
@@ -245,6 +244,8 @@ export const messages = {
   account: {
     label: "Konto",
     unnamedUser: "Zalogowany użytkownik",
+    // EKO-1-42 G-3 A: one line, by precedence manager, rep, administrator.
+    roles: { manager: "Kierownik", rep: "Handlowiec", administrator: "Administrator" },
     logout: "Wyloguj się",
     logoutFailed: "Nie udało się wylogować. Spróbuj ponownie.",
   },

@@ -15,8 +15,8 @@ import {
 } from "../../support/reminders-http";
 import { inDeviceZone } from "../../support/zone";
 
-// EKO-4-05 K-06: the signed-in app shows the server's count as a badge on the existing "/"
-// sidebar item on every screen, and the server's due list on the landing screen, exactly as
+// EKO-4-05 K-06: the signed-in app shows the server's count as a badge on the Zadania sidebar
+// item on every screen (moved from "/" by EKO-1-42 G-1 A, C-2 A), and the server's due list on the landing screen, exactly as
 // given; a failed or out-of-contract read fails closed as a load error, never as "nothing due"
 // or 0. Mounted through the page entry (session gate and all), device in New York, every answer
 // stubbed, synthetic values only (ADR-0005).
@@ -80,6 +80,19 @@ async function dashboardLink(): Promise<HTMLElement> {
   return within(navigation).getByRole("link", { name: "Pulpit" });
 }
 
+// The item that carries the count since EKO-1-42, so every absence is checked where it could show.
+async function followUpsLink(): Promise<HTMLElement> {
+  const navigation = await screen.findByRole("navigation", { name: "Nawigacja główna" });
+  return within(navigation).getByRole("link", { name: "Zadania" });
+}
+
+// No badge: no spoken description and nothing but the label as text, so no digit and never "0".
+function carriesNoBadge(link: HTMLElement) {
+  expect(badgeOf(link)).toBeNull();
+  expect(link).not.toHaveAccessibleDescription();
+  expect(link.textContent).toBe("Zadania");
+}
+
 async function area(): Promise<HTMLElement> {
   return screen.findByRole("region", { name: AREA });
 }
@@ -93,8 +106,9 @@ function entry(description: string): HTMLElement {
   return screen.getByRole("article", { name: description });
 }
 
+// The number shown on the item, found by its text rather than a class (EKO-1-42 K-03).
 function badgeOf(link: HTMLElement): string | null {
-  return link.querySelector(".nav-badge")?.textContent ?? null;
+  return within(link).queryByText(/^\d+$/)?.textContent ?? null;
 }
 
 describe("K-06: where the reminders show", () => {
@@ -108,35 +122,48 @@ describe("K-06: where the reminders show", () => {
   });
 
   it.each(["/", "/klienci", "/zadania"])(
-    "the count badge sits on the existing / sidebar item on %s",
+    "the count badge sits on the Zadania sidebar item on %s, and not on Pulpit",
     async (path) => {
       signIn(reminders(action(), action()), {
         path,
         routes: { [`GET ${ACTIONS_URL}`]: actionList() },
       });
-      const link = await dashboardLink();
+      const link = await followUpsLink();
 
       await vi.waitFor(() => {
         expect(badgeOf(link)).toBe("2");
       });
       expect(link).toHaveAccessibleDescription("Zadania na dziś i zaległe: 2");
       // The badge adds no text to the item's name, so the destination keeps its name.
-      expect(link).toHaveAccessibleName("Pulpit");
+      expect(link).toHaveAccessibleName("Zadania");
+      const dashboard = await dashboardLink();
+      expect(dashboard).not.toHaveAccessibleDescription();
+      expect(dashboard.textContent).toBe("Pulpit");
     },
   );
 
-  it("the sidebar has no item it did not have before: one item, to /", async () => {
+  it("the sidebar holds exactly the shell's destinations, in order (EKO-1-42 K-01)", async () => {
     signIn(reminders(action()));
-    const link = await dashboardLink();
+    const link = await followUpsLink();
     await vi.waitFor(() => {
       expect(badgeOf(link)).toBe("1");
     });
 
     const navigation = screen.getByRole("navigation", { name: "Nawigacja główna" });
-    const [only, ...rest] = within(navigation).getAllByRole("link");
-    expect(rest).toEqual([]);
-    expect(only).toHaveAccessibleName("Pulpit");
-    expect(only).toHaveAttribute("href", "/");
+    const links = within(navigation).getAllByRole("link");
+    const expected = [
+      ["Pulpit", "/"],
+      ["Mój dzień", "/moj-dzien"],
+      ["Klienci", "/klienci"],
+      ["Wizyty", "/wizyty"],
+      ["Zadania", "/zadania"],
+      ["Kalendarz Google", "/kalendarz-google"],
+    ] as const;
+    expect(links).toHaveLength(expected.length);
+    expected.forEach(([name, href], index) => {
+      expect(links[index]).toHaveAccessibleName(name);
+      expect(links[index]).toHaveAttribute("href", href);
+    });
   });
 });
 
@@ -222,7 +249,7 @@ describe("K-06: each entry is the server's, shown as given", () => {
 
     expect(await entries()).toHaveLength(101);
     await vi.waitFor(async () => {
-      expect(badgeOf(await dashboardLink())).toBe("101");
+      expect(badgeOf(await followUpsLink())).toBe("101");
     });
   });
 });
@@ -232,7 +259,7 @@ describe("K-06: nothing due against a failed read", () => {
     signIn(reminders());
 
     expect(await within(await area()).findByText(NOTHING_DUE)).toBeVisible();
-    expect(badgeOf(await dashboardLink())).toBeNull();
+    carriesNoBadge(await followUpsLink());
     expect(screen.queryByText(LOAD_FAILED)).toBeNull();
   });
 
@@ -243,18 +270,16 @@ describe("K-06: nothing due against a failed read", () => {
     signIn(reply);
 
     expect(await within(await area()).findByText(LOAD_FAILED)).toBeVisible();
-    const link = await dashboardLink();
-    expect(badgeOf(link)).toBeNull();
-    expect(link).not.toHaveAccessibleDescription();
+    const link = await followUpsLink();
+    carriesNoBadge(link);
     expect(screen.queryByText(NOTHING_DUE)).toBeNull();
-    expect(link.textContent).toBe("Pulpit");
   });
 
   it("a network failure: a load error and no badge", async () => {
     signIn(() => Promise.reject(new TypeError("Failed to fetch")));
 
     expect(await within(await area()).findByText(LOAD_FAILED)).toBeVisible();
-    expect(badgeOf(await dashboardLink())).toBeNull();
+    carriesNoBadge(await followUpsLink());
     expect(screen.queryByText(NOTHING_DUE)).toBeNull();
   });
 
@@ -268,7 +293,7 @@ describe("K-06: nothing due against a failed read", () => {
 
     expect(await within(await area()).findByText(LOAD_FAILED)).toBeVisible();
     expect(screen.queryByRole("article", { name: "Dobre" })).toBeNull();
-    expect(badgeOf(await dashboardLink())).toBeNull();
+    carriesNoBadge(await followUpsLink());
   });
 });
 
@@ -298,7 +323,7 @@ describe("A-01: a session holding neither rep nor manager asks for no reminders"
     expect(await screen.findByRole("heading", { level: 1, name: "Pulpit" })).toBeVisible();
     expect(remindersReads(calls)).toBe(0);
     expect(screen.queryByRole("region", { name: AREA })).toBeNull();
-    expect(badgeOf(await dashboardLink())).toBeNull();
+    carriesNoBadge(await followUpsLink());
   });
 
   it.each([[["rep"]], [["manager"]], [["rep", "manager"]]] as const)(

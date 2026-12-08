@@ -9,9 +9,10 @@ import { accessLost, useLinkStatus } from "./features/calendar/linkStatusContext
 import { CALENDAR_PATH, isCalendarPath } from "./features/calendar/paths";
 import { ReconnectNotice } from "./features/calendar/ReconnectNotice";
 import { CUSTOMERS_PATH } from "./features/customers/paths";
+import { findCustomer } from "./features/customers/searchFocus";
 import { holdsRep, useSession } from "./features/session/sessionContext";
 import { isVisitsPath, MY_DAY_PATH, VISITS_PATH } from "./features/visits/paths";
-import { followLink, navigateTo, useLocationPath } from "./routing/location";
+import { navigateTo, useLocationPath } from "./routing/location";
 
 const Customers = lazy(() => import("./features/Klienci"));
 const Visits = lazy(() => import("./features/Wizyty"));
@@ -24,23 +25,9 @@ interface AppProps {
   linkCallback?: LinkCallback | null;
 }
 
-function DestinationLink({ href, label }: { href: string; label: string }) {
-  return (
-    <a
-      className="button button-leaf lazy-destination"
-      href={href}
-      onClick={(event) => {
-        followLink(event, href);
-      }}
-    >
-      {label}
-    </a>
-  );
-}
-
-// The server's count on the "/" item (G-6 A, D-2 (i)), only once a read answered; nothing due, a
-// read still pending and a failed read all carry no badge.
-function dashboardBadge(state: RemindersState | undefined) {
+// The server's count on the Zadania item (EKO-1-42 G-1 A), only once a read answered; nothing due,
+// a read still pending and a failed read all carry no badge.
+function remindersBadge(state: RemindersState | undefined) {
   if (state?.kind !== "read" || state.count === 0) {
     return undefined;
   }
@@ -67,20 +54,44 @@ export function App({ account, linkCallback = null }: AppProps = {}) {
         ? messages.action.title
         : calendarActive
           ? messages.calendarLink.title
-          : messages.dashboard;
+          : undefined;
 
   return (
     <AppShell
       section={section}
       navigationItems={[
+        { href: "/", label: messages.dashboard, icon: "home", current: dashboardActive },
+        { href: MY_DAY_PATH, label: messages.myDay, icon: "sun", current: path === MY_DAY_PATH },
+        { href: CUSTOMERS_PATH, label: messages.customers, icon: "users", current: customersActive },
         {
-          href: "/",
-          label: messages.dashboard,
-          current: dashboardActive,
-          badge: dashboardBadge(reminders?.state),
+          href: VISITS_PATH,
+          label: messages.visits,
+          icon: "calendar",
+          current: visitsActive && path !== MY_DAY_PATH,
         },
+        {
+          href: FOLLOW_UPS_PATH,
+          label: messages.action.title,
+          icon: "task",
+          current: followUpsActive,
+          badge: remindersBadge(reminders?.state),
+        },
+        // EKO-5-01 K-03: the link UI is shown to a rep only; the server decides every request.
+        ...(rep
+          ? [
+              {
+                href: CALENDAR_PATH,
+                label: messages.calendarLink.title,
+                icon: "link" as const,
+                current: calendarActive,
+              },
+            ]
+          : []),
       ]}
       onNavigate={navigateTo}
+      onFindCustomer={() => {
+        findCustomer(path);
+      }}
       account={account}
       notice={accessLost(linkStatus) ? <ReconnectNotice /> : null}
     >
@@ -91,15 +102,6 @@ export function App({ account, linkCallback = null }: AppProps = {}) {
             <p>{messages.dashboardIntro}</p>
           </div>
           {reminders === null ? null : <RemindersArea state={reminders.state} />}
-          <section className="welcome-panel" aria-labelledby="welcome-title">
-            <h2 id="welcome-title">{messages.welcomeTitle}</h2>
-            <p>{messages.welcomeBody}</p>
-            <DestinationLink href={MY_DAY_PATH} label={messages.myDay} />
-            <DestinationLink href={VISITS_PATH} label={messages.visits} />
-            <DestinationLink href={CUSTOMERS_PATH} label={messages.customers} />
-            <DestinationLink href={FOLLOW_UPS_PATH} label={messages.action.title} />
-            {rep ? <DestinationLink href={CALENDAR_PATH} label={messages.calendarLink.title} /> : null}
-          </section>
         </>
       ) : (
         <Suspense fallback={<p role="status">{messages.loading}</p>}>
