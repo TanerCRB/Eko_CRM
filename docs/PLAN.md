@@ -2493,6 +2493,14 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   the SPA reassignment (row 148), the exception EKO-3-13/M07a and the sensitive-paths row for
   `backend/app/data/customers.py` are in this documentation PR.
 
+- [ ] **EKO-4-09** — Keep an unsaved note edit when a sibling action re-reads the note list (#305).
+  *Done when:* a Vitest test proves that an unsaved edit of a note survives a re-read of the notes
+  list caused by another action (a save of another note, a new note added, or a failed re-read of
+  the visit on the visit view), or that the user is told before it is dropped (the behavior chosen
+  by the Analyst at gate 1); in contrast, a saved edit shows the server's text.
+  **Out of scope (explicit):** server-side drafts, edit-conflict detection, rich text.
+  After EKO-4-03 (Reviewer finding R-01, PR #299).
+
 ## EKO-5 — Google Calendar sync
 
 - [x] **EKO-5-01** — Let a rep link and relink their Google account (#328).
