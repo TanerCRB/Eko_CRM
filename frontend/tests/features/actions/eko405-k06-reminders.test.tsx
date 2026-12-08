@@ -86,13 +86,6 @@ async function followUpsLink(): Promise<HTMLElement> {
   return within(navigation).getByRole("link", { name: "Zadania" });
 }
 
-// No badge: no spoken description and nothing but the label as text, so no digit and never "0".
-function carriesNoBadge(link: HTMLElement) {
-  expect(badgeOf(link)).toBeNull();
-  expect(link).not.toHaveAccessibleDescription();
-  expect(link.textContent).toBe("Zadania");
-}
-
 async function area(): Promise<HTMLElement> {
   return screen.findByRole("region", { name: AREA });
 }
@@ -259,7 +252,10 @@ describe("K-06: nothing due against a failed read", () => {
     signIn(reminders());
 
     expect(await within(await area()).findByText(NOTHING_DUE)).toBeVisible();
-    carriesNoBadge(await followUpsLink());
+    const zadania = await followUpsLink();
+    expect(badgeOf(zadania)).toBeNull();
+    expect(zadania).not.toHaveAccessibleDescription();
+    expect(zadania.textContent).toBe("Zadania");
     expect(screen.queryByText(LOAD_FAILED)).toBeNull();
   });
 
@@ -271,7 +267,9 @@ describe("K-06: nothing due against a failed read", () => {
 
     expect(await within(await area()).findByText(LOAD_FAILED)).toBeVisible();
     const link = await followUpsLink();
-    carriesNoBadge(link);
+    expect(badgeOf(link)).toBeNull();
+    expect(link).not.toHaveAccessibleDescription();
+    expect(link.textContent).toBe("Zadania");
     expect(screen.queryByText(NOTHING_DUE)).toBeNull();
   });
 
@@ -279,7 +277,10 @@ describe("K-06: nothing due against a failed read", () => {
     signIn(() => Promise.reject(new TypeError("Failed to fetch")));
 
     expect(await within(await area()).findByText(LOAD_FAILED)).toBeVisible();
-    carriesNoBadge(await followUpsLink());
+    const zadania = await followUpsLink();
+    expect(badgeOf(zadania)).toBeNull();
+    expect(zadania).not.toHaveAccessibleDescription();
+    expect(zadania.textContent).toBe("Zadania");
     expect(screen.queryByText(NOTHING_DUE)).toBeNull();
   });
 
@@ -293,7 +294,10 @@ describe("K-06: nothing due against a failed read", () => {
 
     expect(await within(await area()).findByText(LOAD_FAILED)).toBeVisible();
     expect(screen.queryByRole("article", { name: "Dobre" })).toBeNull();
-    carriesNoBadge(await followUpsLink());
+    const zadania = await followUpsLink();
+    expect(badgeOf(zadania)).toBeNull();
+    expect(zadania).not.toHaveAccessibleDescription();
+    expect(zadania.textContent).toBe("Zadania");
   });
 });
 
@@ -323,7 +327,10 @@ describe("A-01: a session holding neither rep nor manager asks for no reminders"
     expect(await screen.findByRole("heading", { level: 1, name: "Pulpit" })).toBeVisible();
     expect(remindersReads(calls)).toBe(0);
     expect(screen.queryByRole("region", { name: AREA })).toBeNull();
-    carriesNoBadge(await followUpsLink());
+    const zadania = await followUpsLink();
+    expect(badgeOf(zadania)).toBeNull();
+    expect(zadania).not.toHaveAccessibleDescription();
+    expect(zadania.textContent).toBe("Zadania");
   });
 
   it.each([[["rep"]], [["manager"]], [["rep", "manager"]]] as const)(
