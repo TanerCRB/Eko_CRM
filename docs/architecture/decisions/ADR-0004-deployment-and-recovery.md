@@ -2263,3 +2263,49 @@ EKO-3-05 on 2026-11-24 (D-1) and, as revised after the EKO-3-03 and EKO-3-06 mer
 | Control | Acceptance criterion |
 |---|---|
 | ADR-0004-C38 | Against the published previous release found as ADR-0004-C13's previous-release half finds it, while that release's head is below `0009`, the revision adding the archived state, and at least `0004`: customers and contacts stored by the previous release read back unchanged and active after the step; the previous backend keeps reading, listing and creating customers on the expanded schema, and a customer it creates reads back active from the head backend; after the head backend archives a customer and the previous backend serves again, the previous backend's by-id read and list answer that customer and change nothing of it, and when the head backend serves again the customer is still archived with every field and contact unchanged. Once that release's head is at or past `0009`, the test skips naming why; an older, missing or non-numeric head fails. |
+
+### 2026-12-08 — *Secret handling*: the Google secrets row, as ADR-0006 decided it and EKO-5-01 built it
+
+**Status:** Accepted 2026-12-08 with the gate-3 documentation PR of EKO-5-01 (Issue #328), on
+the proposals of that task's Architect and infrastructure developer.
+
+**What it records.** The *Secret handling* table forwards its row "Google OAuth client secret,
+Google token encryption key" to ADR-0006 (#18). ADR-0006 *Secrets* decided both secrets, and
+EKO-5-01 ([PR #338](https://github.com/TanerCRB/Eko_CRM/pull/338)) delivered them in the
+composition. From this date the forwarded row reads as follows. It names variables only; no value
+is recorded in the repository.
+
+| Secret | Used by | Kept on the server (besides the off-server master copy) | Delivered | Readers | Rotation |
+|---|---|---|---|---|---|
+| Google OAuth client secret | `backend` (code exchange at link, revocation at unlink), `worker` (refresh at the link check, retried revocation) | `backend` environment file, as ADR-0006 *Secrets* states | composition variable `GOOGLE_OAUTH_CLIENT_SECRET`, given to `backend` and `worker` only as `APP_GOOGLE_OAUTH_CLIENT_SECRET`, read in `settings.py` (`CalendarSettings`) | IT department | as ADR-0006 *Secrets* |
+| Google token encryption key | `backend` (sealing a refresh token at link, opening it at unlink), `worker` (opening it at the link check and the retried revocation) | `backend` environment file, as ADR-0006 *Secrets* states | composition variable `GOOGLE_TOKEN_ENCRYPTION_KEY` (URL-safe base64 of 32 bytes), given to `backend` and `worker` only as `APP_GOOGLE_TOKEN_ENCRYPTION_KEY`, read in `settings.py` (`CalendarSettings`) | IT department | as ADR-0006 *Secrets* |
+
+- Both secrets are declared in the composition as required with no default, and `CalendarSettings`
+  refuses an empty value, so a missing or empty one stops `backend` (in `serve.py`, before
+  Uvicorn starts) and the worker, naming the setting and never its value.
+- Beside them, `backend` and the worker receive two calendar settings that are not secret: the
+  client identifier, `GOOGLE_OAUTH_CLIENT_ID` given as `APP_GOOGLE_OAUTH_CLIENT_ID`, also required
+  with no default and refused when empty, and the provider name `APP_CALENDAR_PROVIDER`, the
+  literal `google` in the composition and never taken from the environment.
+- No other service receives or names any of the four calendar settings.
+- The worker receives the four calendar settings and its own database settings, and not the
+  session-token encryption key or the OIDC client secret. ADR-0006 *Secrets* says the worker
+  "reads the whole `backend` environment file"; the composition gives it less than that, which
+  opens no path the accepted text allows and closes two.
+- Every environment needs both secrets and the client identifier before a release carrying
+  EKO-5-01 starts, even where no rep links: in each shared environment the IT department
+  provisions them; in development and CI `scripts/dev-env.sh` writes synthetic values (a client
+  identifier under `.invalid`, a synthetic secret, and a token key drawn separately from the
+  session key).
+
+**No new control.** This fills in a forwarded row from ADR-0006 *Secrets* and the merged
+composition, adds no rule and restates none, so it is not a deviation. Every other rule and
+control of this decision is unchanged.
+
+**Why.** The forwarded row still read "—" for its users and its delivery after the secrets
+existed. The composition that delivers them is checked by
+`backend/tests/static/test_eko501_composition_calendar_settings.py` and
+`backend/tests/runtime/test_eko501_calendar_settings_in_the_composition.py`, the start refusal by
+`backend/tests/unit/test_eko501_k02_serve_refuses_calendar_settings.py` and
+`backend/tests/unit/test_eko501_k07_provider_configuration.py`, and the dated local run is
+[`docs/evidence/EKO-5-01/composition-settings-2026-12-04.md`](../../evidence/EKO-5-01/composition-settings-2026-12-04.md).

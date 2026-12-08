@@ -7,12 +7,12 @@ import type { CustomerList } from "../../src/api/customers";
 import type { RepList } from "../../src/api/reps";
 import type { VisitList } from "../../src/api/visits";
 import { mount } from "../../src/mount";
-import { today } from "../../src/time/warsaw";
 import { action } from "./actions-http";
 import { FARM, visit } from "./visits-http";
+import { clockAt } from "./zone";
 
 // EKO-5-01: the signed-in app with every answer stubbed by "METHOD pathname" (the query left out,
-// so a screen's dated reads need no clock), each request recorded with the address bar as it
+// so a screen's dated reads need no per-test stub), each request recorded with the address bar as it
 // stood when the request left. Bodies are typed by the contracts layer, so a contract change
 // breaks the stubs at compile time. Synthetic values only (ADR-0005).
 
@@ -71,12 +71,13 @@ export function session(roles: SessionInfo["roles"]): SessionInfo {
   return { subject: "synthetic-subject-0501", name: "Anna Testowa", roles };
 }
 
-// What every screen of the app reads, each answer carrying a planted marker. The visit falls on
-// the Warsaw date of the clock the app reads (09:00Z is 10:00 or 11:00 in Warsaw), so the
-// current-week board of /wizyty shows it on any run date, fake clock included.
+// The instant the app's clock is frozen at; `pageData` plants its visit in this same week, so a
+// screen reading "the current week" always shows it, whatever day the suite really runs on.
+export const FROZEN_NOW = "2026-12-03T12:00:00Z";
+
+// What every screen of the app reads, each answer carrying a planted marker.
 export function pageData(): Record<string, CalendarSource> {
-  const day = today();
-  const planned = visit(`${day}T09:00:00Z`, `${day}T10:00:00Z`, "planned");
+  const planned = visit("2026-12-04T09:00:00Z", "2026-12-04T10:00:00Z", "planned");
   return {
     [`GET ${CUSTOMERS_URL}`]: {
       status: 200,
@@ -172,6 +173,7 @@ export function openApp(
     ...pageData(),
     ...routes,
   });
+  clockAt(FROZEN_NOW);
   window.history.replaceState(null, "", href);
   document.body.innerHTML = '<div id="root"></div>';
   let unmount: () => void = () => undefined;
@@ -184,6 +186,7 @@ export function openApp(
       act(() => {
         unmount();
       });
+      vi.useRealTimers();
     },
   };
 }
