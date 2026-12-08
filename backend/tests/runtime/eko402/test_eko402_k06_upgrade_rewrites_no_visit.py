@@ -97,7 +97,7 @@ def upgraded(pg: Postgres, tmp_path: Path) -> tuple[str, dict[str, str], list[tu
     before = rows_of(pg, SIDE, "SELECT id::text, to_jsonb(v)::text FROM visit v ORDER BY id")
     code, output = run_migrate(pg, SIDE)
     assert code == 0, output[-2000:]
-    assert versions(pg, SIDE) == ["0013"]
+    assert versions(pg, SIDE) == ["0015"]
     return customer_id, planted, before
 
 

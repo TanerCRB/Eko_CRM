@@ -1,0 +1,76 @@
+"""EKO-5-01 K-07, the Google adapter's event operations (G-5 A; the Story's "no visit is sent to
+Google and no Google event is read, created, changed or deleted by this task"): the interface
+declares create, update, delete, read and list, and the Google adapter sends nothing for any of
+them; EKO-5-02 and EKO-5-03 fill them in. Against the Google test double on a local port; every
+value is synthetic.
+"""
+
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+import pytest
+
+from tests.support import google_double as gd
+
+
+@pytest.fixture
+def double() -> Iterator[gd.Double]:
+    with gd.DoubleServer() as running:
+        running.redirect_uri = "https://app.test/google-link/callback"
+        yield running
+
+
+def adapter(double: gd.Double) -> Any:
+    from app.integrations.google import Endpoints, GoogleCalendarProvider
+
+    return GoogleCalendarProvider(
+        client_id=gd.CLIENT_ID,
+        client_secret=gd.CLIENT_SECRET,
+        redirect_uri=double.redirect_uri,
+        http=httpx.Client(timeout=5.0),
+        endpoints=Endpoints(
+            authorization=double.authorization_endpoint,
+            exchange_endpoint=double.token_endpoint,
+            revocation=double.revocation_endpoint,
+        ),
+    )
+
+
+def content() -> Any:
+    from app.integrations.calendar import EventContent
+
+    return EventContent(
+        title="Wizyta",
+        description="",
+        location=None,
+        starts_at=datetime(2026, 12, 10, 9, 0, tzinfo=UTC),
+        ends_at=datetime(2026, 12, 10, 10, 0, tzinfo=UTC),
+        marker="env-marker",
+    )
+
+
+OPERATIONS: dict[str, Callable[[Any], object]] = {
+    "create_event": lambda p: p.create_event("rt", "ev1", content()),
+    "update_event": lambda p: p.update_event("rt", "ev1", content(), "v1"),
+    "delete_event": lambda p: p.delete_event("rt", "ev1"),
+    "read_event": lambda p: p.read_event("rt", "ev1"),
+    "list_events": lambda p: p.list_events("rt", "env-marker"),
+}
+
+
+@pytest.mark.parametrize("operation", sorted(OPERATIONS))
+def test_eko501_k07_google_adapter_event_operations_send_nothing(
+    double: gd.Double, operation: str
+) -> None:
+    provider = adapter(double)
+    with pytest.raises(NotImplementedError):
+        OPERATIONS[operation](provider)
+    assert double.requests() == []
+
+
+def test_eko501_k07_contrast_the_adapter_reaches_the_double(double: gd.Double) -> None:
+    provider = adapter(double)
+    provider.refresh("rt-contrast")
+    assert [r.form.get("refresh_token") for r in double.refreshes()] == ["rt-contrast"]

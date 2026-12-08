@@ -78,6 +78,20 @@ def clean_copies(pg: Postgres) -> Iterator[None]:
     yield
 
 
+# EKO-5-01: the calendar link tables, whose `owner_subject` joins the reference set; a link row a
+# planter left would keep a copy past its bound in the next test.
+LINK_TABLES = ("calendar_link_transaction", "calendar_link")
+
+
+@pytest.fixture
+def clean_links(pg: Postgres) -> Iterator[None]:
+    with pg.connect() as connection:
+        for table in LINK_TABLES:
+            if connection.execute("SELECT to_regclass(%s)", (table,)).fetchone() != (None,):
+                connection.execute(f"TRUNCATE {table}")
+    yield
+
+
 @dataclass
 class Staff:
     """`Crm` with the token's display name and extra claims chosen per login."""
@@ -118,6 +132,7 @@ def staff(
     clock: FakeClock,
     clean_customers: None,
     clean_copies: None,
+    clean_links: None,
 ) -> Staff:
     return Staff(Crm(make_app(), pg, stub, browser_for), clock)
 

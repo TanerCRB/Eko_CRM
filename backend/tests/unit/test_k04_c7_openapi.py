@@ -46,7 +46,11 @@ def test_k04_c23_api_prefix_holds_exactly_health_the_four_auth_routes_and_custom
         "/api/auth/login",
         "/api/auth/logout",
         "/api/auth/session",
+        "/api/calendar-link",
+        "/api/calendar-link/complete",
+        "/api/calendar-link/start",
         "/api/customers",
+        "/api/customers/reassign",
         "/api/customers/{customer_id}",
         "/api/customers/{customer_id}/actions",
         "/api/customers/{customer_id}/archive",
@@ -74,6 +78,8 @@ def test_k04_c23_api_prefix_holds_exactly_health_the_four_auth_routes_and_custom
     assert sorted(paths["/api/reference/voivodeships"]) == ["get"]
     # EKO-3-08 (G-4 A on Issue #216): the manager's list of reps.
     assert sorted(paths["/api/reps"]) == ["get"]
+    # EKO-3-07 (Issue #318): the manager's reassignment of customers.
+    assert sorted(paths["/api/customers/reassign"]) == ["post"]
     # EKO-4-01 (Issue #268): plan a visit, read it, list all and a period.
     assert sorted(paths["/api/visits"]) == ["get", "post"]
     assert sorted(paths["/api/visits/period"]) == ["get"]
@@ -95,3 +101,7 @@ def test_k04_c23_api_prefix_holds_exactly_health_the_four_auth_routes_and_custom
     assert sorted(paths["/api/customers/{customer_id}/actions"]) == ["get"]
     # EKO-4-05 (Issue #313): the caller's reminders, a read only.
     assert sorted(paths["/api/reminders"]) == ["get"]
+    # EKO-5-01 (Issue #328): start and complete a link, read its status, unlink it.
+    assert sorted(paths["/api/calendar-link"]) == ["delete", "get"]
+    assert sorted(paths["/api/calendar-link/start"]) == ["post"]
+    assert sorted(paths["/api/calendar-link/complete"]) == ["post"]

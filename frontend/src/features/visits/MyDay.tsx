@@ -14,6 +14,7 @@ import {
   nextDays,
   warsawDateOf,
 } from "../../time/warsaw";
+import { customerLabel } from "./customerLabel";
 import { LoadFailed } from "./LoadFailed";
 import { VISITS_PATH } from "./paths";
 import { PlanLink } from "./PlanLink";
@@ -40,7 +41,7 @@ function NextVisit({ visit, onChanged }: { visit: Visit; onChanged: () => void }
       <p id={labelId} className="next-label">
         {messages.visit.next}
       </p>
-      <h3>{visit.customer.name}</h3>
+      <h3>{customerLabel(visit)}</h3>
       <p className="next-time">{timeRange(visit)}</p>
       <p className="address">{shownAddress(visit)}</p>
       <VisitFlags visit={visit} />
@@ -98,7 +99,7 @@ export function MyDay({ planned }: MyDayProps) {
       </p>
       {planned === null ? null : (
         <p role="status" className="notice">
-          {messages.visit.plannedNotice(planned.customer.name, formatInstant(planned.starts_at))}
+          {messages.visit.plannedNotice(customerLabel(planned), formatInstant(planned.starts_at))}
         </p>
       )}
       <DateStrip

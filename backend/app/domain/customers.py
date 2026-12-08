@@ -94,6 +94,38 @@ class CustomerArchived(Exception):
     it (ADR-0003 addendum draft of EKO-3-05, scope before state)."""
 
 
+class TargetRefused(Exception):
+    """A reassignment's target is not a subject the staff display-name copy records as having
+    logged in with `rep`: HTTP 409 with one detail, whatever the target was (C-2 A, G-5 A)."""
+
+
+class NotReassigned(Enum):
+    """Why a reassignment changed nothing once its body passed, in the order it is judged: the
+    target is refused, or a named customer is outside the caller's scope or exists nowhere."""
+
+    TARGET = "target"
+    MISSING = "missing"
+
+
+# G-9 A: a reassignment names 1 to 500 customers, each once.
+REASSIGN_LIMIT = 500
+
+
+@dataclass(frozen=True)
+class Reassignment:
+    """Customers to move to one target subject (CUS-10): the identifiers, each once, in any order,
+    and the target as sent. A single reassignment is a list of one."""
+
+    customer_ids: tuple[UUID, ...]
+    target: str
+
+    def __post_init__(self) -> None:
+        if not 1 <= len(self.customer_ids) <= REASSIGN_LIMIT:
+            raise ValueError(f"1 to {REASSIGN_LIMIT} customer identifiers")
+        if len(set(self.customer_ids)) != len(self.customer_ids):
+            raise ValueError("an identifier is named more than once")
+
+
 class Unchanged(Enum):
     """Why a change by identifier changed nothing: the customer is outside the caller's scope or
     exists nowhere, or it is archived and the change needs an active customer."""

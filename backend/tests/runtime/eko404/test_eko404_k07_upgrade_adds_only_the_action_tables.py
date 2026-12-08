@@ -147,7 +147,7 @@ def upgraded(
     assert rows_of(pg, SIDE, "SELECT to_regclass('action')::text") == [(None,)]
     code, output = run_migrate(pg, SIDE)
     assert code == 0, output[-2000:]
-    assert versions(pg, SIDE) == ["0013"]
+    assert versions(pg, SIDE) == ["0015"]
     yield Upgraded(pg, ids, rows, answers), rep_a
 
 

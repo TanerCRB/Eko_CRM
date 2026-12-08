@@ -21,9 +21,12 @@ from app.data.database import Database
 from app.data.models import (
     ActionRow,
     ActionStatusChangeRow,
+    CalendarLinkRow,
+    CalendarLinkTransactionRow,
     CustomerRow,
     NoteRow,
     StaffDisplayNameRow,
+    VisitCalendarTransferRow,
     VisitRow,
 )
 from app.data.sessions import StorageUnavailable
@@ -35,7 +38,9 @@ logger = logging.getLogger(__name__)
 # subject is named `*_subject` and is added here in the release that adds it (ADR-0005-C20);
 # EKO-4-01 adds the visit owner (its ADR-0005 addendum, section 5); EKO-4-03 the note author (its
 # ADR-0005 addendum, ADR-0005-C21); EKO-4-04 the action's owner and author and the status change's
-# changer (its ADR-0005 addendum, ADR-0005-C26).
+# changer (its ADR-0005 addendum, ADR-0005-C26); EKO-3-07 the transfer mark's previous owner (its
+# ADR-0005 addendum, ADR-0005-C27); EKO-5-01 the owner of a calendar link and of a link
+# transaction (its ADR-0005 addendum, Q-A5 A, ADR-0005-C21).
 REFERENCE_SET = (
     CustomerRow.owner_subject,
     VisitRow.owner_subject,
@@ -43,6 +48,9 @@ REFERENCE_SET = (
     ActionRow.owner_subject,
     ActionRow.author_subject,
     ActionStatusChangeRow.changer_subject,
+    VisitCalendarTransferRow.from_owner_subject,
+    CalendarLinkRow.owner_subject,
+    CalendarLinkTransactionRow.owner_subject,
 )
 
 
@@ -82,6 +90,18 @@ class StaffStore:
         with _connection(self._database) as connection:
             earliest: datetime | None = connection.execute(statement).scalar_one()
         return earliest
+
+
+def accepts_target(connection: Connection, subject: str) -> bool:
+    """Whether a reassignment may make `subject` an owner: its copy records a last login whose
+    token held `rep` (C-2 A, G-5 A; ADR-0003-C37 as restated by EKO-3-07). Read on the
+    reassignment's own connection, in the transaction that writes. The only decision the copy
+    makes besides the list of reps; no caller value, scope or access answer is built from it."""
+    statement = select(
+        exists().where(StaffDisplayNameRow.subject == subject, StaffDisplayNameRow.is_rep)
+    )
+    accepted: bool = connection.execute(statement).scalar_one()
+    return accepted
 
 
 def delete_unreferenced_copies(database: Database, logged_in_at_or_before: datetime) -> int:

@@ -48,6 +48,9 @@ SHIPPED_TABLES = [
     "action_status_change",
     "alembic_version",
     "app_session",
+    "background_job",
+    "calendar_link",
+    "calendar_link_transaction",
     "customer",
     "customer_contact",
     "login_transaction",
@@ -55,6 +58,7 @@ SHIPPED_TABLES = [
     "schema_revision_lineage",
     "staff_display_name",
     "visit",
+    "visit_calendar_transfer",
 ]
 
 

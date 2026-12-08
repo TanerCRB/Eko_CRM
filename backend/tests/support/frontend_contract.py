@@ -37,6 +37,7 @@ REPS = "frontend/src/api/reps.ts"
 VISITS = "frontend/src/api/visits.ts"
 NOTES = "frontend/src/api/notes.ts"
 ACTIONS = "frontend/src/api/actions.ts"
+CALENDAR_LINK = "frontend/src/api/calendarLink.ts"
 REQUEST, RESPONSE = "request", "response"
 # EKO-4-04 (Issue #312, K-05): the exact keys of an action answer and of a status-change answer,
 # the status values and the detail of a refused transition, the contract the SPA's actions client
@@ -67,6 +68,9 @@ TRANSITION_REFUSED_DETAIL = "transition not allowed"
 # EKO-4-05 (Issue #313, K-04): the exact keys of the reminders answer, the count beside the entries;
 # each entry is an action answer with `ACTION_KEYS` (the draft addendum's ADR-0005 text).
 REMINDERS_KEYS = frozenset({"count", "items"})
+# EKO-3-07 (Issue #318, K-04): the one detail of the 409 for every refused reassignment target,
+# the same whatever the target was, so the SPA shows a refusal without learning why.
+REASSIGN_TARGET_REFUSED_DETAIL = "target not accepted"
 # EKO-3-04 (Q-6 A): the query parameters a frontend type says it sends. Judged as a request, except
 # that an optional parameter it does not send passes: a query parameter left out is just absent.
 QUERY = "query"
@@ -139,6 +143,15 @@ CHECKED: tuple[Pair, ...] = (
     Pair(ACTIONS, "ActionHistory", "ActionHistory", RESPONSE),
     # EKO-4-05 (Issue #313, K-04): the reminders answer, the count beside the action entries.
     Pair(ACTIONS, "ActionReminders", "ActionReminders", RESPONSE),
+    # EKO-3-07 (Issue #318, K-07): the manager's reassignment request. The 204 has no body, and the
+    # 409 and 422 are read through the shared `Problem` and `ValidationProblem`.
+    Pair(CUSTOMERS, "ReassignmentInput", "ReassignmentIn", REQUEST),
+    # EKO-5-01 (Issue #328): the calendar link client. The start sends an empty object and the
+    # status read and unlink send no body, so only the completion has a request type.
+    Pair(CALENDAR_LINK, "LinkCompletionInput", "LinkCompleteIn", REQUEST),
+    Pair(CALENDAR_LINK, "LinkStart", "LinkStartOut", RESPONSE),
+    Pair(CALENDAR_LINK, "LinkState", "LinkStatusOut", RESPONSE),
+    Pair(CALENDAR_LINK, "Unlinked", "UnlinkOut", RESPONSE),
 )
 
 # K-03: exported types with no schema behind them, keyed by file and name. Adding one is an edit

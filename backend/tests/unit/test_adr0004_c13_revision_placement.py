@@ -38,6 +38,8 @@ SHIPPED = RevisionTree(
         "0011",
         "0012",
         "0013",
+        "0014",
+        "0015",
     )
 )
 NEXT = RevisionTree(
@@ -55,6 +57,8 @@ NEXT = RevisionTree(
         "0011",
         "0012",
         "0013",
+        "0014",
+        "0015",
         "t_next",
     )
 )
@@ -75,6 +79,8 @@ FULL_LINEAGE = frozenset(
         "0011",
         "0012",
         "0013",
+        "0014",
+        "0015",
         "t_next",
     }
 )
@@ -99,13 +105,15 @@ CASES = {
                 "0011",
                 "0012",
                 "0013",
+                "0014",
+                "0015",
             }
         ),
         SHIPPED,
         Placement.NO_ROW,
     ),
     "two rows": (
-        ("0006", "0013"),
+        ("0006", "0015"),
         frozenset(
             {
                 "0001",
@@ -121,13 +129,15 @@ CASES = {
                 "0011",
                 "0012",
                 "0013",
+                "0014",
+                "0015",
             }
         ),
         SHIPPED,
         Placement.SEVERAL_ROWS,
     ),
     "head": (
-        ("0013",),
+        ("0015",),
         frozenset(
             {
                 "0001",
@@ -143,12 +153,14 @@ CASES = {
                 "0011",
                 "0012",
                 "0013",
+                "0014",
+                "0015",
             }
         ),
         SHIPPED,
         Placement.HEAD,
     ),
-    "head without lineage": (("0013",), None, SHIPPED, Placement.HEAD),
+    "head without lineage": (("0015",), None, SHIPPED, Placement.HEAD),
     "ancestor": (("0001",), None, SHIPPED, Placement.ANCESTOR),
     "descendant": (("t_next",), FULL_LINEAGE, SHIPPED, Placement.DESCENDANT),
     "descendant, lineage dropped": (("t_next",), None, SHIPPED, Placement.UNPLACEABLE),
@@ -170,6 +182,8 @@ CASES = {
                 "0011",
                 "0012",
                 "0013",
+                "0014",
+                "0015",
             }
         ),
         SHIPPED,
@@ -228,7 +242,7 @@ def test_adr0004_c13_refusal_names_the_revisions_and_the_reason() -> None:
     with pytest.raises(RevisionRefused) as refused:
         check_servable(DatabaseRevision(("0001",), None), SHIPPED)
     assert "0001" in str(refused.value)
-    assert "0013" in str(refused.value)
+    assert "0015" in str(refused.value)
     assert "older" in str(refused.value)
 
 

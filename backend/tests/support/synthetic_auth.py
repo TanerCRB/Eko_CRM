@@ -13,3 +13,13 @@ SYNTHETIC_AUTH_SETTINGS = {
     # URL-safe base64 of 32 bytes of 0x01.
     "APP_SESSION_ENCRYPTION_KEY": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
 }
+
+# EKO-5-01 (ADR-0006 *Secrets*; ADR-0004-C9, C10): the calendar settings `create_app()` and the
+# worker refuse to start without. The provider name is the one value the closed set holds.
+SYNTHETIC_CALENDAR_SETTINGS = {
+    "APP_CALENDAR_PROVIDER": "google",
+    "APP_GOOGLE_OAUTH_CLIENT_ID": "synthetic-calendar-client.apps.invalid",
+    "APP_GOOGLE_OAUTH_CLIENT_SECRET": "synthetic-calendar-secret-only-for-tests",
+    # URL-safe base64 of 32 bytes of 0x02.
+    "APP_GOOGLE_TOKEN_ENCRYPTION_KEY": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+}

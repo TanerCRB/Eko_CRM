@@ -18,6 +18,8 @@ interface AppShellProps {
   onNavigate?: (href: string) => void;
   // The signed-in account's area at the foot of the sidebar (P2 profile placement).
   account?: ReactNode;
+  // A session-level notice above every page's content (P2 SyncNotice); absent means none.
+  notice?: ReactNode;
 }
 
 const mobileNavigationQuery = "(max-width: 700px)";
@@ -28,6 +30,7 @@ export function AppShell({
   navigationItems = [{ href: "/", label: messages.dashboard, current: true }],
   onNavigate,
   account,
+  notice,
 }: AppShellProps) {
   const navId = useId();
   const menuRef = useRef<HTMLButtonElement>(null);
@@ -156,6 +159,7 @@ export function AppShell({
             <strong>{section}</strong>
           </p>
         </header>
+        {notice}
         <main id="main" tabIndex={-1}>
           {children}
         </main>

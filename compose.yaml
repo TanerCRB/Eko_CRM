@@ -96,6 +96,17 @@ services:
       APP_OIDC_INTERNAL_URL: http://keycloak:8080/realms/eko
       APP_OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET?OIDC_CLIENT_SECRET is required}
       APP_SESSION_ENCRYPTION_KEY: ${SESSION_ENCRYPTION_KEY?SESSION_ENCRYPTION_KEY is required}
+      # Calendar link (EKO-5-01, ADR-0006 *Secrets*): `backend` and `worker` get these four, and
+      # no other service does. The provider name is the release's one value, not the environment
+      # file's. The client id names the Google Cloud project's Web OAuth client; the two secrets
+      # are required with no default (`?`: an unset one stops Compose naming it), and an empty or
+      # malformed one is refused by the calendar settings both processes read, naming the setting
+      # and never its value. The token key is URL-safe base64 of 32 bytes, a key of its own, never
+      # the session key.
+      APP_CALENDAR_PROVIDER: google
+      APP_GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:?GOOGLE_OAUTH_CLIENT_ID is required}
+      APP_GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET?GOOGLE_OAUTH_CLIENT_SECRET is required}
+      APP_GOOGLE_TOKEN_ENCRYPTION_KEY: ${GOOGLE_TOKEN_ENCRYPTION_KEY?GOOGLE_TOKEN_ENCRYPTION_KEY is required}
       WEB_CONCURRENCY: "2"
     healthcheck:
       test:
@@ -138,6 +149,11 @@ services:
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD is required}
       APP_DB_POOL_SIZE: "2"
       APP_DB_MAX_OVERFLOW: "0"
+      # The same four calendar settings as `backend` (EKO-5-01; see there).
+      APP_CALENDAR_PROVIDER: google
+      APP_GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:?GOOGLE_OAUTH_CLIENT_ID is required}
+      APP_GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET?GOOGLE_OAUTH_CLIENT_SECRET is required}
+      APP_GOOGLE_TOKEN_ENCRYPTION_KEY: ${GOOGLE_TOKEN_ENCRYPTION_KEY?GOOGLE_TOKEN_ENCRYPTION_KEY is required}
       # The synthetic-only declaration (ADR-0005 addendum, EKO-3-06): not a secret, and never
       # set by this file. Unset or empty means "not declared"; only the one exact value the
       # backend accepts declares the environment, and the operator seed refuses any other state

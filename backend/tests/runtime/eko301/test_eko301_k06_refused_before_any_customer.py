@@ -19,6 +19,7 @@ from tests.runtime.eko301.conftest import (
     CUSTOMERS,
     MANAGER,
     REP_A,
+    REP_B,
     ROLE_LESS,
     Crm,
     created_id,
@@ -62,6 +63,14 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
     },
     ("PUT", "/api/actions/{action_id}"): {"description": "Akcja Odmowa"},
     ("POST", "/api/actions/{action_id}/status"): {"status": "done"},
+    # EKO-3-07: a valid reassignment; its customer exists nowhere, which no refused caller reaches.
+    ("POST", f"{CUSTOMERS}/reassign"): {
+        "customer_ids": ["5a1e0307-0000-4000-8000-00000000c034"],
+        "target": REP_B,
+    },
+    # EKO-5-01: a link start and a completion; no refused caller reaches them.
+    ("POST", "/api/calendar-link/start"): {},
+    ("POST", "/api/calendar-link/complete"): {"code": "code-odmowa", "state": "state-odmowa"},
 }
 BODIES: dict[str, dict[str, Any]] = {
     "not-json": {

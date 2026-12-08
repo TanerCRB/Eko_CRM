@@ -44,6 +44,9 @@ export const messages = {
     next: "Najbliższa wizyta",
     timeRange: (start: string, end: string) => `${start} – ${end}`,
     noAddress: "Nie podano adresu",
+    // EKO-3-07 G-6 A: the visit answer carries no customer values for a customer outside the scope.
+    customerWithheld: "Dane klienta niedostępne",
+    addressWithheld: "Adres klienta niedostępny",
     emptyTitle: "Czas na rozmowę",
     emptyExplanation: "W tym dniu nie ma wizyt. Zaplanuj spotkanie z jednym ze swoich klientów.",
     loadFailed: "Nie udało się wczytać wizyt.",
@@ -365,6 +368,71 @@ export const messages = {
     // EKO-3-10 G-2 A: no count and no name of an archived customer.
     noActiveTitle: "Brak aktywnych klientów",
     noActiveExplanation: "Zarchiwizowanych klientów zobaczysz po wybraniu filtru Archiwum lub Wszyscy.",
+    // EKO-3-07: the manager's reassignment. The calendar sentence says only that future visits are
+    // marked for transfer (G-4 A); nothing moves a calendar event yet (EKO-5-06).
+    select: (name: string) => `Zaznacz: ${name}`,
+    selectAll: "Zaznacz wszystkich na liście",
+    reassignTitle: "Przekazać klientów innemu handlowcowi?",
+    reassignTarget: "Nowy opiekun",
+    chooseTarget: "Wybierz handlowca",
+    reassignOpen: "Przekaż zaznaczonych klientów",
+    reassignConfirm: "Przekaż klientów",
+    selectedCount: (count: number) => `Zaznaczeni klienci: ${String(count)}`,
+    reassignTooMany: "Naraz możesz przekazać najwyżej 500 klientów.",
+    reassignConsequence: (names: string, target: string) =>
+      `Klienci: ${names}. Nowy opiekun: ${target}. ` +
+      "Przejdą do niego ci klienci, ich przyszłe wizyty i otwarte zadania. " +
+      "Wizyty, które już minęły, i notatki zostają przy dotychczasowym opiekunie i ich autorach. " +
+      "Przyszłe wizyty zostaną oznaczone do przeniesienia do kalendarza nowego opiekuna; " +
+      "żaden kalendarz nie został jeszcze zmieniony.",
+    reassigned: (count: number) => `Przekazano klientów: ${String(count)}.`,
+    reassignTargetRefused:
+      "Nie przekazano klientów: wybrany handlowiec nie może ich przejąć. Nic nie zostało zmienione.",
+    reassignRejected: "Nie przekazano klientów: serwer odrzucił ten wybór. Nic nie zostało zmienione.",
+    reassignNotFound:
+      "Nie przekazano klientów: części z nich nie ma już na Twojej liście. Nic nie zostało zmienione.",
+    reassignRefused: "Twoje konto nie może przekazywać klientów. Nic nie zostało zmienione.",
+    reassignFailed: "Nie udało się przekazać klientów. Odśwież listę i sprawdź, czy zmiana nastąpiła.",
+  },
+  // EKO-5-01: the calendar link. Nothing here claims a visit is sent to Google: no visit is
+  // synchronised before EKO-5-02 (G-4 A leaves the wording to the SPA).
+  calendarLink: {
+    title: "Kalendarz Google",
+    intro: "Połączenie z prywatnym kontem Google, kalendarz główny. Tylko Ty możesz je zmienić.",
+    statusLabel: "Stan połączenia",
+    status: {
+      not_linked: "Nie połączono",
+      linked: "Połączono",
+      access_lost: "Dostęp wygasł lub został cofnięty",
+    },
+    link: "Połącz z Google",
+    relink: "Połącz ponownie",
+    unlink: "Rozłącz",
+    statusFailed: "Nie udało się wczytać stanu połączenia.",
+    retry: "Spróbuj ponownie",
+    repsOnly: "Kalendarz Google łączą tylko przedstawiciele handlowi, każdy dla siebie.",
+    startFailed: {
+      refused: "Nie udało się połączyć Kalendarza Google.",
+      tryLater: "Trwa jeszcze cofanie poprzedniego dostępu do Google. Spróbuj ponownie za kilka minut.",
+      unavailable: "Google jest teraz niedostępny. Spróbuj ponownie później.",
+    },
+    unlinked: {
+      withdrawn: "Rozłączono Kalendarz Google. Dostęp w Google został cofnięty.",
+      pending:
+        "Rozłączono Kalendarz Google. Cofnięcie dostępu w Google zostanie dokończone automatycznie.",
+      remove_by_hand:
+        "Rozłączono Kalendarz Google. Usuń dostęp Eko CRM ręcznie w ustawieniach swojego konta Google.",
+    },
+    unlinkFailed: "Nie udało się rozłączyć. Spróbuj ponownie.",
+    completing: "Kończymy łączenie z Kalendarzem Google…",
+    completed: "Kalendarz Google został połączony.",
+    notCompleted: "Nie połączono Kalendarza Google.",
+    notCompletedExplanation: "Łączenie nie zostało dokończone. Możesz spróbować ponownie.",
+    consentRefused: "Nie wyrażono zgody na dostęp do Kalendarza Google.",
+    toScreen: "Przejdź do ustawień Kalendarza Google",
+    noticeTitle: "Połącz ponownie Kalendarz Google",
+    noticeBody:
+      "Dostęp Eko CRM do Twojego Kalendarza Google wygasł lub został cofnięty. Twoje wizyty, notatki i zadania pozostały bez zmian.",
   },
   loginFailed: {
     title: "Logowanie nie powiodło się",

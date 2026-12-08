@@ -5,6 +5,7 @@ import { followLink } from "../../routing/location";
 import { formatInstantDate } from "../../time/warsaw";
 import { NotesSection } from "../notes/NotesSection";
 import { holdsRep, useSession } from "../session/sessionContext";
+import { customerLabel } from "./customerLabel";
 import { VISITS_PATH } from "./paths";
 import { RefusalScope } from "./RefusalScope";
 import { VisitActions } from "./VisitActions";
@@ -54,7 +55,7 @@ export function VisitView({ id }: { id: string }) {
         {state.kind === "found" ? (
           <>
             <div className="page-heading">
-              <h1>{state.visit.customer.name}</h1>
+              <h1>{customerLabel(state.visit)}</h1>
               <p>
                 {formatInstantDate(state.visit.starts_at)}, {timeRange(state.visit)}
               </p>

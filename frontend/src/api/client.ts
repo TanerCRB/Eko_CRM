@@ -9,7 +9,7 @@ export type ApiResponse =
   | { kind: "failed"; status: number; body?: unknown };
 
 export interface RequestOptions {
-  method?: "GET" | "POST" | "PUT";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   // Sent as JSON; absent means no body and no Content-Type.
   body?: unknown;
   // "report" leaves a 401 to the caller; every other request starts a login on 401.
