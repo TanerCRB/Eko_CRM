@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-08",
+  "task": "EKO-5-02",
+  "phase": "verification",
+  "role": "security-auditor",
+  "model": "claude-opus-5-5",
+  "invocation": "registered",
+  "roles": "1c81f3eb0904c500c9443cc3b27b7d615e49bf07",
+  "complexity": "Medium",
+  "agentId": "aa2b820639eef49ce",
+  "tokens": 1821232,
+  "tokenSplit": {"input": 30, "output": 12286, "cacheWrite": 151988, "cacheRead": 1656928},
+  "tokensSource": "transcript",
+  "measured": "record",
+  "toolCalls": 12,
+  "seconds": 145,
+  "fixRound": 1,
+  "reworkCause": "Re-verification after the reviewer's STOP at 0ca69f1 (R-01..R-05).",
+  "notes": "security-auditor — opus (hard: evaluator). PASS — UNDECIDABLE: K-07 at 54fe7ac; no findings. Resumed agent: numbers are the cumulative record minus row 1; seconds from the call's duration. boundary-check: clean (--none, combined with parallel evaluators)."
+}
