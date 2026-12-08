@@ -104,7 +104,9 @@ def complete(
     session_hash: str,
     code: str,
     state: str,
-) -> None:
+) -> LinkStatus:
+    """The link stored; its status: "linked", or "held" for an owner with a confirmed event
+    record (EKO-5-02, C-3 A)."""
     state_hash = digest(state)
     taken = store.take_transaction(owner_subject, state_hash)
     if taken is None:
@@ -140,11 +142,12 @@ def complete(
         # A grant the database never received is not left behind at the provider.
         _withdraw_quietly(provider, grant.revocable)
         raise
-    if not stored:
+    if stored is None:
         # An unlink of this owner began between the check above and the write.
         _withdraw_quietly(provider, grant.revocable)
         raise TryLater
-    logger.info("calendar link made")
+    logger.info("calendar link made, %s", stored.value)
+    return status_of(stored)
 
 
 def status(store: CalendarLinkStore, owner_subject: str) -> LinkStatus:

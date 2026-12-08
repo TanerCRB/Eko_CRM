@@ -1,0 +1,637 @@
+"""Event records, visit jobs and the Unsynchronised flag in PostgreSQL (EKO-5-02; ADR-0006
+*Background work*, *Retry of Unsynchronised visits*; the EKO-5-02 addendum draft, sections 1 to 5,
+7 to 9).
+
+Neither the event record table nor the flag table is an owned table (Q-A2 A, ADR-0003-C55). Two
+kinds of function live here:
+
+- the queueing functions, run by `app.data.visits` and `app.data.customers` on the connection of
+  the visit change's own transaction, after its owned rows (the lock order of ADR-0003-C51): they
+  write the event record before the first attempt and the visit's jobs, never read a visit or a
+  customer, and never commit;
+- the worker's `CalendarEventStore`, which serves no request. Three of its functions read the visit
+  and its customer by the visit a job's event record names, and are on the closed calendar-sync
+  read list (ADR-0003-C35 as restated, Q-A1 A): `read_sync_visit`, `end_stopped_jobs` and
+  `queue_unmirrored_visits`. They take no scope, write no owned row, and are reached only from the
+  worker's job code (`app.services.calendar_sync`).
+
+A job names its event record by identifier and holds its retry schedule, never a customer value,
+event content or a provider message. A visit's jobs are ordered by `position`, computed under the
+event record's lock; a job is taken only when no earlier job of its record is left. Every write of
+the worker is its own short transaction; none stays open while the provider is called. Nothing
+here logs a row value.
+"""
+
+import logging
+import uuid
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from sqlalchemy import (
+    Connection,
+    Exists,
+    SQLColumnExpression,
+    and_,
+    delete,
+    exists,
+    func,
+    insert,
+    not_,
+    or_,
+    select,
+    update,
+)
+from sqlalchemy.dialects.postgresql import insert as upsert
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import aliased
+
+from app.data.database import Database
+from app.data.models import (
+    BackgroundJobRow,
+    CalendarEventRow,
+    CalendarLinkRow,
+    CustomerContactRow,
+    CustomerRow,
+    VisitCalendarSyncRow,
+    VisitCalendarTransferRow,
+    VisitRow,
+)
+from app.data.sessions import StorageUnavailable
+from app.domain.calendar_events import NOT_CONFIRMED_AFTER, EventState, JobKind, new_event_id
+from app.domain.calendar_link import LinkState
+
+logger = logging.getLogger(__name__)
+
+VISIT_JOBS = tuple(kind.value for kind in JobKind)
+# A taken job stays out of other claims this long if its worker dies before it reports back:
+# longer than any one job's calls together.
+VISIT_LEASE = timedelta(minutes=5)
+# Records a new update or deletion is queued for; one in "deleted" has nothing left to do.
+_LIVE = (EventState.PENDING.value, EventState.CONFIRMED.value)
+_REMOVABLE = (*_LIVE, EventState.REMOVAL_NOT_CARRIED_OUT.value)
+# Records that hold an event the provider confirmed in the owner's calendar (C-3 A).
+_CONFIRMED = (EventState.CONFIRMED.value, EventState.REMOVAL_NOT_CARRIED_OUT.value)
+
+
+@dataclass(frozen=True)
+class CalendarQueue:
+    """What a visit change needs to queue its event's jobs: this environment's identifier."""
+
+    environment: str
+
+    def new_event_id(self, visit_id: uuid.UUID) -> str:
+        return new_event_id(self.environment, visit_id)
+
+
+def _working_link(owner: SQLColumnExpression[str]) -> Exists:
+    """A link of `owner` the worker may use: "linked", with its token."""
+    return exists().where(
+        CalendarLinkRow.owner_subject == owner,
+        CalendarLinkRow.state == LinkState.LINKED.value,
+        CalendarLinkRow.token.is_not(None),
+    )
+
+
+# Queueing, in the visit change's transaction ----------------------------------------------------
+
+
+def record_create(
+    connection: Connection, visit_id: uuid.UUID, owner: str, event_id: str, now: datetime
+) -> None:
+    """The event record of a new visit and its create job, before the first attempt (ADR-0006
+    *The event record comes first*). Never commits."""
+    record_id = uuid.uuid4()
+    connection.execute(
+        insert(CalendarEventRow).values(
+            id=record_id,
+            visit_id=visit_id,
+            owner_subject=owner,
+            event_id=event_id,
+            state=EventState.PENDING.value,
+            created_at=now,
+        )
+    )
+    connection.execute(
+        insert(BackgroundJobRow).values(
+            id=uuid.uuid4(),
+            kind=JobKind.CREATE.value,
+            record_id=record_id,
+            attempts=0,
+            due_at=now,
+            created_at=now,
+            position=1,
+        )
+    )
+
+
+def _append(connection: Connection, record_ids: Sequence[uuid.UUID], kind: JobKind,
+            due_at: datetime, now: datetime) -> None:  # fmt: skip
+    """One job of `kind` at the end of each record's queue; the records are already locked."""
+    if not record_ids:
+        return
+    rows = connection.execute(
+        select(BackgroundJobRow.record_id, func.max(BackgroundJobRow.position))
+        .where(BackgroundJobRow.record_id.in_(record_ids))
+        .group_by(BackgroundJobRow.record_id)
+    ).all()
+    last: dict[uuid.UUID, int] = {record_id: position or 0 for record_id, position in rows}
+    # Positions restart at 1 once a record's queue is empty; order holds among the jobs left.
+    connection.execute(
+        insert(BackgroundJobRow),
+        [
+            {
+                "id": uuid.uuid4(),
+                "kind": kind.value,
+                "record_id": record_id,
+                "attempts": 0,
+                "due_at": due_at,
+                "created_at": now,
+                "position": (last.get(record_id) or 0) + 1,
+            }
+            for record_id in record_ids
+        ],
+    )
+
+
+def queue_jobs(
+    connection: Connection, visit_ids: Sequence[uuid.UUID], kind: JobKind, now: datetime
+) -> None:
+    """A job of `kind` for each named visit that has an event record still due one: an update for
+    a record pending or confirmed, a deletion also for a removal not carried out. A visit with no
+    such record gets nothing. The records are locked, in identifier order, so two changes of one
+    visit queue in the order they commit. Never commits."""
+    if not visit_ids:
+        return
+    states = _REMOVABLE if kind is JobKind.DELETE else _LIVE
+    records = list(
+        connection.execute(
+            select(CalendarEventRow.id)
+            .where(CalendarEventRow.visit_id.in_(visit_ids), CalendarEventRow.state.in_(states))
+            .order_by(CalendarEventRow.id)
+            .with_for_update()
+        ).scalars()
+    )
+    _append(connection, records, kind, now, now)
+
+
+# The worker (no request) -----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class EventRecord:
+    id: uuid.UUID
+    visit_id: uuid.UUID
+    owner_subject: str
+    event_id: str
+    state: EventState
+    create_sent_at: datetime | None
+    synced_starts_at: datetime | None
+    synced_ends_at: datetime | None
+    written_updated_at: datetime | None
+
+
+@dataclass(frozen=True)
+class SyncVisit:
+    """What a visit job reads of its visit and customer when it runs (the calendar-sync read
+    list's stated set): never a NIP, an e-mail, a note, another phone or a region."""
+
+    owner_subject: str
+    starts_at: datetime
+    ends_at: datetime
+    own_address: str | None
+    cancelled: bool
+    customer_archived: bool
+    name: str
+    street: str | None
+    postal_code: str | None
+    town: str | None
+    country: str
+    primary_phone: str | None
+    transfer_marked: bool
+
+
+@dataclass(frozen=True)
+class ClaimedJob:
+    id: uuid.UUID
+    kind: JobKind
+    record_id: uuid.UUID
+    visit_id: uuid.UUID
+    attempts: int
+    owner_subject: str
+    credential: bytes
+
+
+_PrimaryPhone = aliased(CustomerContactRow)
+
+
+class CalendarEventStore:
+    def __init__(self, database: Database, environment: str) -> None:
+        self._engine = database.engine
+        self._queue = CalendarQueue(environment)
+
+    @contextmanager
+    def _connection(self) -> Iterator[Connection]:
+        try:
+            with self._engine.connect() as connection:
+                yield connection
+        except SQLAlchemyError as exc:
+            # The type only: driver messages carry statement parameters.
+            logger.warning("calendar event storage unavailable: %s", type(exc).__name__)
+            raise StorageUnavailable from None
+
+    # The calendar-sync read list (ADR-0003-C35 as restated) -----------------------------------
+
+    def read_sync_visit(self, record_id: uuid.UUID) -> tuple[EventRecord, SyncVisit] | None:
+        """The event record and, by the visit it names, the visit's owner, times, own address and
+        cancelled state, its customer's archived state, name, address and primary phone, and
+        whether a transfer mark exists. Reads only; None when the record is gone."""
+        statement = (
+            select(
+                CalendarEventRow.id,
+                CalendarEventRow.visit_id,
+                CalendarEventRow.owner_subject,
+                CalendarEventRow.event_id,
+                CalendarEventRow.state,
+                CalendarEventRow.create_sent_at,
+                CalendarEventRow.synced_starts_at,
+                CalendarEventRow.synced_ends_at,
+                CalendarEventRow.written_updated_at,
+                VisitRow.owner_subject,
+                VisitRow.starts_at,
+                VisitRow.ends_at,
+                VisitRow.own_address,
+                VisitRow.cancelled,
+                CustomerRow.archived_at.is_not(None),
+                CustomerRow.name,
+                CustomerRow.street,
+                CustomerRow.postal_code,
+                CustomerRow.town,
+                CustomerRow.country,
+                _PrimaryPhone.value,
+                exists().where(VisitCalendarTransferRow.visit_id == VisitRow.id),
+            )
+            .join(VisitRow, VisitRow.id == CalendarEventRow.visit_id)
+            .join(CustomerRow, CustomerRow.id == VisitRow.customer_id)
+            .outerjoin(
+                _PrimaryPhone,
+                and_(
+                    _PrimaryPhone.customer_id == CustomerRow.id,
+                    _PrimaryPhone.is_primary.is_(True),
+                    _PrimaryPhone.kind == "phone",
+                ),
+            )
+            .where(CalendarEventRow.id == record_id)
+        )
+        with self._connection() as connection:
+            row = connection.execute(statement).first()
+            connection.commit()
+        if row is None:
+            return None
+        record = EventRecord(
+            id=row[0],
+            visit_id=row[1],
+            owner_subject=row[2],
+            event_id=row[3],
+            state=EventState(row[4]),
+            create_sent_at=row[5],
+            synced_starts_at=row[6],
+            synced_ends_at=row[7],
+            written_updated_at=row[8],
+        )
+        return record, SyncVisit(*row[9:])
+
+    def end_stopped_jobs(self) -> int:
+        """Ends, unsent, every visit job whose visit carries a transfer mark or is owned by
+        another subject than its event record names, and flags those visits (Q-A8 A,
+        ADR-0006-C38). The transfer table is only read. The count of jobs ended."""
+        stopped = (
+            select(CalendarEventRow.id)
+            .join(VisitRow, VisitRow.id == CalendarEventRow.visit_id)
+            .where(
+                or_(
+                    VisitRow.owner_subject != CalendarEventRow.owner_subject,
+                    exists().where(VisitCalendarTransferRow.visit_id == VisitRow.id),
+                )
+            )
+        )
+        with self._connection() as connection:
+            ended = (
+                connection.execute(
+                    delete(BackgroundJobRow)
+                    .where(
+                        BackgroundJobRow.kind.in_(VISIT_JOBS),
+                        BackgroundJobRow.record_id.in_(stopped),
+                    )
+                    .returning(BackgroundJobRow.record_id)
+                )
+                .scalars()
+                .all()
+            )
+            if ended:
+                visits = (
+                    connection.execute(
+                        select(CalendarEventRow.visit_id).where(CalendarEventRow.id.in_(ended))
+                    )
+                    .scalars()
+                    .all()
+                )
+                _set_flag(connection, visits, True)
+            connection.commit()
+        return len(ended)
+
+    def queue_unmirrored_visits(self, now: datetime) -> int:
+        """The one-off queueing of the visits planned before this release (Q-3 A, Q-A9 A): a
+        create, record and job in one transaction, for each visit not cancelled, not ended at
+        `now` and with no event record. Idempotent: a visit with a record is never queued again.
+        The count queued."""
+        candidates = (
+            select(VisitRow.id, VisitRow.owner_subject)
+            .where(
+                VisitRow.cancelled.is_(False),
+                VisitRow.ends_at > now,
+                not_(exists().where(CalendarEventRow.visit_id == VisitRow.id)),
+            )
+            .order_by(VisitRow.id)
+        )
+        with self._connection() as connection:
+            found = connection.execute(candidates).all()
+            for visit_id, owner in found:
+                record_create(connection, visit_id, owner, self._queue.new_event_id(visit_id), now)
+            connection.commit()
+        return len(found)
+
+    # Jobs and records ------------------------------------------------------------------------
+
+    def flag_waiting(self, now: datetime) -> None:
+        """Flags every visit with a job whose record's owner has no working link, or a job not
+        confirmed within 1 minute of its commit (ADR-0006 *Retry*, Q-A3 A)."""
+        waiting = (
+            select(CalendarEventRow.visit_id)
+            .join(BackgroundJobRow, BackgroundJobRow.record_id == CalendarEventRow.id)
+            .where(
+                BackgroundJobRow.kind.in_(VISIT_JOBS),
+                or_(
+                    not_(_working_link(CalendarEventRow.owner_subject)),
+                    BackgroundJobRow.created_at <= now - NOT_CONFIRMED_AFTER,
+                ),
+            )
+            .distinct()
+        )
+        with self._connection() as connection:
+            visits = connection.execute(waiting).scalars().all()
+            _set_flag(connection, visits, True, only_change=True)
+            connection.commit()
+
+    def claim(self, now: datetime, busy: Sequence[uuid.UUID] = ()) -> ClaimedJob | None:
+        """The earliest due visit job whose record's owner has a working link and whose record has
+        no earlier job left, taken with `SKIP LOCKED` and leased; `busy` jobs are never taken."""
+        earlier = aliased(BackgroundJobRow)
+        due = (
+            select(BackgroundJobRow.id)
+            .join(CalendarEventRow, CalendarEventRow.id == BackgroundJobRow.record_id)
+            .where(
+                BackgroundJobRow.kind.in_(VISIT_JOBS),
+                BackgroundJobRow.due_at <= now,
+                _working_link(CalendarEventRow.owner_subject),
+                not_(
+                    exists().where(
+                        earlier.record_id == BackgroundJobRow.record_id,
+                        earlier.position < BackgroundJobRow.position,
+                    )
+                ),
+            )
+            .order_by(
+                BackgroundJobRow.due_at,
+                BackgroundJobRow.created_at,
+                BackgroundJobRow.position,
+                BackgroundJobRow.id,
+            )  # fmt: skip
+            .limit(1)
+            .with_for_update(of=BackgroundJobRow, skip_locked=True)
+        )
+        if busy:
+            due = due.where(BackgroundJobRow.id.not_in(busy))
+        with self._connection() as connection:
+            job = connection.execute(
+                update(BackgroundJobRow)
+                .where(BackgroundJobRow.id == due.scalar_subquery())
+                .values(due_at=now + VISIT_LEASE)
+                .returning(
+                    BackgroundJobRow.id,
+                    BackgroundJobRow.kind,
+                    BackgroundJobRow.record_id,
+                    BackgroundJobRow.attempts,
+                )
+            ).one_or_none()
+            if job is None:
+                connection.commit()
+                return None
+            found = connection.execute(
+                select(
+                    CalendarEventRow.visit_id, CalendarLinkRow.owner_subject, CalendarLinkRow.token
+                )
+                .join(
+                    CalendarLinkRow, CalendarLinkRow.owner_subject == CalendarEventRow.owner_subject
+                )
+                .where(CalendarEventRow.id == job[2])
+            ).one()
+            connection.commit()
+        return ClaimedJob(job[0], JobKind(job[1]), job[2], found[0], job[3], found[1],
+                          bytes(found[2]))  # fmt: skip
+
+    def next_due(self) -> datetime | None:
+        """The earliest due instant of a visit job whose owner has a working link."""
+        with self._connection() as connection:
+            due: datetime | None = connection.execute(
+                select(func.min(BackgroundJobRow.due_at))
+                .join(CalendarEventRow, CalendarEventRow.id == BackgroundJobRow.record_id)
+                .where(
+                    BackgroundJobRow.kind.in_(VISIT_JOBS),
+                    _working_link(CalendarEventRow.owner_subject),
+                )
+            ).scalar_one()
+            connection.commit()
+        return due
+
+    def create_sent(self, record_id: uuid.UUID, now: datetime) -> None:
+        """Before a create is handed to the provider: from now on it may be sent and unanswered."""
+        with self._connection() as connection:
+            connection.execute(
+                update(CalendarEventRow)
+                .where(CalendarEventRow.id == record_id)
+                .values(create_sent_at=now)
+            )
+            connection.commit()
+
+    def written(
+        self,
+        job: ClaimedJob,
+        starts_at: datetime,
+        ends_at: datetime,
+        updated_at: datetime,
+        now: datetime,
+    ) -> None:
+        """The provider confirmed a create or an update with these times: the record confirmed,
+        its synchronised times and the write's `updated` kept, the job done."""
+        with self._connection() as connection:
+            connection.execute(
+                update(CalendarEventRow)
+                .where(CalendarEventRow.id == job.record_id)
+                .values(
+                    state=EventState.CONFIRMED.value,
+                    confirmed_at=func.coalesce(CalendarEventRow.confirmed_at, now),
+                    synced_starts_at=starts_at,
+                    synced_ends_at=ends_at,
+                    written_updated_at=updated_at,
+                )
+            )
+            _done(connection, job)
+            connection.commit()
+
+    def taken_as_created(
+        self, job: ClaimedJob, starts_at: datetime, ends_at: datetime, updated_at: datetime,
+        now: datetime,
+    ) -> None:  # fmt: skip
+        """An "already exists" answer showing this visit's live, marked event: the record is
+        confirmed with the times read, and the job becomes the update that carries the visit's
+        current values (ADR-0006 *No second event*)."""
+        with self._connection() as connection:
+            connection.execute(
+                update(CalendarEventRow)
+                .where(CalendarEventRow.id == job.record_id)
+                .values(
+                    state=EventState.CONFIRMED.value,
+                    confirmed_at=now,
+                    synced_starts_at=starts_at,
+                    synced_ends_at=ends_at,
+                    written_updated_at=updated_at,
+                )
+            )
+            connection.execute(
+                update(BackgroundJobRow)
+                .where(BackgroundJobRow.id == job.id)
+                .values(kind=JobKind.UPDATE.value, attempts=0, due_at=now)
+            )
+            connection.commit()
+
+    def deleted(self, job: ClaimedJob) -> None:
+        """The event is gone from the calendar: the record "deleted", the job done."""
+        with self._connection() as connection:
+            connection.execute(
+                update(CalendarEventRow)
+                .where(CalendarEventRow.id == job.record_id)
+                .values(state=EventState.DELETED.value)
+            )
+            _done(connection, job)
+            connection.commit()
+
+    def done(self, job: ClaimedJob) -> None:
+        """A job with nothing left to do: the visit's latest state already holds."""
+        with self._connection() as connection:
+            _done(connection, job)
+            connection.commit()
+
+    def ended(self, job: ClaimedJob) -> None:
+        """A job ended unconfirmed: nothing more is sent for it, the visit stays flagged, and its
+        later jobs are not held back."""
+        with self._connection() as connection:
+            connection.execute(delete(BackgroundJobRow).where(BackgroundJobRow.id == job.id))
+            _set_flag(connection, [job.visit_id], True)
+            connection.commit()
+
+    def retry(self, job: ClaimedJob, attempts: int, due_at: datetime) -> None:
+        """A failed attempt: the job waits until `due_at`, the visit is flagged."""
+        with self._connection() as connection:
+            connection.execute(
+                update(BackgroundJobRow)
+                .where(BackgroundJobRow.id == job.id)
+                .values(attempts=attempts, due_at=due_at)
+            )
+            _set_flag(connection, [job.visit_id], True)
+            connection.commit()
+
+    def removal_not_carried_out(self, job: ClaimedJob, retry_at: datetime, now: datetime) -> None:
+        """A deletion the provider refused (Q-A7 A): recorded on the record, this job ended, and a
+        new deletion queued for the retry instant; the visit stays flagged."""
+        with self._connection() as connection:
+            connection.execute(
+                select(CalendarEventRow.id)
+                .where(CalendarEventRow.id == job.record_id)
+                .with_for_update()
+            )
+            connection.execute(
+                update(CalendarEventRow)
+                .where(CalendarEventRow.id == job.record_id)
+                .values(state=EventState.REMOVAL_NOT_CARRIED_OUT.value)
+            )
+            connection.execute(delete(BackgroundJobRow).where(BackgroundJobRow.id == job.id))
+            _append(connection, [job.record_id], JobKind.DELETE, retry_at, now)
+            _set_flag(connection, [job.visit_id], True)
+            connection.commit()
+
+
+def _done(connection: Connection, job: ClaimedJob) -> None:
+    """The job confirmed; the flag cleared only when no later job of its visit is left."""
+    connection.execute(delete(BackgroundJobRow).where(BackgroundJobRow.id == job.id))
+    left = connection.execute(
+        select(
+            exists().where(
+                BackgroundJobRow.record_id == CalendarEventRow.id,
+                CalendarEventRow.visit_id == job.visit_id,
+                BackgroundJobRow.kind.in_(VISIT_JOBS),
+            )
+        )
+    ).scalar_one()
+    if not left:
+        _set_flag(connection, [job.visit_id], False)
+
+
+def _set_flag(
+    connection: Connection,
+    visit_ids: Sequence[uuid.UUID],
+    value: bool,
+    *,
+    only_change: bool = False,
+) -> None:
+    """The visits' Unsynchronised flag; a visit with no flag row gets one."""
+    if not visit_ids:
+        return
+    statement = upsert(VisitCalendarSyncRow).values(
+        [{"visit_id": visit_id, "unsynchronised": value} for visit_id in sorted(set(visit_ids))]
+    )
+    statement = statement.on_conflict_do_update(
+        index_elements=[VisitCalendarSyncRow.visit_id],
+        set_={"unsynchronised": value},
+        where=VisitCalendarSyncRow.unsynchronised.is_not(value) if only_change else None,
+    )
+    connection.execute(statement)
+
+
+def resume_owner_jobs(connection: Connection, owner: str, now: datetime) -> None:
+    """At a first link of `owner`'s calendar (C-3 A): their suspended visit jobs are due at once and
+    run in order. A deletion waiting as a removal not carried out keeps its 24-hour instant
+    (D-7 on #329). Never commits."""
+    records = select(CalendarEventRow.id).where(
+        CalendarEventRow.owner_subject == owner,
+        CalendarEventRow.state != EventState.REMOVAL_NOT_CARRIED_OUT.value,
+    )
+    connection.execute(
+        update(BackgroundJobRow)
+        .where(
+            BackgroundJobRow.kind.in_(VISIT_JOBS),
+            BackgroundJobRow.record_id.in_(records),
+            BackgroundJobRow.due_at > now,
+        )
+        .values(due_at=now)
+    )
+
+
+def has_confirmed_event(owner: SQLColumnExpression[str] | str) -> Exists:
+    """Whether `owner` has an event record the provider confirmed (C-3 A), as a condition."""
+    return exists().where(
+        CalendarEventRow.owner_subject == owner,
+        CalendarEventRow.state.in_(_CONFIRMED),
+        CalendarEventRow.confirmed_at.is_not(None),
+    )

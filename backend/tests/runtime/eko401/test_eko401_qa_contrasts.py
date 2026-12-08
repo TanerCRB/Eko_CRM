@@ -60,7 +60,20 @@ def test_qa_k01_d_no_identifier_comes_back_after_the_visit_rows_are_rewound(crm:
     own = customer(rep_a, "Gospodarstwo K01d")
     kept = {planned_id(rep_a, visit_body(own)) for _ in range(2)}
     lost = {planned_id(rep_a, visit_body(own)) for _ in range(4)}
-    # The rewind: the rows planned after the "backup set" are gone, the earlier ones stay.
+    # The rewind: the rows planned after the "backup set" are gone, the earlier ones stay. Their
+    # event records, jobs and flags (EKO-5-02) go first, for the records' foreign key (D-5 on
+    # #329).
+    crm.pg.rows(
+        "WITH gone AS (DELETE FROM calendar_event WHERE visit_id = ANY(CAST(%s AS uuid[])) "
+        "RETURNING id) DELETE FROM background_job WHERE record_id IN (SELECT id FROM gone) "
+        "RETURNING id",
+        (sorted(lost),),
+    )
+    crm.pg.rows(
+        "DELETE FROM visit_calendar_sync WHERE visit_id = ANY(CAST(%s AS uuid[])) "
+        "RETURNING visit_id",
+        (sorted(lost),),
+    )
     removed = crm.pg.rows(
         "DELETE FROM visit WHERE id = ANY(CAST(%s AS uuid[])) RETURNING id::text", (sorted(lost),)
     )

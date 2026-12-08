@@ -69,7 +69,9 @@ class LinkStartOut(BaseModel):
 
 class LinkStatusOut(BaseModel):
     """`access_lost` is the one status the reconnect notice is shown for (VIS-8); an unlinked
-    link, its revocation pending or not, reads as `not_linked`."""
+    link, its revocation pending or not, reads as `not_linked`. `held` (EKO-5-02, Q-A5 A): the
+    link is stored but not used, because its owner already has a confirmed event and the relink
+    comparison is not built; nothing reaches the calendar until EKO-5-05/EKO-5-06."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -168,8 +170,8 @@ def complete(
     sealer: TokenSealer,
     clock: CurrentClock,
 ) -> LinkStatusOut:
-    service.complete(store, provider, sealer, clock, owner, session, body.code, body.state)
-    return LinkStatusOut(status=rules.LinkStatus.LINKED)
+    linked = service.complete(store, provider, sealer, clock, owner, session, body.code, body.state)
+    return LinkStatusOut(status=linked)
 
 
 @router.get(

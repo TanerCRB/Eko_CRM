@@ -15,22 +15,26 @@ from app.domain.ownership import NotPermitted
 
 
 class LinkState(StrEnum):
-    """The stored link state (ADR-0006 *Token storage*). "Held unused" belongs to the relink
-    comparison, which this task does not build (G-1 A); no row holds it yet."""
+    """The stored link state (ADR-0006 *Token storage*)."""
 
     LINKED = "linked"
     ACCESS_LOST = "access_lost"
     # From an unlink until the provider confirms the revocation: the token is held for the
     # revocation only (the addendum draft, section 3).
     UNLINKED = "unlinked"
+    # EKO-5-02 (C-3 A, Q-A5 A): a link completed by an owner with a confirmed event record, kept
+    # unused until the relink comparison exists (EKO-5-05/EKO-5-06): never checked, never used.
+    HELD_UNUSED = "held_unused"
 
 
 class LinkStatus(StrEnum):
-    """What the owner reads: an unlinked record is "not linked", like no record at all."""
+    """What the owner reads: an unlinked record is "not linked", like no record at all; a held
+    link reads "held" (EKO-5-02, Q-A5 A)."""
 
     NOT_LINKED = "not_linked"
     LINKED = "linked"
     ACCESS_LOST = "access_lost"
+    HELD = "held"
 
 
 def status_of(state: LinkState | None) -> LinkStatus:
@@ -38,6 +42,8 @@ def status_of(state: LinkState | None) -> LinkStatus:
         return LinkStatus.LINKED
     if state == LinkState.ACCESS_LOST:
         return LinkStatus.ACCESS_LOST
+    if state == LinkState.HELD_UNUSED:
+        return LinkStatus.HELD
     return LinkStatus.NOT_LINKED
 
 

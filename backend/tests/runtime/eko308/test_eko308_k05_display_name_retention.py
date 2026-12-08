@@ -185,6 +185,29 @@ def start_a_calendar_link(staff: Staff, subject: str) -> None:
     )
 
 
+def own_a_calendar_event(staff: Staff, subject: str) -> None:
+    """An event record naming `subject` as the owner of the calendar it is in, on a visit and a
+    customer of a subject with no copy: only `calendar_event.owner_subject` refers to `subject`
+    (EKO-5-02, ADR-0005-C28). Planted through SQL: a record is written with its visit's owner."""
+    staff.login(subject, ["rep"], "Olga Testowa")
+    customer_id, visit_id = str(uuid.uuid4()), str(uuid.uuid4())
+    staff.pg.rows(
+        "INSERT INTO customer (id, name, country, owner_subject) "
+        "VALUES (%s, 'Ferma K05 wydarzenie', 'PL', %s) RETURNING id",
+        (customer_id, NO_COPY),
+    )
+    staff.pg.rows(
+        "INSERT INTO visit (id, customer_id, owner_subject, starts_at, ends_at) "
+        "VALUES (%s, %s, %s, '2026-12-10T09:00:00Z', '2026-12-10T10:00:00Z') RETURNING id",
+        (visit_id, customer_id, NO_COPY),
+    )
+    staff.pg.rows(
+        "INSERT INTO calendar_event (id, visit_id, owner_subject, event_id, state, created_at) "
+        "VALUES (%s, %s, %s, %s, 'pending', '2026-12-08T12:00:00Z') RETURNING id",
+        (str(uuid.uuid4()), visit_id, subject, f"k05{uuid.uuid4().hex}"),
+    )
+
+
 # Each column of the reference set and how a test makes a record that refers to a subject there.
 REFERRING: dict[str, Callable[[Staff, str], None]] = {
     "customer.owner_subject": own_a_customer,
@@ -196,6 +219,7 @@ REFERRING: dict[str, Callable[[Staff, str], None]] = {
     "visit_calendar_transfer.from_owner_subject": mark_a_transfer,
     "calendar_link.owner_subject": own_a_calendar_link,
     "calendar_link_transaction.owner_subject": start_a_calendar_link,
+    "calendar_event.owner_subject": own_a_calendar_event,
 }
 
 

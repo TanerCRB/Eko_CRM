@@ -49,9 +49,10 @@ from pydantic_core import PydanticCustomError
 
 from app.api.auth import Problem
 from app.api.customers import RequestModel, customer_store
-from app.api.dependencies import get_clock, get_database
+from app.api.dependencies import get_calendar_queue, get_clock, get_database
 from app.auth.gate import AccessFirstRoute, current_caller
 from app.core.clock import Clock
+from app.data.calendar_events import CalendarQueue
 from app.data.customers import CustomerStore
 from app.data.database import Database
 from app.data.visits import VisitStore
@@ -212,7 +213,10 @@ class VisitOut(BaseModel):
     visit's own address, shown instead of the customer's when it is not `null` (VIS-3, G-8 A).
     `state` is `cancelled` once the visit is cancelled, whatever the clock; otherwise it is
     derived from `ends_at` and the server's clock, never stored. `moved` is set by the first
-    change of the start and never cleared (glossary "Moved")."""
+    change of the start and never cleared (glossary "Moved"). `unsynchronised` is the visit's
+    Unsynchronised flag (VIS-7; EKO-5-02 G-2 A): its latest change has not yet been confirmed in
+    the owner's calendar; set and cleared by the worker, so a write's own answer shows it as
+    stored before the worker's next pass. Every caller who may read the visit sees it (Q-5 A)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -223,6 +227,7 @@ class VisitOut(BaseModel):
     own_address: str | None
     state: Literal["planned", "held", "cancelled"]
     moved: bool
+    unsynchronised: bool
 
     @classmethod
     def of(cls, shown: ShownVisit) -> "VisitOut":
@@ -244,6 +249,7 @@ class VisitOut(BaseModel):
             own_address=visit.own_address,
             state=shown.state.value,
             moved=visit.moved,
+            unsynchronised=visit.unsynchronised,
         )
 
 
@@ -267,8 +273,11 @@ _REFUSALS: dict[int | str, dict[str, Any]] = {
 }
 
 
-def visit_store(database: Annotated[Database, Depends(get_database)]) -> VisitStore:
-    return VisitStore(database)
+def visit_store(
+    database: Annotated[Database, Depends(get_database)],
+    calendar: Annotated[CalendarQueue, Depends(get_calendar_queue)],
+) -> VisitStore:
+    return VisitStore(database, calendar)
 
 
 Store = Annotated[VisitStore, Depends(visit_store)]

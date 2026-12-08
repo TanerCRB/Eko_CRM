@@ -7,6 +7,7 @@ import type { CustomerList } from "../../src/api/customers";
 import type { RepList } from "../../src/api/reps";
 import type { VisitList } from "../../src/api/visits";
 import { mount } from "../../src/mount";
+import { today } from "../../src/time/warsaw";
 import { action } from "./actions-http";
 import { FARM, visit } from "./visits-http";
 
@@ -70,9 +71,12 @@ export function session(roles: SessionInfo["roles"]): SessionInfo {
   return { subject: "synthetic-subject-0501", name: "Anna Testowa", roles };
 }
 
-// What every screen of the app reads, each answer carrying a planted marker.
+// What every screen of the app reads, each answer carrying a planted marker. The visit falls on
+// the Warsaw date of the clock the app reads (09:00Z is 10:00 or 11:00 in Warsaw), so the
+// current-week board of /wizyty shows it on any run date, fake clock included.
 export function pageData(): Record<string, CalendarSource> {
-  const planned = visit("2026-12-04T09:00:00Z", "2026-12-04T10:00:00Z", "planned");
+  const day = today();
+  const planned = visit(`${day}T09:00:00Z`, `${day}T10:00:00Z`, "planned");
   return {
     [`GET ${CUSTOMERS_URL}`]: {
       status: 200,

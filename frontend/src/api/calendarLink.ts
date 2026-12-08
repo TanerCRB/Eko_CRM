@@ -18,8 +18,9 @@ export interface LinkStart {
 }
 
 // The caller's own link only; `access_lost` is the one status the reconnect notice is shown for.
+// `held` (EKO-5-02, Q-A5 A): the link is stored but not used, so nothing reaches that calendar.
 export interface LinkState {
-  status: "not_linked" | "linked" | "access_lost";
+  status: "not_linked" | "linked" | "held" | "access_lost";
 }
 
 export interface Unlinked {
@@ -40,7 +41,7 @@ type StartResult = { kind: "started"; url: string } | Refusal;
 type CompleteResult = { kind: "linked" } | Refusal;
 type UnlinkResult = { kind: "unlinked"; access: Unlinked["access"] } | { kind: "failed" };
 
-const STATUSES: readonly LinkState["status"][] = ["not_linked", "linked", "access_lost"];
+const STATUSES: readonly LinkState["status"][] = ["not_linked", "linked", "held", "access_lost"];
 const ACCESS: readonly Unlinked["access"][] = ["withdrawn", "pending", "remove_by_hand"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -101,8 +102,9 @@ export async function completeLink(completion: LinkCompletionInput): Promise<Com
   if (response.kind !== "ok") {
     return refusal(response);
   }
-  const linked = isRecord(response.body) && response.body["status"] === "linked";
-  return linked ? { kind: "linked" } : { kind: "refused" };
+  // A held link is stored too; the shell's status read says that nothing is written to it yet.
+  const status = isRecord(response.body) ? response.body["status"] : undefined;
+  return status === "linked" || status === "held" ? { kind: "linked" } : { kind: "refused" };
 }
 
 export async function unlink(): Promise<UnlinkResult> {

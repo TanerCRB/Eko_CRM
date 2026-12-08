@@ -43,6 +43,32 @@ SCOPE_PARAMETER = "scope"
 # ADR-0003 addendum of EKO-3-08 (Q-2 A): the closed system-read list, `path:function`. Adding an
 # entry is a gate-1 decision of the task that adds it, on the Architect's impact map.
 SYSTEM_READS = frozenset({"backend/app/data/staff.py:delete_unreferenced_copies"})
+# ADR-0003 addendum of EKO-5-02 (Q-A1 A, ADR-0003-C35 restated): the closed calendar-sync read
+# list, `path:function`. A listed function reads, by one visit named by a job's event record or for
+# the worker's own queueing, only the columns of `CALENDAR_SYNC_COLUMNS`, writes no row of an owned
+# table, takes no scope, and is reached only from the worker's job code. Adding an entry is a
+# gate-1 decision of the task that adds it.
+CALENDAR_SYNC_READS = frozenset(
+    {
+        "backend/app/data/calendar_events.py:read_sync_visit",
+        "backend/app/data/calendar_events.py:end_stopped_jobs",
+        "backend/app/data/calendar_events.py:queue_unmirrored_visits",
+    }
+)
+# The owned columns a calendar-sync function may name: the visit's owner, times, own address and
+# cancelled state, its customer's archived state, name and address (never the voivodeship or
+# county), the primary contact's phone, and the keys that join them.
+CALENDAR_SYNC_COLUMNS = frozenset(
+    {
+        "VisitRow.id", "VisitRow.customer_id", "VisitRow.owner_subject", "VisitRow.starts_at",
+        "VisitRow.ends_at", "VisitRow.own_address", "VisitRow.cancelled",
+        "CustomerRow.id", "CustomerRow.archived_at", "CustomerRow.name", "CustomerRow.street",
+        "CustomerRow.postal_code", "CustomerRow.town", "CustomerRow.country",
+        "CustomerContactRow.customer_id", "CustomerContactRow.kind",
+        "CustomerContactRow.is_primary", "CustomerContactRow.value",
+    }
+)  # fmt: skip
+WRITE_CALLS = frozenset({"insert", "update", "delete"})
 DATA_PREFIX = "backend/app/data/"
 # The model module defines the owned tables; it holds no function that reads or changes them.
 MODELS_MODULE = "backend/app/data/models.py"
@@ -139,10 +165,12 @@ def _scope_parameter(function: ast.FunctionDef | ast.AsyncFunctionDef) -> str | 
 
 
 def unscoped_functions(
-    files: Mapping[str, str], system_reads: frozenset[str] = SYSTEM_READS
+    files: Mapping[str, str],
+    system_reads: frozenset[str] = SYSTEM_READS,
+    calendar_sync_reads: frozenset[str] = CALENDAR_SYNC_READS,
 ) -> list[str]:
     """`path:function: reason` for every function under `data` that reaches an owned table
-    without a required, typed scope parameter and is not on the system-read list."""
+    without a required, typed scope parameter and is on neither closed list."""
     problems = []
     for path, text in sorted(files.items()):
         if not path.startswith(DATA_PREFIX) or not path.endswith(".py") or path == MODELS_MODULE:
@@ -152,7 +180,7 @@ def unscoped_functions(
         for function in _functions(tree):
             if not _names(function) & tainted:
                 continue
-            if f"{path}:{function.name}" in system_reads:
+            if f"{path}:{function.name}" in system_reads | calendar_sync_reads:
                 continue
             reason = _scope_parameter(function)
             if reason is not None:
@@ -361,3 +389,107 @@ def scope_constructions(
             elif isinstance(node, ast.Attribute) and node.attr in SCOPE_VALUES:
                 found.append((path, node.lineno))
     return found
+
+
+# The calendar-sync read list (ADR-0003-C35 as restated by EKO-5-02, Q-A1 A) -----------------------
+
+
+def _aliases(nodes: list[ast.AST]) -> dict[str, str]:
+    """Names bound to an owned model or to `aliased(<owned model>)`, and the model each stands for,
+    so an alias cannot launder a column."""
+    found = {model: model for model in OWNED_MODELS}
+    for node in nodes:
+        for child in ast.walk(node):
+            if not isinstance(child, ast.Assign):
+                continue
+            value = child.value
+            if isinstance(value, ast.Call) and _called(value) == "aliased" and value.args:
+                value = value.args[0]
+            if isinstance(value, ast.Name) and value.id in OWNED_MODELS:
+                for target in child.targets:
+                    if isinstance(target, ast.Name):
+                        found[target.id] = value.id
+    return found
+
+
+def _owned_columns(node: ast.AST, aliases: Mapping[str, str]) -> set[str]:
+    """Every `OwnedModel.column` the node names, through an alias too."""
+    found = set()
+    for child in ast.walk(node):
+        if (
+            isinstance(child, ast.Attribute)
+            and isinstance(child.value, ast.Name)
+            and child.value.id in aliases
+        ):
+            found.add(f"{aliases[child.value.id]}.{child.attr}")
+    return found
+
+
+def _module_closure(tree: ast.Module, start: ast.AST) -> list[ast.AST]:
+    """The node and every module-level binding it names, to a fixed point."""
+    bindings = _module_bindings(tree)
+    seen: dict[str, ast.AST] = {}
+    pending = list(_names(start))
+    while pending:
+        name = pending.pop()
+        if name in seen or name not in bindings:
+            continue
+        seen[name] = bindings[name]
+        pending += list(_names(bindings[name]))
+    return [start, *seen.values()]
+
+
+def _writes_owned(function: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+    for node in ast.walk(function):
+        if isinstance(node, ast.Call) and _called(node) in WRITE_CALLS and node.args:
+            if _names(node.args[0]) & (OWNED_MODELS | _NAMED_TABLES):
+                return f"`{_called(node)}` writes an owned table"
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if re.search(r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+\"?(?:" + _TABLES + r")\b",
+                         node.value, re.IGNORECASE):  # fmt: skip
+                return "raw SQL writes an owned table"
+    return ""
+
+
+def calendar_sync_problems(
+    files: Mapping[str, str], calendar_sync_reads: frozenset[str] = CALENDAR_SYNC_READS
+) -> list[str]:
+    """`path: reason` for a listed function that is missing, writes an owned row, names an owned
+    column outside `CALENDAR_SYNC_COLUMNS`, takes a scope, or that a module under
+    `backend/app/api/` or `backend/app/auth/`, or any module they reach (a service a request
+    reaches), names."""
+    problems = []
+    trees = {
+        path: ast.parse(text)
+        for path, text in sorted(files.items())
+        if path.startswith("backend/app/") and path.endswith(".py")
+    }
+    modules = {_module_name(path): path for path in trees}
+    request_reached: set[str] = set()
+    for start, tree in trees.items():
+        if start.startswith(LAYERS_THAT_MUST_NOT_REACH):
+            request_reached |= {start, *_reached(tree, trees, modules)}
+    for entry in sorted(calendar_sync_reads):
+        path, _, name = entry.partition(":")
+        if path not in trees:
+            problems.append(f"{entry}: the listed module does not exist")
+            continue
+        found = [f for f in _functions(trees[path]) if f.name == name]
+        if not found:
+            problems.append(f"{entry}: the listed function is not defined")
+            continue
+        for function in found:
+            reason = _writes_owned(function)
+            if reason:
+                problems.append(f"{entry}: {reason}")
+            closure = _module_closure(trees[path], function)
+            aliases = _aliases([trees[path], function])
+            named = set().union(*(_owned_columns(n, aliases) for n in closure))
+            for column in sorted(named - CALENDAR_SYNC_COLUMNS):
+                problems.append(f"{entry}: names {column}, outside the calendar-sync columns")
+            if _scope_parameter(function) is None:
+                problems.append(f"{entry}: takes a visibility scope")
+        for holder in sorted(request_reached):
+            if holder != path and _names_function(trees[holder], name):
+                problems.append(f"{holder}: a module a request reaches names {name}")
+    return problems

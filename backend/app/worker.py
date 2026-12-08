@@ -4,7 +4,10 @@ It never runs migrations; at start, in the main process, it refuses a database r
 its code's head or a recorded descendant (ADR-0006-C13, ADR-0004 addendum 2026-10-29). Its jobs are
 retention (ADR-0005 *Retention*): sessions and login transactions (EKO-2-01), and staff
 display-name copies (EKO-3-08); and, since EKO-5-01, the calendar jobs: the purge of link
-transactions, the link check and the revocation retry (`app.services.calendar_link_jobs`).
+transactions, the link check and the revocation retry (`app.services.calendar_link_jobs`); and,
+since EKO-5-02, the visit jobs that mirror visits into their owners' calendars
+(`app.services.calendar_sync`), in a loop of their own that reads the queue at least every 10
+seconds, whatever the link jobs' wait (the EKO-5-02 addendum draft, section 5).
 
 It is the worker's composition point (the EKO-5-01 ADR-0006 addendum draft, section 1): it builds
 the one calendar provider and hands it inward; nothing else the worker runs names the provider.
@@ -20,6 +23,7 @@ from app.core.clock import Clock, SystemClock
 from app.core.crypto import Sealer
 from app.core.logs import install_process_logging
 from app.core.settings import CalendarSettings, Settings, load_settings
+from app.data.calendar_events import CalendarEventStore
 from app.data.calendar_links import CalendarLinkStore
 from app.data.database import Database
 from app.data.schema_revision import refuse_unless_servable
@@ -27,6 +31,7 @@ from app.integrations.calendar import CalendarProvider
 from app.integrations.google import GoogleCalendarProvider
 from app.integrations.google import http_client as calendar_http_client
 from app.services.calendar_link_jobs import LinkJobs
+from app.services.calendar_sync import VisitJobs
 from app.services.retention import run_once
 
 logger = logging.getLogger("app.worker")
@@ -46,13 +51,22 @@ def run(
     if provider is None:
         # The worker never exchanges a code, so its provider has no callback address.
         provider = GoogleCalendarProvider.from_settings(calendar, calendar_http, redirect_uri=None)
-    jobs = LinkJobs(CalendarLinkStore(database), provider, Sealer(calendar.token_key()))
+    sealer = Sealer(calendar.token_key())
+    jobs = LinkJobs(CalendarLinkStore(database), provider, sealer)
+    environment = calendar.app_calendar_environment_id
+    visit_jobs = VisitJobs(CalendarEventStore(database, environment), provider, sealer, environment)
+    visits = threading.Thread(
+        target=visit_jobs.serve, args=(stop, clock, FIRST_SWEEP_AFTER_SECONDS), name="visit-jobs"
+    )
     logger.info("worker started")
+    visits.start()
     try:
         wait = FIRST_SWEEP_AFTER_SECONDS
         while not stop.wait(wait):
             wait = min(run_once(database, clock), jobs.run_once(clock.now()))
     finally:
+        stop.set()
+        visits.join()
         calendar_http.close()
         database.dispose()
     logger.info("worker stopping")

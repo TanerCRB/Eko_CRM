@@ -5,7 +5,8 @@ import { FOLLOW_UPS_PATH } from "./features/actions/paths";
 import { RemindersArea } from "./features/actions/RemindersArea";
 import { useReminders, type RemindersState } from "./features/actions/remindersContext";
 import type { LinkCallback } from "./features/calendar/callback";
-import { accessLost, useLinkStatus } from "./features/calendar/linkStatusContext";
+import { HeldNotice } from "./features/calendar/HeldNotice";
+import { accessLost, linkHeld, useLinkStatus } from "./features/calendar/linkStatusContext";
 import { CALENDAR_PATH, isCalendarPath } from "./features/calendar/paths";
 import { ReconnectNotice } from "./features/calendar/ReconnectNotice";
 import { CUSTOMERS_PATH } from "./features/customers/paths";
@@ -82,7 +83,9 @@ export function App({ account, linkCallback = null }: AppProps = {}) {
       ]}
       onNavigate={navigateTo}
       account={account}
-      notice={accessLost(linkStatus) ? <ReconnectNotice /> : null}
+      notice={
+        accessLost(linkStatus) ? <ReconnectNotice /> : linkHeld(linkStatus) ? <HeldNotice /> : null
+      }
     >
       {dashboardActive ? (
         <>

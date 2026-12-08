@@ -15,6 +15,10 @@ scope (403 for a caller without `rep`), the visit under the caller's own records
 holding `rep` without `manager`, on its own customer (404 for a visit it cannot read, 403 `not
 permitted` for one it can: C44 as restated by EKO-3-07, G-10 A), and only then the own visit's
 state, judged by the store on the row its scoped statement selected (409).
+
+Since EKO-5-02 the store, built with the calendar queue, writes the calendar job of a change in the
+change's own transaction, with this operation's instant; nothing here calls the calendar provider
+(ADR-0006 *Background work*: only the worker does).
 """
 
 from uuid import UUID
@@ -52,7 +56,7 @@ from app.domain.warsaw import Period
 def plan_visit(
     store: VisitStore, customers: CustomerStore, caller: Caller, draft: VisitDraft, clock: Clock
 ) -> ShownVisit:
-    planned = store.create(visit_creation_scope(caller), draft)
+    planned = store.create(visit_creation_scope(caller), draft, clock.now())
     if planned is NotPlanned.ARCHIVED:
         raise CustomerArchived
     if planned is NotPlanned.MISSING:
@@ -108,10 +112,11 @@ def cancel_visit(store: VisitStore, caller: Caller, visit_id: UUID, clock: Clock
     """Cancelled, also as "did not happen" on a Held visit (VIS-13); a repeat answers the visit
     unchanged (A-7 A)."""
     scope = visit_change_scope(caller)
-    cancelled = store.cancel(scope, visit_customer_condition(caller), visit_id)
+    now = clock.now()
+    cancelled = store.cancel(scope, visit_customer_condition(caller), visit_id, now)
     if cancelled is None:
         raise _missing(store, caller, visit_id)
-    return shown(cancelled, clock.now())
+    return shown(cancelled, now)
 
 
 def _changed(

@@ -310,10 +310,12 @@ class ActionStatusChangeRow(Base):
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
-# The stored link states (`app.domain.calendar_link.LinkState`).
-_LINK_STATES = "'linked', 'access_lost', 'unlinked'"
-# The job kinds of the queue; EKO-5-02 adds its own by an expand migration.
-_JOB_KINDS = "'revoke_link'"
+# The stored link states (`app.domain.calendar_link.LinkState`); revision 0016 adds `held_unused`.
+_LINK_STATES = "'linked', 'access_lost', 'unlinked', 'held_unused'"
+# The job kinds of the queue; revision 0016 (EKO-5-02) adds the three visit jobs.
+_JOB_KINDS = "'revoke_link', 'create_event', 'update_event', 'delete_event'"
+# The event record's states (`app.domain.calendar_events.EventState`).
+_EVENT_STATES = "'pending', 'confirmed', 'deleted', 'removal_not_carried_out'"
 
 
 class CalendarLinkRow(Base):
@@ -380,15 +382,73 @@ class BackgroundJobRow(Base):
             unique=True,
             postgresql_where=text("kind = 'revoke_link'"),
         ),
+        # Revision 0016: one place per position in an event record's queue.
+        Index(
+            "uq_background_job_record_position",
+            "record_id",
+            "position",
+            unique=True,
+            postgresql_where=text("position IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     kind: Mapped[str] = mapped_column(Text(collation="C"))
-    # The record the job concerns: for `revoke_link`, `calendar_link.id`.
+    # The record the job concerns: for `revoke_link`, `calendar_link.id`; for a visit job,
+    # `calendar_event.id` (revision 0016).
     record_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     attempts: Mapped[int] = mapped_column(Integer)
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Revision 0016: a visit job's place in its event record's queue, computed in the inserting
+    # statement under the record's lock, never by a sequence; NULL for a link job.
+    position: Mapped[int | None] = mapped_column(Integer)
+
+
+class CalendarEventRow(Base):
+    """The record of a visit's event in its owner's calendar (ADR-0006 *Background work*, *The
+    event record comes first*; the EKO-5-02 addendum draft, section 2). Revision 0016. Not an
+    owned table and serving no request: written by `app.data.visits` and `app.data.customers` in
+    the visit change's own transaction, before the first attempt, through
+    `app.data.calendar_events`; read and changed by the worker. No column holds a customer value,
+    event content or a provider message; no column has a default the database evaluates.
+    """
+
+    __tablename__ = "calendar_event"
+    __table_args__ = (CheckConstraint(f"state IN ({_EVENT_STATES})", name="state"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    # No cascading action: nothing in the schema deletes a record with its visit (G-4 A).
+    visit_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("visit.id"), index=True)
+    # The owner in whose calendar the event is created; PD-C4, in the reference set (ADR-0005-C21).
+    owner_subject: Mapped[str] = mapped_column(Text(collation="C"), index=True)
+    # Chosen before the first attempt and kept across the create's retries (ADR-0006 *Event
+    # content*, `id`; the 2026-10-29 addendum, Q-01).
+    event_id: Mapped[str] = mapped_column(Text(collation="C"), unique=True)
+    state: Mapped[str] = mapped_column(Text(collation="C"))
+    # When a create of this identifier was last handed to the provider: a create sent and never
+    # answered still makes a later deletion read again (ADR-0006 *Answers that end a job*).
+    create_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The last synchronised start and end (the 2026-10-29 addendum, R-11).
+    synced_starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    synced_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The `updated` instant the provider returned for the application's last write.
+    written_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class VisitCalendarSyncRow(Base):
+    """A visit's Unsynchronised flag, outside the visit table (the EKO-5-02 addendum draft,
+    section 2; Q-A2 A). Revision 0016. Not an owned table: set and cleared only by the worker,
+    returned by the visit's own scoped read; a visit with no row is not flagged. PD-C4.
+    """
+
+    __tablename__ = "visit_calendar_sync"
+
+    # No cascading action: nothing in the schema deletes the flag with its visit.
+    visit_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("visit.id"), primary_key=True)
+    unsynchronised: Mapped[bool] = mapped_column(Boolean)
 
 
 __all__ = [
@@ -397,6 +457,7 @@ __all__ = [
     "AppSession",
     "BackgroundJobRow",
     "Base",
+    "CalendarEventRow",
     "CalendarLinkRow",
     "CalendarLinkTransactionRow",
     "CustomerContactRow",
@@ -405,6 +466,7 @@ __all__ = [
     "NoteRow",
     "SchemaRevisionLineage",
     "StaffDisplayNameRow",
+    "VisitCalendarSyncRow",
     "VisitCalendarTransferRow",
     "VisitRow",
 ]

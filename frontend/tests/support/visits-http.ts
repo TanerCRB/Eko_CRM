@@ -96,7 +96,7 @@ export function visit<C extends VisitCustomer = NamedVisitCustomer>(
 ): Visit & { customer: C | NamedVisitCustomer } {
   sequence += 1;
   const id = `0a1b2c3d-0000-4000-8000-${String(sequence).padStart(12, "0")}`;
-  return { id, customer, starts_at, ends_at, own_address, state, moved };
+  return { id, customer, starts_at, ends_at, own_address, state, moved, unsynchronised: false };
 }
 
 export function listed(...items: Visit[]): VisitReply {

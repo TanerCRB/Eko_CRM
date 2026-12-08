@@ -65,15 +65,16 @@ def read_customer(store: CustomerStore, caller: Caller, customer_id: UUID) -> Cu
 
 
 def edit_customer(
-    store: CustomerStore, caller: Caller, customer_id: UUID, draft: CustomerDraft
+    store: CustomerStore, caller: Caller, customer_id: UUID, draft: CustomerDraft, clock: Clock
 ) -> Saved:
     """The whole customer replaced by `draft`; an archived one is refused, but only once the
     scope selected it, so another rep's customer is missing whatever its state (G-4 A). A NIP
     another customer holds is refused only for a target inside the scope and active, by the
     scoped `UPDATE` itself, and answered exactly as create's (ADR-0003-C40). A value the
-    customer already held does not warn again (EKO-3-09 G-5 A)."""
+    customer already held does not warn again (EKO-3-09 G-5 A). The instant, read once, is the
+    one the calendar jobs of the edit carry (EKO-5-02)."""
     try:
-        edited = store.edit(visibility_scope(caller), customer_id, draft)
+        edited = store.edit(visibility_scope(caller), customer_id, draft, clock.now())
     except NipTaken:
         # The same reference rule as create's; never the caller's visibility scope (C40).
         raise _with_reference(store, caller, draft) from None

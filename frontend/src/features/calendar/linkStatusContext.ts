@@ -22,3 +22,8 @@ export function useLinkStatus(): LinkStatus | null {
 export function accessLost(status: LinkStatus | null): boolean {
   return status?.state.kind === "read" && status.state.status === "access_lost";
 }
+
+// The one state the held notice is shown for (EKO-5-02, Q-A5 A).
+export function linkHeld(status: LinkStatus | null): boolean {
+  return status?.state.kind === "read" && status.state.status === "held";
+}

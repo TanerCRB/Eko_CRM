@@ -187,10 +187,16 @@ Until EKO-5-05 / EKO-5-06 build the comparison and the *Ownership* hold:
 
 - A deletion for a cancellation or an archiving that Google refuses (not a rate limit) is
   recorded as not carried out on its event record. It is taken up again as a new `delete_event`
-  job at each link of that calendar and at least every 24 hours while the link works. It is
+  job every 24 hours while the link works. It is
   carried out once Google confirms the deletion or answers that the event is deleted or absent.
 - Showing it to the owner and the manager is deferred to the Google Calendar screen task (P2). Until
   then the visit stays flagged, and no notice exists.
+- The declared deviation from *Removals not carried out* covers two parts: the notice to the owner
+  and the manager, and the take-up "at each link or relink of that calendar". Under C-3 A a removal
+  not carried out implies a confirmed event record, so every later link is stored `held_unused`
+  and no take-up happens at link time. The notice part is interim until the Google Calendar
+  screen task (P2); the link-time take-up part is interim until the relink hold is lifted
+  (EKO-5-05 / EKO-5-06).
 
 ### 8. The transfer mark is read as a stop, and only as a stop (ADR-0006 addendum of 2026-12-03; changes one sentence, declared; Q-A8 A)
 
@@ -344,9 +350,10 @@ No column holds a customer field value, event content or a provider message. No 
 >   `held_unused`. The status read reports it as `held`. In testing mode this stops an owner's
 >   mirroring at their first relink after a confirmed event. That is accepted for synthetic data
 >   only.
-> - **Interim, until the P2 Google Calendar screen task (declared deviation from *Removals not
->   carried out*, notice only):** a refused removal for a cancellation or an archiving is recorded
->   and taken up at each link and at least every 24 hours. No notice is shown.
+> - **Interim (declared deviation from *Removals not carried out*, notice and link-time take-up):
+>   the notice until the P2 Google Calendar screen task; the take-up at link time until the relink
+>   hold is lifted (EKO-5-05 / EKO-5-06):** a refused removal for a cancellation or an archiving is recorded
+>   and taken up every 24 hours. No notice is shown.
 > - **The transfer mark** (addendum of 2026-12-03) is read by a visit job only to stop it: a marked
 >   visit, or one whose event record names another owner, gets nothing sent and is flagged. Its
 >   sentence "read by no operation until EKO-5-06" reads "read by no operation but a visit job's
@@ -405,7 +412,7 @@ No column holds a customer field value, event content or a provider message. No 
 | ADR-0006-C34 | Against the test double, for each interim case of the addendum (Google time change, cancelled, absent, refused version, "already exists" with a cancelled, foreign-marked or unmarked event): zero writes, the job ended, the visit flagged, every other visit column and the visit's notes and actions byte-equal, and no Awaiting decision; a delete answered absent after a sent and unanswered create reads again at the next retry step and deletes an event that appears. |
 | ADR-0006-C35 | A link completed by an owner with no confirmed event record runs that owner's suspended jobs in queue order with the latest data; one completed by an owner with a confirmed event record is stored `held_unused`, is not refreshed by the link check, reads `held` on the status read, and sends nothing; the link-state CHECK admits exactly `linked`, `access_lost`, `unlinked` and `held_unused`. |
 | ADR-0006-C36 | Event operations answered conflict, precondition failed, not found or gone, and a non-rate-limit refusal raise the four neutral outcomes; a refresh and a revocation given the same answers raise what they raised at 3f9cead; the signatures of `CalendarProvider` and its existing types equal those recorded from 3f9cead. |
-| ADR-0006-C37 | A deletion for a cancellation and for an archiving refused with a non-rate-limit answer is recorded as not carried out, queued again at the owner's next link and after 24 hours while the link works, and cleared once the double accepts it or answers absent; the visit stays flagged until then. |
+| ADR-0006-C37 | A deletion for a cancellation and for an archiving refused with a non-rate-limit answer is recorded as not carried out, queued again every 24 hours while the link works, and cleared once the double accepts it or answers absent; the visit stays flagged until then. |
 | ADR-0006-C38 | A visit with a `visit_calendar_transfer` row, and a visit whose event record names an owner other than the visit's, gets no request to any calendar from any visit job and is flagged; the transfer table is byte-equal after every visit job; no module other than the visit-job code reads it. |
 
 ## Open questions for gate 1
@@ -430,3 +437,19 @@ No column holds a customer field value, event content or a provider message. No 
   the worker. B: a data migration (not possible without an ADR-0004 change).
 - **Q-A10, accept this addendum text** (A, recommended), or reject it (B). If it is rejected, the
   worker cannot read a visit under ADR-0003, and C-2 A and C-3 A stand as silent deviations.
+
+## Corrections
+
+- **2026-12-08 (human decision D-7, recorded on Issue #329).** Q-A7's consequence said a removal
+  not carried out is taken up again at each link and every 24 hours. Under C-3 A a link whose owner
+  has a confirmed event record is stored `held_unused`, and a removal not carried out implies such
+  a record, so the link-time take-up can never happen. Section 7, the ADR-0006 addendum text and
+  ADR-0006-C37 now say such a removal is retried every 24 hours only. Nothing else changed.
+- **2026-12-08 (human decision D-10, recorded on Issue #329).** The declared deviation from
+  ADR-0006 *Removals not carried out* is widened from "notice only" to "notice and link-time
+  take-up" in the ADR-0006 addendum text, and section 7 now states both parts. Nothing else
+  changed.
+- **2026-12-08 (human decision D-11, recorded on Issue #329; option A).** The interim end dates of
+  that deviation are split: the notice is interim until the P2 Google Calendar screen task, and the
+  link-time take-up until the relink hold is lifted (EKO-5-05 / EKO-5-06). The ADR-0006 addendum
+  bullet and section 7 state both dates. Nothing else changed.

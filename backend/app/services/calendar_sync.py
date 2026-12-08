@@ -1,0 +1,347 @@
+"""The worker's visit jobs: mirroring app visits into the owner's calendar (EKO-5-02; VIS-1, VIS-3,
+VIS-6, VIS-7, PRH-1; ADR-0006 *Background work*, *Event content*, *Read before write*, *Retry of
+Unsynchronised visits*; the EKO-5-02 addendum draft, sections 2 to 9; C-1 A, C-2 A, C-3 A).
+
+A pass, at one instant:
+
+- once per process, queues a create for every open visit planned before this release (Q-A9 A);
+- ends, unsent, the jobs of a transfer-marked visit or of one whose owner is not its record's
+  (Q-A8 A), and flags every visit whose owner has no working link or whose change is not confirmed
+  within 1 minute (Q-A3 A); those owners' jobs stay queued, suspended, never discarded;
+- runs every due job whose owner's link works and whose visit has no earlier job left, one job of a
+  visit at a time, in queue order. A job reads the visit when it runs and sends its current values:
+  a create under the identifier chosen before the first attempt; an update read first and written
+  conditional on the version read, ending unsent on a time change made in the calendar, an event
+  cancelled or absent, or a refused version (C-2 A); a deletion. A failure waits on the ADR-0006
+  cadence, at least as long as the provider asked; an answer that cannot succeed ends the job, the
+  visit flagged; a refused deletion is recorded as not carried out and retried every 24 hours.
+
+The flag is cleared only when a job is confirmed and no later job of its visit is left. Only this
+module calls the provider for a visit, and only from the worker. Log lines carry job outcomes and
+counts only: never a customer value, a token, a request body or a provider message.
+"""
+
+import logging
+import threading
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import datetime, timedelta
+from uuid import UUID
+
+from app.core.clock import Clock
+from app.core.crypto import SealBroken, Sealer
+from app.data.calendar_events import CalendarEventStore, ClaimedJob, EventRecord, SyncVisit
+from app.data.sessions import StorageUnavailable
+from app.domain.calendar_events import (
+    REMOVAL_RETRY,
+    EventState,
+    JobKind,
+    changed_in_provider,
+    event_fields,
+    marker,
+)
+from app.domain.calendar_link import retry_wait
+from app.domain.customers import Address
+from app.integrations.calendar import (
+    CalendarProvider,
+    EventContent,
+    EventExists,
+    EventGone,
+    EventRejected,
+    GrantRefused,
+    ProviderEvent,
+    ProviderUnavailable,
+    VersionRefused,
+)
+from app.services.calendar_link import open_credential
+
+logger = logging.getLogger(__name__)
+
+# ADR-0006 *Change detection* and the addendum draft, section 5: the queue is read at least every
+# 10 seconds; this leaves the refresh and the request inside the 15-second bound.
+POLL_SECONDS = 5.0
+MIN_WAIT_SECONDS = 0.1
+RETRY_SECONDS = 5.0
+# Jobs of different visits run side by side, so one held request never delays another's first
+# attempt (ADR-0006-C33).
+PARALLEL_JOBS = 4
+# A pass run on a fixed instant takes at most this many jobs.
+JOBS_PER_PASS = 200
+
+
+class VisitJobs:
+    def __init__(
+        self,
+        store: CalendarEventStore,
+        provider: CalendarProvider,
+        sealer: Sealer,
+        environment: str,
+    ) -> None:
+        self._store = store
+        self._provider = provider
+        self._sealer = sealer
+        self._environment = environment
+        self._queued_unmirrored = False
+
+    # Passes ------------------------------------------------------------------------------------
+
+    def run_once(self, now: datetime) -> float:
+        """One pass at `now`, every job run in turn; the seconds to wait before the next."""
+        try:
+            self._prepare(now)
+            for _ in range(JOBS_PER_PASS):
+                job = self._store.claim(now)
+                if job is None:
+                    break
+                self._run(job, now)
+            return self._wait(now)
+        except StorageUnavailable:
+            return RETRY_SECONDS
+
+    def serve(self, stop: threading.Event, clock: Clock, first_after: float = 0.0) -> None:
+        """The worker's visit-job loop: reads the queue every `POLL_SECONDS`, the first time after
+        `first_after` seconds, and runs the jobs of different visits side by side; returns once
+        `stop` is set and its jobs have ended."""
+        busy: dict[UUID, Future[None]] = {}
+        lock = threading.Lock()
+
+        def release(job_id: UUID) -> Callable[[Future[None]], None]:
+            def done(future: Future[None]) -> None:
+                with lock:
+                    busy.pop(job_id, None)
+                failure = future.exception()
+                if failure is not None:
+                    # The type only; the job's lease brings it back once it expires.
+                    logger.error("visit job %s failed: %s", job_id, type(failure).__name__)
+
+            return done
+
+        with ThreadPoolExecutor(max_workers=PARALLEL_JOBS) as pool:
+            wait = first_after
+            while not stop.wait(wait):
+                wait = POLL_SECONDS
+                try:
+                    self._prepare(clock.now())
+                    while True:
+                        with lock:
+                            taken = list(busy)
+                        if len(taken) >= PARALLEL_JOBS:
+                            break
+                        job = self._store.claim(clock.now(), taken)
+                        if job is None:
+                            break
+                        future = pool.submit(self._run_now, job, clock)
+                        with lock:
+                            busy[job.id] = future
+                        future.add_done_callback(release(job.id))
+                except StorageUnavailable:
+                    logger.info("visit jobs wait for the database; the next poll tries again")
+
+    def _run_now(self, job: ClaimedJob, clock: Clock) -> None:
+        try:
+            self._run(job, clock.now())
+        except StorageUnavailable:
+            # The job's lease brings it back once it expires.
+            logger.warning("a visit job could not record its outcome")
+
+    def _prepare(self, now: datetime) -> None:
+        if not self._queued_unmirrored:
+            queued = self._store.queue_unmirrored_visits(now)
+            self._queued_unmirrored = True
+            if queued:
+                logger.info("queued %d visits planned before calendar mirroring", queued)
+        stopped = self._store.end_stopped_jobs()
+        if stopped:
+            logger.info("ended %d visit jobs of transferred visits unsent", stopped)
+        self._store.flag_waiting(now)
+
+    def _wait(self, now: datetime) -> float:
+        due = self._store.next_due()
+        if due is None:
+            return POLL_SECONDS
+        seconds = (due - now).total_seconds()
+        return max(MIN_WAIT_SECONDS, min(POLL_SECONDS, seconds))
+
+    # One job -----------------------------------------------------------------------------------
+
+    def _run(self, job: ClaimedJob, now: datetime) -> None:
+        found = self._store.read_sync_visit(job.record_id)
+        if found is None:
+            self._store.done(job)
+            return
+        record, visit = found
+        if visit.transfer_marked or record.owner_subject != visit.owner_subject:
+            logger.info("visit job %s ended unsent: the visit moved to another owner", job.id)
+            self._store.ended(job)
+            return
+        try:
+            credential = open_credential(self._sealer, job.owner_subject, job.credential)
+        except SealBroken:
+            logger.warning("visit job %s: the link's token does not open; retried", job.id)
+            self._retry(job, now, None)
+            return
+        try:
+            if job.kind is JobKind.CREATE:
+                self._create_job(job, record, visit, credential, now)
+            elif job.kind is JobKind.UPDATE:
+                self._update_job(job, record, visit, credential, now)
+            else:
+                self._delete_job(job, record, credential, now)
+        except ProviderUnavailable as unavailable:
+            self._retry(job, now, unavailable.retry_after)
+        except GrantRefused:
+            logger.info("visit job %s: the grant was refused; retried", job.id)
+            self._retry(job, now, None)
+
+    def _retry(self, job: ClaimedJob, now: datetime, asked: float | None) -> None:
+        attempts = job.attempts + 1
+        wait = retry_wait(attempts, None if asked is None else timedelta(seconds=asked))
+        self._store.retry(job, attempts, now + wait)
+        logger.info("visit job %s not confirmed at attempt %d", job.id, attempts)
+
+    def _create_job(
+        self, job: ClaimedJob, record: EventRecord, visit: SyncVisit, credential: str, now: datetime
+    ) -> None:
+        if record.state is not EventState.PENDING:
+            self._store.done(job)
+            return
+        if visit.cancelled:
+            # Nothing to create any more; the visit's deletion job follows this one.
+            self._store.done(job)
+            return
+        self._create(job, record, visit, credential, now)
+
+    def _create(
+        self, job: ClaimedJob, record: EventRecord, visit: SyncVisit, credential: str, now: datetime
+    ) -> None:
+        content = self._content_for(record, visit)
+        self._store.create_sent(record.id, now)
+        try:
+            version = self._provider.create_event(credential, record.event_id, content)
+        except EventExists:
+            self._already_exists(job, record, credential, now)
+            return
+        except EventRejected:
+            logger.info("visit job %s: the create was rejected; ended", job.id)
+            self._store.ended(job)
+            return
+        self._store.written(job, content.starts_at, content.ends_at, version.updated_at, now)
+        logger.info("visit job %s: event created", job.id)
+
+    def _already_exists(
+        self, job: ClaimedJob, record: EventRecord, credential: str, now: datetime
+    ) -> None:
+        """ADR-0006 *No second event*, with the interim answers of C-2 A."""
+        found = self._provider.read_event(credential, record.event_id)
+        if found is None:
+            raise ProviderUnavailable
+        if found.cancelled or found.marker != self._record_marker(record):
+            logger.info("visit job %s: the identifier is held by an event not taken; ended", job.id)
+            self._store.ended(job)
+            return
+        self._store.taken_as_created(job, found.starts_at, found.ends_at, found.updated_at, now)
+        logger.info("visit job %s: an earlier create was found; its event is updated", job.id)
+
+    def _update_job(
+        self, job: ClaimedJob, record: EventRecord, visit: SyncVisit, credential: str, now: datetime
+    ) -> None:
+        if visit.cancelled or record.state in (
+            EventState.DELETED,
+            EventState.REMOVAL_NOT_CARRIED_OUT,
+        ):
+            self._store.done(job)
+            return
+        if record.state is EventState.PENDING:
+            # The create was never confirmed: this is a retry of the same create.
+            self._create(job, record, visit, credential, now)
+            return
+        found = self._provider.read_event(credential, record.event_id)
+        if self._stops(record, found):
+            logger.info("visit job %s: the event changed or is gone in the calendar; ended", job.id)
+            self._store.ended(job)
+            return
+        if found is None:
+            raise ProviderUnavailable
+        content = self._content_for(record, visit)
+        try:
+            version = self._provider.update_event(
+                credential, record.event_id, content, found.version
+            )
+        except (VersionRefused, EventGone, EventRejected) as refused:
+            logger.info("visit job %s: the update was not taken (%s); ended", job.id,
+                        type(refused).__name__)  # fmt: skip
+            self._store.ended(job)
+            return
+        self._store.written(job, content.starts_at, content.ends_at, version.updated_at, now)
+        logger.info("visit job %s: event updated", job.id)
+
+    def _stops(self, record: EventRecord, found: ProviderEvent | None) -> bool:
+        if found is None or found.cancelled or found.marker != self._record_marker(record):
+            return True
+        return changed_in_provider(
+            found.starts_at,
+            found.ends_at,
+            found.updated_at,
+            record.synced_starts_at,
+            record.synced_ends_at,
+            record.written_updated_at,
+        )
+
+    def _delete_job(
+        self, job: ClaimedJob, record: EventRecord, credential: str, now: datetime
+    ) -> None:
+        if record.state is EventState.DELETED:
+            self._store.done(job)
+            return
+        if record.state is EventState.PENDING and record.create_sent_at is None:
+            # Never sent: there is nothing to delete.
+            self._store.deleted(job)
+            return
+        # A create sent and never answered may still land: an absent answer is read again at
+        # the next retry step (the addendum draft, section 3; ADR-0006 *Answers that end a job*).
+        unanswered = record.state is EventState.PENDING
+        if unanswered and job.attempts > 0:
+            found = self._provider.read_event(credential, record.event_id)
+            if found is None or found.cancelled:
+                self._store.deleted(job)
+                logger.info("visit job %s: the event is absent; deletion done", job.id)
+                return
+        try:
+            self._provider.delete_event(credential, record.event_id)
+        except EventGone:
+            if unanswered and job.attempts == 0:
+                self._retry(job, now, None)
+                return
+            self._store.deleted(job)
+            logger.info("visit job %s: the event was already gone; deletion done", job.id)
+            return
+        except EventRejected:
+            self._store.removal_not_carried_out(job, now + REMOVAL_RETRY, now)
+            logger.info(
+                "visit job %s: the deletion was refused; recorded, retried in 24 hours", job.id
+            )
+            return
+        self._store.deleted(job)
+        logger.info("visit job %s: event deleted", job.id)
+
+    def _record_marker(self, record: EventRecord) -> str:
+        return marker(self._environment, record.visit_id)
+
+    def _content_for(self, record: EventRecord, visit: SyncVisit) -> EventContent:
+        fields = event_fields(
+            visit.name,
+            visit.own_address,
+            Address(street=visit.street, postal_code=visit.postal_code, town=visit.town),
+            visit.country,
+            visit.primary_phone,
+            visit.starts_at,
+            visit.ends_at,
+        )
+        return EventContent(
+            title=fields.title,
+            description=fields.description,
+            location=fields.location,
+            starts_at=fields.starts_at,
+            ends_at=fields.ends_at,
+            marker=self._record_marker(record),
+        )

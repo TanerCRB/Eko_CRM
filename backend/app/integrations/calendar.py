@@ -9,6 +9,9 @@ provider field. The one implementation lives in its own package beside this modu
 
 A credential is the long-lived secret a grant leaves with the application; it reaches the
 database only sealed, and nothing here logs or returns it.
+
+EKO-5-02 adds, additively (C-1 A; its ADR-0006 addendum draft, section 6), the four neutral outcomes
+only the event operations raise; the link, refresh and revocation keep their two.
 """
 
 from dataclasses import dataclass
@@ -27,6 +30,23 @@ class ProviderUnavailable(Exception):
     def __init__(self, retry_after: float | None = None) -> None:
         super().__init__()
         self.retry_after = retry_after
+
+
+class EventExists(Exception):
+    """A create named an identifier the calendar already holds (EKO-5-02)."""
+
+
+class VersionRefused(Exception):
+    """A conditional update was refused: the event changed after the version read (EKO-5-02)."""
+
+
+class EventGone(Exception):
+    """The event is deleted or absent (EKO-5-02)."""
+
+
+class EventRejected(Exception):
+    """A refusal of the request itself that cannot succeed on retry, a rate limit excluded
+    (EKO-5-02)."""
 
 
 @dataclass(frozen=True)
@@ -75,7 +95,8 @@ class ProviderEvent:
 
 class CalendarProvider(Protocol):
     """One calendar provider. Every call is bounded in time; a refusal of the grant raises
-    `GrantRefused`, any other failure `ProviderUnavailable`."""
+    `GrantRefused`, any other failure `ProviderUnavailable`; an event operation also raises
+    `EventExists`, `VersionRefused`, `EventGone` or `EventRejected` (EKO-5-02)."""
 
     @property
     def scopes(self) -> frozenset[str]:
