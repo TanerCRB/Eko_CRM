@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-08",
+  "task": "EKO-5-02",
+  "phase": "implementation",
+  "role": "developer-infrastructure",
+  "model": "claude-sonnet-5-5",
+  "invocation": "registered",
+  "roles": "1c81f3eb0904c500c9443cc3b27b7d615e49bf07",
+  "complexity": "Low",
+  "agentId": "afc5a49615ab2feda",
+  "tokens": 517635,
+  "tokenSplit": {"input": 34, "output": 8554, "cacheWrite": 31685, "cacheRead": 477362},
+  "tokensSource": "transcript",
+  "measured": "record",
+  "toolCalls": 18,
+  "seconds": 616,
+  "fixRound": 0,
+  "reworkCause": "",
+  "notes": "developer-infrastructure — sonnet (medium: no hard-tier infrastructure trigger; non-secret setting). APP_CALENDAR_ENVIRONMENT_ID in compose.yaml backend and worker, dev-env.sh synthetic value and self-test, evidence docs/evidence/EKO-5-02/. boundary-check: clean (combined verify with parallel roles, disjoint prefixes)."
+}
