@@ -2495,7 +2495,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
 
 ## EKO-5 — Google Calendar sync
 
-- [ ] **EKO-5-01** — Let a rep link and relink their Google account (#328).
+- [x] **EKO-5-01** — Let a rep link and relink their Google account (#328).
   *Done when:* a rep links a private Gmail account for the calendar only, bound to their own
   session, the token stored per ADR-0006 and a wrong-scope grant refused; the app works with no
   account linked; an expired or revoked link shows a persistent "reconnect" notice until relinked,
@@ -2509,3 +2509,162 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   ownership comparison (EKO-5-02, EKO-5-06); manual control ADR-0006-C23 and the Gmail test-user
   rule (pre-pilot); Google verification (before go-live).
   After EKO-1-05, EKO-4-01.
+  **Done 2026-12-08:** merged in [PR #338](https://github.com/TanerCRB/Eko_CRM/pull/338) as
+  `40c5966` on 2026-12-08 at 06:42 UTC by the human, from the operator's account (TanerCRB; the
+  repository has one account, so the gate-2 rule "one person" holds); verified at `087b63d` (QA's
+  checkpoint on its round-1 mutation base `6428079`, which has the same production code, adding
+  QA's two test files; the SHA the first evaluator verdicts name), then at `49ec25b` (fix round 1,
+  checkpoint `34d88ff`, plus QA's round-2 test file; the production code every evaluator passed),
+  and re-verified by the Invariant Guardian alone in round 3 at `5ab854b`, whose changes after
+  `49ec25b` touch no production code: the K-07 marker string in one frontend test, the G-3
+  record, the merge of `main` after EKO-3-13 and cost rows; the merged head `3f9cead` adds only a
+  cost-register row after `5ab854b`. Production change: backend routes `POST
+  /api/calendar-link/start`, `POST /api/calendar-link/complete`, `GET /api/calendar-link` and
+  `DELETE /api/calendar-link` (`backend/app/api/calendar_link.py`), the services
+  `backend/app/services/calendar_link.py` and `calendar_link_jobs.py`, the store
+  `backend/app/data/calendar_links.py`, the rules `backend/app/domain/calendar_link.py`, the
+  provider-neutral interface `backend/app/integrations/calendar.py` and the Google adapter
+  `backend/app/integrations/google/`, `CalendarSettings` read in `backend/app/core/settings.py`
+  and loaded in `serve.py` before Uvicorn and in `worker.py`, the AES-GCM primitives moved to
+  `backend/app/core/crypto.py` (re-exported by `auth/crypto.py`), and revision
+  `0015_calendar_link` (expand only: `calendar_link`, `calendar_link_transaction`,
+  `background_job`; renumbered from `0014` after EKO-3-07 took that number); the SPA's Google
+  Calendar screen `/kalendarz-google`, the callback page `/google-link/callback`, the shell-wide
+  reconnect notice and `<meta name="referrer" content="no-referrer">` in `frontend/index.html`;
+  the four calendar settings in `compose.yaml` for `backend` and `worker` only, and their
+  synthetic development values in `scripts/dev-env.sh`. Tests: backend
+  `backend/tests/runtime/eko501/` (K-01..K-07 server side on real PostgreSQL 18 against the
+  Google test double `backend/tests/support/google_double.py` and the fake provider
+  `backend/tests/support/fake_calendar_provider.py`; QA's
+  `test_eko501_qa_binary_columns_in_the_dump.py` and `test_eko501_qa_worker_races.py` among
+  them), `backend/tests/static/test_eko501_k07_only_the_adapter_names_google.py`,
+  `backend/tests/static/test_eko501_composition_calendar_settings.py`,
+  `backend/tests/runtime/test_eko501_calendar_settings_in_the_composition.py` and the unit files
+  `backend/tests/unit/test_eko501_k02_serve_refuses_calendar_settings.py`,
+  `test_eko501_k07_google_adapter.py` and `test_eko501_k07_provider_configuration.py`; frontend
+  `frontend/tests/features/calendar/` (the reconnect notice, the neutral and unavailable status,
+  the callback page and the link screen; QA's `qa-callback-error-wins.test.tsx` among them) and
+  `frontend/tests/index-html.eko501-referrer.test.ts`; the existing ADR-0005-C2 body walk made
+  stricter for a field-less body (below), no assertion removed. Counts: at QA's round 1 the
+  eko501 runtime tests 66 passed, the EKO-5-01 static and unit tests 103, the backend non-runtime
+  suite 3552 and the frontend calendar suite 85; at round 2 the eko501 runtime tests 76 and the
+  frontend calendar suite 91; at the merge checkpoint `5ab854b` the backend suite 3671 passed,
+  with four frontend customer files failing under load and passing alone; CI being the authority.
+  Clarification round 1 (2026-12-04): C-1..C-4 all A (no request carries a provider and the
+  application offers only Google; the worker checks each link at least every 2 minutes; link,
+  relink and unlink need `rep`; an unconfirmed revocation is retried here). Gate 1 (2026-12-04,
+  the human): every recommended option, G-1..G-6 A, Q-G1..Q-G3 A and Q-A1..Q-A7 A (the draft
+  addendum accepted, controls drafted as ADR-0006-C27..C31, with no declared deviation, so no
+  `adr-deviation`), and two *Definition of done* wording amendments on the Analyst's gaps (the
+  static check names the composition points; the start answer's authorization URL may carry
+  `state`); the Architect's impact map: ADR-0001-C10, ADR-0004 *Secret handling* and *HTTPS exposure* (no proxy change), and
+  ADR-0006 *Secrets*, *Logging* and C1, C3, C4, C14, C15 fit unchanged, one additive revision,
+  risk classes schema, auth, personal-data, external and secrets. The scope was first locked at
+  fingerprint `fbab6146`, re-locked at `a4ffc9d7` after the gate-1 amendments, and held at every
+  verified SHA and at gate 2. Implementation decisions (the human, on #328): on 2026-12-04, the
+  ADR-0005-C2 body walk sends a JSON array for a field-less body model (developer-backend's hard
+  stop 6, option b), `calendar_link.id` is accepted as the record identifier a job names and the
+  token column is named `token`, `background_job.due_at` and `created_at` are PD-S3 while `kind`,
+  `record_id` and `attempts` are not personal, "held unused" is left out of the `0015` state
+  constraint, and the worker polls the queue, sleeping at most 60 s, with `LISTEN`/`NOTIFY` not
+  built; on 2026-12-05, the start answer's field renamed `consent_url` (developer-frontend's hard
+  stop 6), the no-referrer policy added, `main` merged with this task's revision renumbered to
+  `0015`, two `noqa` suppressions removed, the ADR-0006 controls renumbered C28..C32 after
+  EKO-3-07's addendum took C27, one fix round on every Low finding, and the real-Google run
+  before gate 2. Gate 2 (2026-12-08, the human, by merging PR #338 at `3f9cead`): the backend
+  assumptions A-01..A-10 (the HTTP contract with 409 `link refused`, 409 `try again later`, 503
+  and 422; the consent-refused callback never reaching the server; bounded `state` and `code`; a
+  wrong `state` discarding only the caller's own transactions in that session; a link due 100 s
+  after its last successful check with the worker sleeping at most 60 s; a failed check's next
+  attempt kept in worker memory, so a restart re-checks at once; an access-lost link restored when
+  its kept token opens again; a refused or never-stored grant revoked once; a rate-limited first
+  revocation waiting at least 30 s and as long as Google asks, capped at 24 hours; the AES-GCM
+  associated data) and the frontend assumptions A-01..A-05 and A-07 (the status read on sign-in,
+  on navigation and after a link change, with no polling; an inline load error with a retry; only
+  absolute `https:` consent URLs opened; the screen at `/kalendarz-google`, linked from the
+  dashboard for `rep` holders; no unlink confirmation, unlink offered for `linked` and
+  `access_lost`; "Połącz ponownie" while linked starting a fresh link) accepted as listed in the
+  PR (the human's explicit acceptance recorded on #328 on 2026-12-08), and the frontend assumption A-06 (an uncapped `error_description` shown) superseded by the
+  B-01 fix, which shows only a fixed message chosen by the `error` code. QA ran its round-1
+  mutations against `6428079` and its round-2 mutations against `34d88ff`, recorded as
+  EKO-5-01/M-EKO-5-01-01..69 in the mutation register (01..35 being the Analyst's names), and
+  returned PROOF HOLDS each time: every mutation is killed by the final suite except
+  M-EKO-5-01-52 (the start hook's `inFlight` guard, redundant with the button's `disabled`
+  attribute and outside every criterion, recorded for the Architect, with no exception recorded);
+  M-EKO-5-01-49 (the callback's `error` check) survived the first suite and M-EKO-5-01-07 (the
+  refresh token stored unsealed) escaped the dump search, both test defects QA fixed in the test
+  directory; M-EKO-5-01-61..63 (the worker's `token == seen` guard, `SKIP LOCKED` and the lease of
+  the revocation claim, the three gaps the Reviewer named) survived the producers' suite and are
+  killed only by QA's round-2 tests; M-EKO-5-01-09 (the relink upsert) is killed by the unique
+  constraint, the two guarding "one link per rep" together. Verdicts: QA PROOF HOLDS (at
+  `6428079`, QA's files committed as `087b63d`; at `34d88ff`, round 2, committed as `49ec25b`),
+  Invariant Guardian PASS at `087b63d` with S-01 (Low: the human's polling decision missing from
+  the addendum draft, and migration `0015`'s docstring attributing it to gate 2) and rule 8
+  UNDECIDABLE (whether Google grants exactly `calendar.events.owned` for a private Gmail primary
+  calendar), PASS at `49ec25b` with rule 8 still undecidable, and PASS at `5ab854b` with rule 8
+  settled by the G-3 record; Reviewer PASS at `087b63d` with R-01 (Low: a page restored from the
+  back/forward cache left the start buttons disabled) and R-02 (Low: an unlink answered 503 after
+  a confirmed revocation left the screen showing linked), and three mechanisms no test reached
+  (the worker's `_attempted`, the `token == seen` guard, the claim's `SKIP LOCKED` and lease), then
+  PASS at `49ec25b` with no finding; Security Auditor PASS at `087b63d` with B-01 (Low: the
+  callback page showed a free-text `error_description` from the URL as Google's answer), then PASS
+  at `49ec25b` with no finding (standing risks, not caused by this change: deactivated staff keep a
+  working link, as ADR-0006 *Deactivated staff* accepts, and no write endpoint has an
+  application-level rate limit); fix round 1 (2026-12-05) closed S-01, B-01, R-01 and R-02 and
+  pinned `_attempted` by a runtime test; no criterion was UNDECIDABLE for any evaluator. G-3
+  (2026-12-06, the human, against a Google Cloud project in testing mode with one synthetic test
+  Gmail account, on a composition built at `f4f9200`, whose code equals `49ec25b`): consent
+  granted exactly `calendar.events.owned`, a relink issued a new refresh token, an unlink revoked
+  the grant, and a revoked grant reached `access_lost` with its token deleted within one 100 s
+  check and the notice on every page
+  ([`docs/evidence/EKO-5-01/google-consent-2026-12-06.md`](evidence/EKO-5-01/google-consent-2026-12-06.md)),
+  so ADR-0006 *Scope*'s stop condition does not fire and A-4 holds for that account. CI: at the
+  merged head `3f9cead` the `process-ci` run was green on its first attempt and the
+  [`ci` run](https://github.com/TanerCRB/Eko_CRM/actions/runs/47711301503) completed green on
+  attempt 3 at 21:45Z on 2026-12-07, every required check completed green before the merge;
+  attempt 1 failed in the runtime composition job when the `keycloak` image's Maven go-offline
+  download failed, and attempt 2 failed 2 of 2442 runtime tests, both in
+  `test_k06_frontend_replacement`, on `net::ERR_NETWORK_CHANGED` at the first page load, every
+  eko501 test passing and the other eight jobs green; both were environment failures, not code,
+  and the human chose each rerun. Recorded exceptions: none (PR #338 records none, and the
+  exception check was clean at gate 2). Follow-ups: (a) #339, the repository README's
+  "Run the development profile" still starts Keycloak before `scripts/keycloak-bootstrap.sh`; only
+  [`docs/evidence/EKO-5-01/README.md`](evidence/EKO-5-01/README.md) was corrected, after the G-3
+  bootstrap failed on that order; (b) EKO-5-02 must read the visit job queue at least every
+  10 seconds and start a first attempt within 15 seconds (ADR-0006 *Change detection*, unchanged
+  by the polling reading) (#340), while this task's worker polls at up to 60 s, so EKO-5-02 polls more
+  often or adds a `NOTIFY` wake-up; (c) #341, `test_k06_frontend_replacement` failed again on
+  `net::ERR_NETWORK_CHANGED` at its first page load, the class #192 (EKO-1-34) closed; the
+  Architect's two redundant-mechanism notes (the unique constraint beside the upsert, the
+  `disabled` attribute beside `inFlight`) stand as recorded. Not proven by this task: every Google
+  behaviour except the one G-3 run is proven against the local test double, whose fidelity is
+  unproven (ADR-0006 A-6, A-7 and A-16 beyond that run); the 7-day testing-mode expiry was not
+  observed (recorded as "not observed", Q-G2 A), only the same `invalid_grant` after a manual
+  revocation; that a revocation ends the whole grant (A-23) is shown for one account and client
+  only, and the refresh load of about 864 refreshes a day per link against Google's limits (A-22)
+  is unproven; no shared environment ran this release, and every shared environment needs real
+  Google values before it starts, even where no rep links (ADR-0004-C9, C10); the 2-minute
+  cadence is proven by stepping `run_once` on the injected clock, not by the real `worker.py`
+  loop, its sleep, its `MIN_WAIT_SECONDS` clamp or its combination with the retention sweep, and
+  a worker restart re-checks at once; the relink race is one interleaving, an unlink during a
+  check is not run, and `SKIP LOCKED` and the lease are shown with a second connection in one
+  process, not two worker processes under load; the SPA runs in jsdom with typed stubs and a
+  mocked `fetch`, so history entries, `Referer`, StrictMode and the back/forward cache in a real
+  browser are not shown, and the `pageshow` listener's removal on unmount is untested; the log
+  checks see Python log records in the test process only, not uvicorn's access log, Caddy,
+  container output or non-Python sockets; the notice's wording and its truth are claimed by no
+  test (G-4 A); the runtime composition test was not run under the infrastructure mutations;
+  which `error` codes Google sends to the callback is unproven. The draft
+  `docs/architecture/decisions/EKO-5-01-calendar-link-adr0006-adr0005-addendum-draft-2026-12-04.md`
+  stays as printed, with its `.leftovers-allow` entry; its accepted texts are appended as dated
+  addenda of 2026-12-04 to ADR-0006 (after the addendum of 2026-12-03 on the calendar-transfer
+  mark, ADR-0006-C27, keeping the numbers ADR-0006-C28..C32 that the code and tests cite, with
+  the two readings on polling and "held unused" and assumptions A-22 and A-23) and to ADR-0005
+  (the link subjects in the reference set and the items of a link and a link transaction, no new
+  control); the ADR-0004 addendum of 2026-12-08 fills in the forwarded Google secrets row of
+  *Secret handling* by name only, from ADR-0006 *Secrets* and the merged composition, with no new
+  rule; the capability rows for K-01..K-07, the calendar settings and the G-3 run, the corrected
+  development-profile row (the worker's work) and migration-safety row (the shipped tree to
+  `0015`), the mutation rows M-EKO-5-01-01..69 and the sensitive-paths edits (the `secrets` class
+  on `backend/app/integrations/**` and a `pipeline` row for the K-07 static test) are in this
+  documentation PR.
