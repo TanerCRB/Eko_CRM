@@ -6,8 +6,8 @@ import { NoteCard } from "../../components/NoteCard";
 import { NoteActions } from "../actions/NoteActions";
 import { messages } from "../../i18n/pl";
 import { formatInstant } from "../../time/warsaw";
-import { NoteForm, type RefusalTexts } from "./NoteForm";
-import { useNotes, type NotesOwner } from "./useNotes";
+import { NoteForm, type DraftUpdate, type NoteDraft, type RefusalTexts } from "./NoteForm";
+import { useNotes, type NotesOwner, type NotesState } from "./useNotes";
 
 interface NotesSectionProps {
   owner: NotesOwner;
@@ -52,37 +52,85 @@ function contextOf(owner: NotesOwner, note: Note): string | undefined {
   return note.visit_id === null ? messages.note.onCustomer : messages.note.onVisit;
 }
 
+type Drafts = ReadonlyMap<string, NoteDraft>;
+
+// The open edits the latest answer still allows: one per note id it lists as the caller's own; a
+// list answered 404 keeps none, and a failed read, which says nothing about the notes, keeps them
+// all (ADR-0003-C46, EKO-4-09 K-05).
+function keptFor(drafts: Drafts, answer: Exclude<NotesState, { kind: "loading" }>): Drafts {
+  if (answer.kind === "failed") {
+    return drafts;
+  }
+  const own = new Set(
+    answer.kind === "listed"
+      ? answer.notes.filter((note) => note.authored_by_caller).map((note) => note.id)
+      : [],
+  );
+  const kept = new Map([...drafts].filter(([id]) => own.has(id)));
+  return kept.size === drafts.size ? drafts : kept;
+}
+
 // The notes of one visit or one customer, newest first exactly as the server answers them (G-10 A),
 // with the add form where the screen offers it and an edit only on a note whose answer says the
 // caller wrote it (`authored_by_caller`, D-1 Q-E A), never from the session's roles. After a
-// write the list is read again, so what is shown is always the server's.
+// write the list is read again, so what is shown is always the server's. Each open edit is held
+// here by its note's id, so it outlives the list's unmount while a re-read is pending and a save of
+// another note (EKO-4-09, G-2 A); it lives in this screen's memory only and leaves with it.
 export function NotesSection({ owner, canAdd, actionsRevision = 0 }: NotesSectionProps) {
   const { state, reread } = useNotes(owner);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Drafts>(() => new Map());
+  const [judged, setJudged] = useState<NotesState | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const headingId = useId();
 
+  // Each new answer drops the edits it no longer allows, before anything of it is shown.
+  if (state.kind !== "loading" && state !== judged) {
+    setJudged(state);
+    setDrafts((current) => keptFor(current, state));
+  }
+
   function saved(text: string) {
-    setEditing(null);
     setNotice(text);
     reread();
   }
 
+  function close(noteId: string) {
+    setDrafts((current) => {
+      if (!current.has(noteId)) {
+        return current;
+      }
+      const rest = new Map(current);
+      rest.delete(noteId);
+      return rest;
+    });
+  }
+
+  function updateOf(noteId: string): DraftUpdate {
+    return (change) => {
+      setDrafts((current) => {
+        const draft = current.get(noteId);
+        return draft === undefined ? current : new Map(current).set(noteId, change(draft));
+      });
+    };
+  }
+
   function card(note: Note) {
-    if (editing === note.id) {
+    const draft = note.authored_by_caller ? drafts.get(note.id) : undefined;
+    if (draft !== undefined) {
       return (
         <NoteForm
           label={messages.note.text}
           submitLabel={messages.note.save}
-          initialText={note.text}
           refusals={EDIT_REFUSALS}
           send={(input) => editNote(note.id, input)}
           onSaved={() => {
+            close(note.id);
             saved(messages.note.edited);
           }}
           onCancel={() => {
-            setEditing(null);
+            close(note.id);
           }}
+          held={{ draft, update: updateOf(note.id) }}
         />
       );
     }
@@ -92,7 +140,9 @@ export function NotesSection({ owner, canAdd, actionsRevision = 0 }: NotesSectio
         label={messages.note.editOn(formatInstant(note.created_at))}
         onClick={() => {
           setNotice(null);
-          setEditing(note.id);
+          setDrafts((current) =>
+            new Map(current).set(note.id, { text: note.text, busy: false, refusal: null }),
+          );
         }}
       />
     ) : undefined;

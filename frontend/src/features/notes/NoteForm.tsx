@@ -9,6 +9,15 @@ type Refusal = Exclude<WriteResult, { kind: "saved" }>["kind"];
 // The text of each refusal but the 422, which is shown at the field; the screen names its own.
 export type RefusalTexts = Record<Exclude<Refusal, "rejected">, string>;
 
+// What the form holds between renders: the typed text, whether its submit is pending, its refusal.
+export interface NoteDraft {
+  text: string;
+  busy: boolean;
+  refusal: Refusal | null;
+}
+
+export type DraftUpdate = (change: (draft: NoteDraft) => NoteDraft) => void;
+
 interface NoteFormProps {
   label: string;
   submitLabel: string;
@@ -17,12 +26,15 @@ interface NoteFormProps {
   send: (input: NoteInput) => Promise<WriteResult>;
   onSaved: () => void;
   onCancel?: () => void;
+  // Held by the screen instead of the form, so the draft outlives the form's unmount (EKO-4-09).
+  held?: { draft: NoteDraft; update: DraftUpdate };
 }
 
 // P2 NoteForm: one text field sent as typed; the server trims, normalises and judges it (G-3 A,
 // G-9 A). One request per submit: while one is pending a further submit, a double click
 // included, is dropped (the ref holds before React renders the disabled button). The text lives in
-// this form's memory only, never in the location or the browser's storage (ADR-0005-C13).
+// this form's memory only, or the screen's when `held` gives it one, never in the location or the
+// browser's storage (ADR-0005-C13).
 export function NoteForm({
   label,
   submitLabel,
@@ -31,30 +43,34 @@ export function NoteForm({
   send,
   onSaved,
   onCancel,
+  held,
 }: NoteFormProps) {
-  const [text, setText] = useState(initialText);
-  const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const [own, setOwn] = useState<NoteDraft>(() => ({
+    text: initialText,
+    busy: false,
+    refusal: null,
+  }));
+  const { text, busy, refusal } = held?.draft ?? own;
+  const update: DraftUpdate = held?.update ?? setOwn;
   const inFlight = useRef(false);
   const fieldId = useId();
   const errorId = `${fieldId}-error`;
 
   async function submit() {
-    if (inFlight.current) {
+    // `busy` stops a submit from a form mounted again while a held draft's request is pending.
+    if (inFlight.current || busy) {
       return;
     }
     inFlight.current = true;
-    setBusy(true);
-    setRefusal(null);
+    update((draft) => ({ ...draft, busy: true, refusal: null }));
     const result = await send({ text });
     inFlight.current = false;
-    setBusy(false);
     if (result.kind === "saved") {
-      setText("");
+      update((draft) => ({ ...draft, text: "", busy: false }));
       onSaved();
       return;
     }
-    setRefusal(result.kind);
+    update((draft) => ({ ...draft, busy: false, refusal: result.kind }));
   }
 
   const rejected = refusal === "rejected";
@@ -86,7 +102,8 @@ export function NoteForm({
           aria-invalid={rejected ? true : undefined}
           aria-describedby={rejected ? errorId : undefined}
           onChange={(event) => {
-            setText(event.target.value);
+            const typed = event.target.value;
+            update((draft) => ({ ...draft, text: typed }));
           }}
         />
         {rejected ? (
