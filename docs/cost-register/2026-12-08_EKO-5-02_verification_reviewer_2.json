@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-08",
+  "task": "EKO-5-02",
+  "phase": "verification",
+  "role": "reviewer",
+  "model": "claude-opus-5-5",
+  "invocation": "registered",
+  "roles": "1c81f3eb0904c500c9443cc3b27b7d615e49bf07",
+  "complexity": "Medium",
+  "agentId": "a507e051ef1cf6b12",
+  "tokens": 2665046,
+  "tokenSplit": {"input": 30, "output": 18772, "cacheWrite": 206885, "cacheRead": 2439359},
+  "tokensSource": "transcript",
+  "measured": "record",
+  "toolCalls": 14,
+  "seconds": 227,
+  "fixRound": 1,
+  "reworkCause": "Re-verification after the reviewer's STOP at 0ca69f1 (R-01..R-05).",
+  "notes": "reviewer — opus (hard: evaluator). PASS — UNDECIDABLE: K-07 at 54fe7ac; R-01..R-05 closed; low 1 (R-06 adoption log line carries the record id under the visit-job label); Q-01 agreed Low. Resumed agent: numbers are the cumulative record minus row 1; seconds from the call's duration. boundary-check: clean (--none, combined with parallel evaluators)."
+}
