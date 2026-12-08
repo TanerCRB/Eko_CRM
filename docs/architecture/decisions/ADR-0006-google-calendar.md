@@ -870,3 +870,90 @@ recommendation accepted, G-4 A and its refinement A among them); the text is tha
 | Control | Acceptance criterion |
 |---|---|
 | ADR-0006-C27 | After a reassignment of a customer with future visits: each visit whose owner changed has exactly one transfer row naming it, its previous `owner_subject` and the instant, and no other visit has one; a second reassignment (A→B→C and A→B→A) leaves that row byte-equal; a reassignment to the current owner adds none; the transfer table has no column holding a customer value and its visit foreign key has no cascading action; no outbound connection is opened and nothing is queued. |
+
+### 2026-12-04 — Linking a calendar: the provider-neutral interface, the link record, the relink during a pending revocation, the revocation retry and the link check
+
+**Status:** Accepted 2026-12-04 (gate 1 of EKO-5-01, Issue #328).
+
+**What it adds.** From this date:
+
+- **Interface.** Services, the worker's job code and the API reach Google only through one
+  provider-neutral calendar-provider interface (link, refresh, revocation, and the event
+  operations: create under a caller-chosen identifier, update conditional on a version, delete,
+  read by identifier, list marked events). The interface and its neutral types live in
+  `backend/app/integrations/`, outside the Google adapter. The Google adapter is its only
+  implementation, in its own package under `backend/app/integrations/`, and holds every Google
+  host, scope string, field name and error reason code. Only `backend/app/main.py` and
+  `backend/app/worker.py` name the adapter. No module imports it by a path taken from
+  configuration or a request. The configured provider name is read in `settings.py` from a
+  closed set holding only `google`; any other value stops `backend` and the worker at start. No
+  request carries a provider. Every rule of this decision binds the adapter and its callers.
+- **The link record names no provider.** *Token storage*'s list is unchanged.
+- **Relink during a pending revocation.** From an unlink until Google confirms the revocation
+  or answers that the grant is no longer valid, the owner's link is "unlinked" and holds the
+  token for the revocation only. A link or relink started by that owner in that time is
+  refused, stores nothing and creates no link transaction.
+- **The revocation retry is a job.** It names the link by record identifier and holds its retry
+  schedule, and no token, Google message or customer value. No retry state is stored on the
+  link row. This task creates the job queue's table.
+- **The link check.** Until polling is built, the worker refreshes the access token of each
+  "linked" link at least every 2 minutes. That refresh is the only Google request it makes for
+  a link, and the access token stays in memory. A refresh refused as an invalid grant is lost
+  access under *Token storage*. A token the key in use cannot decrypt makes the link "access
+  lost" and is kept. Every other failure changes nothing. A successful check sets the instant
+  the link was last used successfully. "Unlinked", "access lost" and "held unused" links are
+  not checked. No status read or page load sends a request to Google. Polling, once built,
+  also serves as this check.
+- **Who links.** Link, relink, unlink and the link-status read need `rep`. An account without
+  `rep` is refused with 403 and nothing is stored. The operations are CRM-data class.
+- **The link tables** are not owned tables. Every `data` function serving a request on them
+  takes the caller's subject as a required parameter with no default. No function is added to
+  the closed system-read list.
+- **Assumptions A-22 and A-23** are added to *Assumptions about Google* as the draft states them.
+- **Reading of *Background work*: the worker polls.** The worker polls the job queue, and
+  `LISTEN`/`NOTIFY` is not built. At most 60 seconds pass between a job falling due and the
+  worker seeing it. A later task may add `NOTIFY` as a wake-up without changing the queue's
+  contract. *Change detection*'s 10-second queue read and its 15-second bound on the first
+  attempt are unchanged and bind the visit jobs. Decided by the human on 2026-12-04 on Issue
+  #328 (implementation decision 4), not at gate 2.
+- **Reading of *Token storage*: "held unused" is not yet a stored state.** Until the relink
+  comparison is built, the constraint on the stored link state admits only "linked", "access
+  lost" and "unlinked". The task that builds the comparison widens it by an expand migration.
+  The list of states is unchanged. Decided by the human on 2026-12-04 on Issue #328
+  (implementation decision 3), not at gate 2.
+
+**New controls ADR-0006-C28..C32** (table below). This adds rules and restates none, so it is
+not a deviation. Every other rule and control of this decision is unchanged.
+
+**Numbering.** This addendum is appended after the addendum of 2026-12-03 on the calendar-transfer
+mark (ADR-0006-C27), whose gate-3 documentation PR was merged first. Its controls were drafted as
+C27..C31 and renumbered C28..C32 by the human's decision of 2026-12-05 on Issue #328, with the
+substance unchanged; the EKO-5-01 code and tests cite C28..C32.
+
+**Why.** EKO-5-01 builds linking first and puts every Google call behind an interface that
+EKO-5-02..EKO-5-06 must reuse. The layer table cannot say which modules may import one package
+of a layer. *Token storage* gives opposite outcomes for a relink during a pending revocation,
+and its closed list leaves no room for retry state on the link row. Without polling, only a
+refresh can reveal a revoked grant. Approved by the human at gate 1 of EKO-5-01 on 2026-12-04
+(Issue #328: every recommendation accepted, Q-A1..Q-A7 A among them). The two readings above
+were decided by the human on 2026-12-04 as implementation decisions 3 and 4 on Issue #328, and
+written into the draft in fix round 1 at the human's decision of 2026-12-05 (the Invariant
+Guardian's S-01 at `087b63d`). The text is that of
+[`EKO-5-01-calendar-link-adr0006-adr0005-addendum-draft-2026-12-04.md`](EKO-5-01-calendar-link-adr0006-adr0005-addendum-draft-2026-12-04.md).
+
+**ADR-0006-C28..C32.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0006-C28 | A static test reads every file under `backend/app/`: outside the Google adapter's package, `backend/app/main.py` and `backend/app/worker.py`, no module imports the adapter in any import form or names its module path in a string, and outside the adapter no module contains a Google host, the scope string or a Google field name; a fixture module with one planted violation of each kind fails, and the same lines inside the adapter pass. The link, status and unlink services and the worker's link check run end to end against a test provider injected in the tests' wiring, and no outbound connection is opened. |
+| ADR-0006-C29 | A configured provider name other than `google`, empty included, stops `backend` and the worker at start, and `google` starts them; a link request carrying a `provider` field, `google` included, is answered 422; after `alembic upgrade head` the link table and the link-transaction table have no column naming a provider. |
+| ADR-0006-C30 | Link start, completion, unlink and the status read answer 403 to an account holding `manager` without `rep` and to an administrator-only account, and store nothing; an account holding `rep` and `manager` links its own calendar; rep B's status answer is byte-equal (status, body, headers other than `Eko-Correlation-Id`) whether rep A has no link, a working link or a lost one; no operation accepts a subject in its request; the reference set held in the code and in the test holds both link subject columns. |
+| ADR-0006-C31 | With the clock fixed, against the test double: each "linked" link is refreshed at least once in every 2 minutes; a refresh answered as an invalid grant makes the link "access lost", sets the instant it was lost and deletes the token; a server error, a rate limit and an unreachable double change no link; "unlinked", "access lost" and never-linked owners get no request; no status read sends a request to the double; the double records only token, refresh and revocation requests. |
+| ADR-0006-C32 | Against the test double: an unlink whose revocation the double fails leaves the link "unlinked" with its token, and a job naming the link by identifier, holding no token, retries it after 30 seconds, doubling to 15 minutes, then every 15 minutes, until the double confirms or answers the grant invalid, when the token is deleted; while it waits, a link or relink by that owner is refused, stores nothing and creates no link transaction, and the token is sent in no request but the revocation; after the confirmation the owner links again; the link table holds no retry column. |
+
+**Assumptions A-22 and A-23**, added to *Assumptions about Google* (unproven):
+
+| # | Assumption | Rests on | Rule that depends on it |
+|---|---|---|---|
+| A-22 | Google's token endpoint accepts a refresh of one grant every 2 minutes (about 720 a day per grant, about 7,200 a day for ten reps) without throttling or ending the grant | Google's OAuth 2.0 documentation; no stated per-grant refresh limit | *The link check* (this addendum) |
+| A-23 | Revoking a refresh token ends that user's whole grant to the client, tokens of an earlier consent included | Google's OAuth 2.0 documentation on token revocation | *Relink during a pending revocation* (this addendum); *OAuth flow and scope* (a refused relink of the account already linked ends the working link, which the next check finds as lost access) |

@@ -1901,3 +1901,27 @@ EKO-4-05 and EKO-4-06 addenda add, if appended first".
 | Control | Acceptance criterion |
 |---|---|
 | ADR-0005-C27 | `visit_calendar_transfer.from_owner_subject` is in the reference set held in the code and in the test; a copy whose subject only that column holds is kept past 180 days after its last login; after a reassignment that leaves a subject with no referring record, its copy is byte-equal, and it is deleted by the retention run only once 180 days after its last login have passed. |
+
+### 2026-12-04 — The link subjects in the reference set; the items of a link and a link transaction
+
+**Status:** Accepted 2026-12-04 (gate 1 of EKO-5-01, Issue #328).
+
+**What it adds.** From this date:
+
+- The reference set of the addendum of 2026-11-22 also holds `calendar_link.owner_subject` and
+  `calendar_link_transaction.owner_subject`. ADR-0005-C21 holds for each of them. The
+  retention's reference read also reads these two tables. They are not owned tables, and the
+  closed system-read list is unchanged.
+- A link's subject, encrypted refresh token, state and instants are **PD-S3**. Its granted scope
+  is not personal data. A link transaction's subject, session hash, OAuth `state` and PKCE
+  verifier are **PD-S3**, and its `state`, verifier and session hash are never written to a log
+  (*What may appear in logs*). No category is added.
+
+This adds items and rules and restates none, so it is not a deviation. Every other rule and
+control of this decision is unchanged.
+
+**Why.** The addendum of 2026-11-22 has the task that adds a `_subject` column name it at its
+gate 1, and *Classifying columns* has each new column named against a category. Approved by the
+human at gate 1 of EKO-5-01 on 2026-12-04 (Issue #328: every recommendation accepted, Q-A5 A and
+Q-A6 A among them); the text is that of
+[`EKO-5-01-calendar-link-adr0006-adr0005-addendum-draft-2026-12-04.md`](EKO-5-01-calendar-link-adr0006-adr0005-addendum-draft-2026-12-04.md).
