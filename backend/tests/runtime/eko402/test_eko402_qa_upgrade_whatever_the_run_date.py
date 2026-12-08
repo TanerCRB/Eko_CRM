@@ -53,6 +53,6 @@ def test_qa_k06_visits_ended_long_ago_or_far_ahead_are_not_rewritten(
     assert len(before) == 2
     code, output = run_migrate(pg, SIDE)
     assert code == 0, output[-2000:]
-    assert versions(pg, SIDE) == ["0014"]
+    assert versions(pg, SIDE) == ["0015"]
     assert rows_of(pg, SIDE, ROWS_AS_AT_0010) == before
     assert {(row[1], row[2]) for row in rows_of(pg, SIDE, NEW_COLUMNS)} == {(False, False)}

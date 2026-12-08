@@ -66,7 +66,9 @@ def test_k06_the_only_changing_operations_are_logout_and_customer_create() -> No
     # (Issue #279), which change no account; EKO-4-03 note create on a visit and on a customer and
     # note edit (Issue #296), which change no account; EKO-4-04 action create, edit and status
     # change (Issue #312), which change no account; EKO-3-07 the manager's reassignment of
-    # customers (Issue #318), which changes no account.
+    # customers (Issue #318), which changes no account; EKO-5-01 calendar link start, completion
+    # and unlink (Issue #328), which create, alter and authenticate no account (ADR-0006 *Who
+    # links*).
     assert changing == {
         "POST /api/auth/logout",
         "POST /api/customers",
@@ -84,6 +86,9 @@ def test_k06_the_only_changing_operations_are_logout_and_customer_create() -> No
         "PUT /api/actions/{action_id}",
         "POST /api/actions/{action_id}/status",
         "POST /api/customers/reassign",
+        "POST /api/calendar-link/start",
+        "POST /api/calendar-link/complete",
+        "DELETE /api/calendar-link",
     }
 
 

@@ -21,6 +21,8 @@ from app.data.database import Database
 from app.data.models import (
     ActionRow,
     ActionStatusChangeRow,
+    CalendarLinkRow,
+    CalendarLinkTransactionRow,
     CustomerRow,
     NoteRow,
     StaffDisplayNameRow,
@@ -37,7 +39,8 @@ logger = logging.getLogger(__name__)
 # EKO-4-01 adds the visit owner (its ADR-0005 addendum, section 5); EKO-4-03 the note author (its
 # ADR-0005 addendum, ADR-0005-C21); EKO-4-04 the action's owner and author and the status change's
 # changer (its ADR-0005 addendum, ADR-0005-C26); EKO-3-07 the transfer mark's previous owner (its
-# ADR-0005 addendum, ADR-0005-C27).
+# ADR-0005 addendum, ADR-0005-C27); EKO-5-01 the owner of a calendar link and of a link
+# transaction (its ADR-0005 addendum, Q-A5 A, ADR-0005-C21).
 REFERENCE_SET = (
     CustomerRow.owner_subject,
     VisitRow.owner_subject,
@@ -46,6 +49,8 @@ REFERENCE_SET = (
     ActionRow.author_subject,
     ActionStatusChangeRow.changer_subject,
     VisitCalendarTransferRow.from_owner_subject,
+    CalendarLinkRow.owner_subject,
+    CalendarLinkTransactionRow.owner_subject,
 )
 
 

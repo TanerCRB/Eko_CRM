@@ -310,11 +310,95 @@ class ActionStatusChangeRow(Base):
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+# The stored link states (`app.domain.calendar_link.LinkState`).
+_LINK_STATES = "'linked', 'access_lost', 'unlinked'"
+# The job kinds of the queue; EKO-5-02 adds its own by an expand migration.
+_JOB_KINDS = "'revoke_link'"
+
+
+class CalendarLinkRow(Base):
+    """A staff member's calendar link (ADR-0006 *Token storage*; EKO-5-01). Revision 0015. Not an
+    owned table (the EKO-5-01 addenda, Q-A6 A): every function serving a request on it takes the
+    caller's subject. Read and written only through `app.data.calendar_links`.
+
+    The five items of *Token storage* and nothing else: the subject, the provider's refresh
+    token sealed under the token key (`token`), the granted scope, the state, and the instants the
+    link was made, last used successfully and lost. `id` is the record identifier a job names the
+    link by (ADR-0006 *Background work*). No provider column (Q-A2 A); no retry state (Q-A4 A).
+    """
+
+    __tablename__ = "calendar_link"
+    __table_args__ = (CheckConstraint(f"state IN ({_LINK_STATES})", name="state"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    # At most one link per staff member (ADR-0006 *Who links*); PD-S3.
+    owner_subject: Mapped[str] = mapped_column(Text(collation="C"), unique=True)
+    # AES-256-GCM ciphertext; NULL once a refused refresh deleted it. PD-S3.
+    token: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # Not personal data.
+    granted_scope: Mapped[str] = mapped_column(Text(collation="C"))
+    state: Mapped[str] = mapped_column(Text(collation="C"))
+    # Instants from the application's clock (ADR-0002-C13); PD-S3.
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lost_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CalendarLinkTransactionRow(Base):
+    """A link between its start and its completion (ADR-0006 *Binding to the rep's own
+    session*; EKO-5-01). Revision 0015. Single use; deleted at completion and no later than 10
+    minutes after it was created. Not an owned table. Every column but `id` is PD-S3.
+    """
+
+    __tablename__ = "calendar_link_transaction"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    owner_subject: Mapped[str] = mapped_column(Text(collation="C"), index=True)
+    # SHA-256 of the starting session's identifier, as `app_session.session_hash` holds it.
+    session_hash: Mapped[str] = mapped_column(Text(collation="C"))
+    # SHA-256 of the OAuth `state`; the value itself is never stored.
+    state_hash: Mapped[str] = mapped_column(Text(collation="C"), unique=True)
+    # The PKCE verifier, sealed under the token key.
+    verifier: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class BackgroundJobRow(Base):
+    """The worker's job queue in the application database (ADR-0006 *Background work*; the
+    EKO-5-01 ADR-0006 addendum draft, section 4). Revision 0015. A job names the record it
+    concerns by identifier and holds its retry schedule; never a token, a provider message or a
+    customer value. Taken with `FOR UPDATE SKIP LOCKED`.
+    """
+
+    __tablename__ = "background_job"
+    __table_args__ = (
+        CheckConstraint(f"kind IN ({_JOB_KINDS})", name="kind"),
+        # One revocation job per link.
+        Index(
+            "uq_background_job_revoke_link",
+            "record_id",
+            unique=True,
+            postgresql_where=text("kind = 'revoke_link'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    kind: Mapped[str] = mapped_column(Text(collation="C"))
+    # The record the job concerns: for `revoke_link`, `calendar_link.id`.
+    record_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    attempts: Mapped[int] = mapped_column(Integer)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 __all__ = [
     "ActionRow",
     "ActionStatusChangeRow",
     "AppSession",
+    "BackgroundJobRow",
     "Base",
+    "CalendarLinkRow",
+    "CalendarLinkTransactionRow",
     "CustomerContactRow",
     "CustomerRow",
     "LoginTransaction",

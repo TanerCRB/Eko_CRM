@@ -70,3 +70,6 @@ docs/architecture/decisions/EKO-3-07-reassignment-adr0003-adr0005-adr0006-addend
 # EKO-3-13: the ADR-0003 action-writes-wait-for-reassignment addendum keeps "draft" in its name deliberately -
 # the path is quoted in the gate-1 decision G-1 on #330 (human, 2026-12-05); same convention as EKO-3-07.
 docs/architecture/decisions/EKO-3-13-action-writes-wait-for-reassignment-adr0003-addendum-draft-2026-12-05.md
+# EKO-5-01: the ADR-0006/ADR-0005 calendar-link addendum keeps "draft" in its name deliberately -
+# the path is quoted in the gate-1 decision Q-A7 A on #328 (human, 2026-12-04); same convention as EKO-4-06.
+docs/architecture/decisions/EKO-5-01-calendar-link-adr0006-adr0005-addendum-draft-2026-12-04.md

@@ -32,6 +32,10 @@ dev_value() {
     KC_BOOTSTRAP_ADMIN_USERNAME) echo "eko112-bootstrap-temporary" ;;
     # Under G-2 A no destination exists in development: the scheduled run fails visibly.
     BACKUP_DESTINATION) echo "sftp://eko-backup@destination.invalid:22/incoming" ;;
+    # EKO-5-01: a client id no Google project issues (reserved `.invalid`). Linking with Google
+    # needs the real Web OAuth client: its two lines replace these in a git-ignored local file,
+    # never a tracked one (docs/evidence/EKO-5-01/README.md).
+    GOOGLE_OAUTH_CLIENT_ID) echo "eko-dev-synthetic-client.apps.invalid" ;;
     *) return 1 ;;
   esac
 }
@@ -48,8 +52,10 @@ required_names() {
 
 random_value() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
 
-# The backend's session-token key (EKO-2-01): URL-safe base64 of 32 random bytes, unpadded, the
-# form the backend's settings require for AES-256-GCM. Synthetic, never a real key.
+# The backend's session-token key (EKO-2-01) and the Google token encryption key (EKO-5-01):
+# URL-safe base64 of 32 random bytes, unpadded, the form the backend's settings require for
+# AES-256-GCM. Each call draws its own bytes, so the two keys never share a value. Synthetic,
+# never a real key.
 session_key() { head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\r\n'; }
 
 write_env() {
@@ -67,7 +73,7 @@ write_env() {
   while IFS= read -r name; do
     # Written above for every file; compose.yaml requires it as `name:`.
     [ "$name" != COMPOSE_PROJECT_NAME ] || continue
-    if [ "$name" = SESSION_ENCRYPTION_KEY ]; then
+    if [ "$name" = SESSION_ENCRYPTION_KEY ] || [ "$name" = GOOGLE_TOKEN_ENCRYPTION_KEY ]; then
       value="$(session_key)"
     elif [[ "$name" =~ $SECRET_NAME_RE ]]; then
       value="synthetic-$(random_value)"
@@ -108,6 +114,16 @@ self_test() {
   check "the session key is unpadded url-safe base64" "grep -qxE '${key_name}=[A-Za-z0-9_-]{43}' '$dir/k1.env'"
   check "the session key decodes to 32 bytes" "[ \"\$(sed -n 's/^${key_name}=//p' '$dir/k1.env' | tr '_-' '/+' | sed 's/\$/=/' | base64 -d | wc -c | tr -d ' ')\" = 32 ]"
   check "two runs give different session keys" "[ \"\$(grep ${key_name} '$dir/k1.env')\" != \"\$(grep ${key_name} '$dir/k2.env')\" ]"
+  # EKO-5-01: the Google token key has the session key's form and a value of its own.
+  local google_key=GOOGLE_TOKEN_ENCRYPTION_KEY
+  printf 'k: ${%s?x}\ng: ${%s?x}\n' "$key_name" "$google_key" > "$dir/g.yaml"
+  write_env "$dir/g.yaml" "$dir/g1.env"
+  check "the google token key is unpadded url-safe base64" "grep -qxE '${google_key}=[A-Za-z0-9_-]{43}' '$dir/g1.env'"
+  check "the google token key decodes to 32 bytes" "[ \"\$(sed -n 's/^${google_key}=//p' '$dir/g1.env' | tr '_-' '/+' | sed 's/\$/=/' | base64 -d | wc -c | tr -d ' ')\" = 32 ]"
+  check "the google token key is not the session key" "[ \"\$(sed -n 's/^${google_key}=//p' '$dir/g1.env')\" != \"\$(sed -n 's/^${key_name}=//p' '$dir/g1.env')\" ]"
+  printf 'c: ${GOOGLE_OAUTH_CLIENT_ID:?x}\n' > "$dir/cid.yaml"
+  write_env "$dir/cid.yaml" "$dir/cid.env"
+  check "the google client id is a reserved .invalid name" "grep -qxE 'GOOGLE_OAUTH_CLIENT_ID=[a-z0-9.-]+[.]invalid' '$dir/cid.env'"
   printf 'a: ${SOMETHING_NEW:?x}\n' > "$dir/u.yaml"
   check "an unknown non-secret variable stops the script" "! write_env '$dir/u.yaml' '$dir/u.env' 2>/dev/null && [ ! -e '$dir/u.env' ]"
   check "the repository's compose.yaml is covered" "write_env '$COMPOSE_FILE' '$dir/repo.env' && [ -s '$dir/repo.env' ]"

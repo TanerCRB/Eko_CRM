@@ -37,6 +37,7 @@ REPS = "frontend/src/api/reps.ts"
 VISITS = "frontend/src/api/visits.ts"
 NOTES = "frontend/src/api/notes.ts"
 ACTIONS = "frontend/src/api/actions.ts"
+CALENDAR_LINK = "frontend/src/api/calendarLink.ts"
 REQUEST, RESPONSE = "request", "response"
 # EKO-4-04 (Issue #312, K-05): the exact keys of an action answer and of a status-change answer,
 # the status values and the detail of a refused transition, the contract the SPA's actions client
@@ -145,6 +146,12 @@ CHECKED: tuple[Pair, ...] = (
     # EKO-3-07 (Issue #318, K-07): the manager's reassignment request. The 204 has no body, and the
     # 409 and 422 are read through the shared `Problem` and `ValidationProblem`.
     Pair(CUSTOMERS, "ReassignmentInput", "ReassignmentIn", REQUEST),
+    # EKO-5-01 (Issue #328): the calendar link client. The start sends an empty object and the
+    # status read and unlink send no body, so only the completion has a request type.
+    Pair(CALENDAR_LINK, "LinkCompletionInput", "LinkCompleteIn", REQUEST),
+    Pair(CALENDAR_LINK, "LinkStart", "LinkStartOut", RESPONSE),
+    Pair(CALENDAR_LINK, "LinkState", "LinkStatusOut", RESPONSE),
+    Pair(CALENDAR_LINK, "Unlinked", "UnlinkOut", RESPONSE),
 )
 
 # K-03: exported types with no schema behind them, keyed by file and name. Adding one is an edit

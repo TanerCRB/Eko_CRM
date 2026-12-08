@@ -16,7 +16,8 @@ from tests.support import retention_checks as rc
 # EKO-4-03 adds `note.author_subject` (gate 1 Q-G A, its ADR-0005 addendum, ADR-0005-C21);
 # EKO-4-04 adds the action's owner and author and the status change's changer (gate 1 Q-F A, its
 # ADR-0005 addendum, ADR-0005-C26); EKO-3-07 the transfer mark's previous owner (gate 1 of
-# Issue #318, its ADR-0005 addendum, ADR-0005-C27).
+# Issue #318, its ADR-0005 addendum, ADR-0005-C27); EKO-5-01 the calendar link's and the link
+# transaction's owner (gate 1 Q-A5 A, its ADR-0005 addendum, ADR-0005-C21).
 HELD = frozenset(
     {
         "customer.owner_subject",
@@ -26,6 +27,8 @@ HELD = frozenset(
         "action.author_subject",
         "action_status_change.changer_subject",
         "visit_calendar_transfer.from_owner_subject",
+        "calendar_link.owner_subject",
+        "calendar_link_transaction.owner_subject",
     }
 )
 

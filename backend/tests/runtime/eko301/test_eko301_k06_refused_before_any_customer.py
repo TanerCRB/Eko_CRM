@@ -68,6 +68,9 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
         "customer_ids": ["5a1e0307-0000-4000-8000-00000000c034"],
         "target": REP_B,
     },
+    # EKO-5-01: a link start and a completion; no refused caller reaches them.
+    ("POST", "/api/calendar-link/start"): {},
+    ("POST", "/api/calendar-link/complete"): {"code": "code-odmowa", "state": "state-odmowa"},
 }
 BODIES: dict[str, dict[str, Any]] = {
     "not-json": {

@@ -1,0 +1,97 @@
+"""A staff member's calendar link, as the application knows it (EKO-5-01; ADR-0006 *Who links*,
+*OAuth flow and scope*, *Token storage*, *Retry*; the EKO-5-01 ADR-0006 addendum draft, sections
+3 to 6).
+
+The link's states as stored, the status a caller reads, the time limits of a link transaction and
+of the link check, the revocation retry's waits, and who may act on a link. Nothing here knows a
+provider: the provider's own names live in its adapter under `app.integrations`.
+"""
+
+from datetime import timedelta
+from enum import StrEnum
+
+from app.domain.caller import Caller, Role
+from app.domain.ownership import NotPermitted
+
+
+class LinkState(StrEnum):
+    """The stored link state (ADR-0006 *Token storage*). "Held unused" belongs to the relink
+    comparison, which this task does not build (G-1 A); no row holds it yet."""
+
+    LINKED = "linked"
+    ACCESS_LOST = "access_lost"
+    # From an unlink until the provider confirms the revocation: the token is held for the
+    # revocation only (the addendum draft, section 3).
+    UNLINKED = "unlinked"
+
+
+class LinkStatus(StrEnum):
+    """What the owner reads: an unlinked record is "not linked", like no record at all."""
+
+    NOT_LINKED = "not_linked"
+    LINKED = "linked"
+    ACCESS_LOST = "access_lost"
+
+
+def status_of(state: LinkState | None) -> LinkStatus:
+    if state == LinkState.LINKED:
+        return LinkStatus.LINKED
+    if state == LinkState.ACCESS_LOST:
+        return LinkStatus.ACCESS_LOST
+    return LinkStatus.NOT_LINKED
+
+
+class Withdrawal(StrEnum):
+    """What an unlink did about the access the provider granted (ADR-0006 *When a stored token
+    is deleted*): withdrawn (confirmed, already gone, or none held), pending (retried by the
+    worker), or to be removed by hand (a token the key in use cannot open, ADR-0006-C4)."""
+
+    WITHDRAWN = "withdrawn"
+    PENDING = "pending"
+    REMOVE_BY_HAND = "remove_by_hand"
+
+
+# ADR-0006 *Binding to the rep's own session*: single use, and no later than 10 minutes.
+TRANSACTION_VALIDITY = timedelta(minutes=10)
+# The addendum draft, section 5: each working link is checked at least every 2 minutes. The
+# interval leaves the worker's wake-up and the request itself inside that bound.
+CHECK_INTERVAL = timedelta(seconds=100)
+CHECK_BOUND = timedelta(minutes=2)
+# ADR-0006 *Retry* cadence for a revocation (the addendum draft, section 4).
+FIRST_RETRY = timedelta(seconds=30)
+LONGEST_RETRY = timedelta(minutes=15)
+
+
+def transaction_valid_at(age: timedelta) -> bool:
+    return timedelta(0) <= age < TRANSACTION_VALIDITY
+
+
+def retry_wait(failed_attempts: int, asked: timedelta | None = None) -> timedelta:
+    """The wait after the given number of failed attempts: 30 s, doubling up to 15 minutes, then
+    15 minutes; at least as long as the provider asked after a rate limit."""
+    doublings = min(max(failed_attempts - 1, 0), 16)
+    wait = min(FIRST_RETRY * (1 << doublings), LONGEST_RETRY)
+    if asked is not None and asked > wait:
+        return asked
+    return wait
+
+
+def link_owner(caller: Caller) -> str:
+    """Link, relink, unlink and the status read need `rep` (the addendum draft, section 6, C30;
+    Q-G3 A); the link is always the caller's own, named by the session's subject only."""
+    if Role.REP not in caller.roles:
+        raise NotPermitted
+    return caller.subject
+
+
+class LinkRefused(Exception):
+    """A completion that stores nothing: no live transaction of this session for this `state`,
+    one too old, a code the provider refused, or a grant other than exactly the decided scope."""
+
+
+class TryLater(Exception):
+    """A link or relink while the owner's earlier revocation is unconfirmed (Q-A3 A)."""
+
+
+class ProviderDown(Exception):
+    """The provider could not be reached, or failed, while a request waited on it."""

@@ -3,6 +3,7 @@
 import base64
 import binascii
 import re
+from typing import Literal
 
 from pydantic import Field, SecretStr, ValidationError, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -127,6 +128,49 @@ class AuthSettings(BaseSettings):
 
     def session_key(self) -> bytes:
         return _decode_key(self.app_session_encryption_key)
+
+
+class CalendarSettings(BaseSettings):
+    """`backend` and the worker (EKO-5-01; ADR-0006 *Secrets*, the draft addendum's section 1):
+    the calendar provider's name, its OAuth client and the key its stored tokens are sealed under.
+
+    A separate class, not a field of `Settings`: `migrate` never receives these. Every value is
+    required, none has a default, and an empty or blank value is refused (ADR-0004-C9, C10), so a
+    missing value stops the component that reads it.
+    """
+
+    model_config = SettingsConfigDict(case_sensitive=False, extra="ignore")
+
+    # The closed set holds one name; any other value, empty included, stops the start.
+    app_calendar_provider: Literal["google"]
+    app_google_oauth_client_id: str
+    app_google_oauth_client_secret: SecretStr
+    # URL-safe base64 of 32 random bytes (AES-256-GCM); a separate key from the session key.
+    app_google_token_encryption_key: SecretStr
+
+    @field_validator("app_google_oauth_client_id")
+    @classmethod
+    def _id_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("empty")
+        return value
+
+    @field_validator("app_google_oauth_client_secret")
+    @classmethod
+    def _secret_not_blank(cls, value: SecretStr) -> SecretStr:
+        if not value.get_secret_value().strip():
+            raise ValueError("empty")
+        return value
+
+    @field_validator("app_google_token_encryption_key")
+    @classmethod
+    def _key_32_bytes(cls, value: SecretStr) -> SecretStr:
+        if len(_decode_key(value)) != 32:
+            raise ValueError("not 32 bytes")
+        return value
+
+    def token_key(self) -> bytes:
+        return _decode_key(self.app_google_token_encryption_key)
 
 
 def without_default_port(url: str) -> str:

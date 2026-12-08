@@ -3,7 +3,7 @@
 import uvicorn
 
 from app.core.logs import install_process_logging, log_config
-from app.core.settings import AuthSettings, WebSettings, load_settings
+from app.core.settings import AuthSettings, CalendarSettings, WebSettings, load_settings
 from app.data.schema_revision import refuse_unless_servable
 
 FACTORY = "app.main:create_app"
@@ -17,6 +17,7 @@ def main(factory: str = FACTORY) -> None:
     # so a check inside the workers would never stop the process (ADR-0004-C10).
     settings = load_settings(WebSettings)
     load_settings(AuthSettings)
+    load_settings(CalendarSettings)
     # Here for the same reason: a refusal in the workers would be restarted, never exit.
     refuse_unless_servable(settings, "backend")
     uvicorn.run(
