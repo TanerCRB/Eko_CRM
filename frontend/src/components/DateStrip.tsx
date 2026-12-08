@@ -9,7 +9,13 @@ export interface StripDay {
   dayOfMonth: string;
   // `null` while the count is unknown (loading or failed): no number is shown then.
   count: string | null;
+  // The counted visits behind `count`, `null` exactly when it is: no dot is shown then.
+  visits: number | null;
 }
+
+// P2 shows at most four dots (EKO-4-10 G-2 A); the count text carries the exact number.
+const MAX_DOTS = 4;
+const DOT_KEYS = Array.from({ length: MAX_DOTS }, (_, index) => `dot-${String(index)}`);
 
 interface DateStripProps {
   label: string;
@@ -40,6 +46,14 @@ export function DateStrip({ label, days, selected, onSelect }: DateStripProps) {
             <span aria-hidden="true">
               {day.weekday} <strong>{day.dayOfMonth}</strong>
             </span>
+            {day.visits === null || day.visits === 0 ? null : (
+              // Decorative: the described count text is what assistive technology announces.
+              <span className="day-dots" aria-hidden="true">
+                {DOT_KEYS.slice(0, Math.min(day.visits, MAX_DOTS)).map((key) => (
+                  <span key={key} className="day-dot" />
+                ))}
+              </span>
+            )}
             {day.count === null ? null : (
               <small id={countId} className="day-count">
                 {day.count}

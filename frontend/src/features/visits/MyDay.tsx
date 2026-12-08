@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import type { Visit } from "../../api/visits";
+import fieldLines from "../../assets/field-lines.svg";
 import { DateStrip } from "../../components/DateStrip";
 import { EmptyState } from "../../components/EmptyState";
 import { messages } from "../../i18n/pl";
@@ -14,6 +15,8 @@ import {
   nextDays,
   warsawDateOf,
 } from "../../time/warsaw";
+import { FollowUpColumn } from "../actions/FollowUpColumn";
+import { useReminders } from "../actions/remindersContext";
 import { customerLabel } from "./customerLabel";
 import { LoadFailed } from "./LoadFailed";
 import { VISITS_PATH } from "./paths";
@@ -38,6 +41,8 @@ function NextVisit({ visit, onChanged }: { visit: Visit; onChanged: () => void }
   const labelId = useId();
   return (
     <article className="next-visit" aria-labelledby={labelId}>
+      {/* EKO-4-10 K-03: P2's field-lines motif, decorative; a bundled same-origin file. */}
+      <img className="next-visit-flourish" src={fieldLines} alt="" />
       <p id={labelId} className="next-label">
         {messages.visit.next}
       </p>
@@ -65,6 +70,9 @@ export function MyDay({ planned }: MyDayProps) {
   const strip = useVisits({ first: today, last: days[days.length - 1] ?? today });
   const day = useVisits({ first: selected, last: selected });
   const sectionId = useId();
+  // G-5 A: a session that reads no reminders (administrator-only) gets no second column and
+  // the agenda stands alone.
+  const reminders = useReminders();
 
   // G-5 A: a Cancelled visit stays in the agenda but is not counted in the strip.
   const counts = new Map<string, number>();
@@ -112,6 +120,7 @@ export function MyDay({ planned }: MyDayProps) {
           weekday: formatShortWeekday(date),
           dayOfMonth: dayOfMonth(date),
           count: strip.state.kind === "listed" ? messages.visit.count(counts.get(date) ?? 0) : null,
+          visits: strip.state.kind === "listed" ? (counts.get(date) ?? 0) : null,
         }))}
       />
       {strip.state.kind === "failed" ? (
@@ -119,44 +128,47 @@ export function MyDay({ planned }: MyDayProps) {
           {messages.visit.countsFailed}
         </p>
       ) : null}
-      <section aria-labelledby={sectionId}>
-        <h2 id={sectionId}>{isToday ? messages.visit.todayVisits : messages.visit.dayVisits}</h2>
-        {/* Keyed by the day: a refusal shown outside its dialog belongs to the day it was made on. */}
-        <RefusalScope key={selected} visits={day.state.kind === "listed" ? visits : null}>
-          {day.state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
-          {day.state.kind === "failed" ? (
-            <LoadFailed onRetry={reread} />
-          ) : null}
-          {day.state.kind === "listed" && visits.length === 0 ? (
-            <EmptyState
-              title={messages.visit.emptyTitle}
-              explanation={messages.visit.emptyExplanation}
-              action={<PlanLink />}
-            />
-          ) : null}
-          {next === undefined ? null : (
-            // Keyed by the visit, so a re-read that makes another visit the next one starts a new card.
-            <NextVisit key={next.id} visit={next} onChanged={reread} />
-          )}
-          {agenda.length === 0 ? null : (
-            <ol className="agenda" aria-label={messages.visit.agenda}>
-              {agenda.map((visit) => (
-                <VisitItem key={visit.id} visit={visit} onChanged={reread} />
-              ))}
-            </ol>
-          )}
-        </RefusalScope>
-        <p className="eyeline">{messages.visit.heldAutomatically}</p>
-        <a
-          className="text-link"
-          href={VISITS_PATH}
-          onClick={(event) => {
-            followLink(event, VISITS_PATH);
-          }}
-        >
-          {messages.visit.showWeek}
-        </a>
-      </section>
+      <div className={reminders === null ? undefined : "my-day-columns"}>
+        <section aria-labelledby={sectionId}>
+          <h2 id={sectionId}>{isToday ? messages.visit.todayVisits : messages.visit.dayVisits}</h2>
+          {/* Keyed by the day: a refusal shown outside its dialog belongs to the day it was made on. */}
+          <RefusalScope key={selected} visits={day.state.kind === "listed" ? visits : null}>
+            {day.state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
+            {day.state.kind === "failed" ? (
+              <LoadFailed onRetry={reread} />
+            ) : null}
+            {day.state.kind === "listed" && visits.length === 0 ? (
+              <EmptyState
+                title={messages.visit.emptyTitle}
+                explanation={messages.visit.emptyExplanation}
+                action={<PlanLink />}
+              />
+            ) : null}
+            {next === undefined ? null : (
+              // Keyed by the visit, so a re-read that makes another visit the next one starts a new card.
+              <NextVisit key={next.id} visit={next} onChanged={reread} />
+            )}
+            {agenda.length === 0 ? null : (
+              <ol className="agenda" aria-label={messages.visit.agenda}>
+                {agenda.map((visit) => (
+                  <VisitItem key={visit.id} visit={visit} onChanged={reread} />
+                ))}
+              </ol>
+            )}
+          </RefusalScope>
+          <p className="eyeline">{messages.visit.heldAutomatically}</p>
+          <a
+            className="text-link"
+            href={VISITS_PATH}
+            onClick={(event) => {
+              followLink(event, VISITS_PATH);
+            }}
+          >
+            {messages.visit.showWeek}
+          </a>
+        </section>
+        {reminders === null ? null : <FollowUpColumn state={reminders.state} />}
+      </div>
     </>
   );
 }
