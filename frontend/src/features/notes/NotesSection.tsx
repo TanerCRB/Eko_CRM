@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { addCustomerNote, addVisitNote, editNote, type Note, type NoteInput } from "../../api/notes";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
@@ -52,7 +52,10 @@ function contextOf(owner: NotesOwner, note: Note): string | undefined {
   return note.visit_id === null ? messages.note.onCustomer : messages.note.onVisit;
 }
 
-type Drafts = ReadonlyMap<string, NoteDraft>;
+// `opening` tells one opening of a note's edit from a later one, so a save's late answer reaches
+// only the edit it was sent from, never one opened again after Cancel or a prune (EKO-4-09 R-01).
+type HeldDraft = NoteDraft & { opening: number };
+type Drafts = ReadonlyMap<string, HeldDraft>;
 
 // The open edits the latest answer still allows: one per note id it lists as the caller's own; a
 // list answered 404 keeps none, and a failed read, which says nothing about the notes, keeps them
@@ -81,6 +84,7 @@ export function NotesSection({ owner, canAdd, actionsRevision = 0 }: NotesSectio
   const [drafts, setDrafts] = useState<Drafts>(() => new Map());
   const [judged, setJudged] = useState<NotesState | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const openings = useRef(0);
   const headingId = useId();
 
   // Each new answer drops the edits it no longer allows, before anything of it is shown.
@@ -94,9 +98,9 @@ export function NotesSection({ owner, canAdd, actionsRevision = 0 }: NotesSectio
     reread();
   }
 
-  function close(noteId: string) {
+  function close(noteId: string, opening: number) {
     setDrafts((current) => {
-      if (!current.has(noteId)) {
+      if (current.get(noteId)?.opening !== opening) {
         return current;
       }
       const rest = new Map(current);
@@ -105,11 +109,13 @@ export function NotesSection({ owner, canAdd, actionsRevision = 0 }: NotesSectio
     });
   }
 
-  function updateOf(noteId: string): DraftUpdate {
+  function updateOf(noteId: string, opening: number): DraftUpdate {
     return (change) => {
       setDrafts((current) => {
         const draft = current.get(noteId);
-        return draft === undefined ? current : new Map(current).set(noteId, change(draft));
+        return draft?.opening !== opening
+          ? current
+          : new Map(current).set(noteId, { ...change(draft), opening });
       });
     };
   }
@@ -124,13 +130,13 @@ export function NotesSection({ owner, canAdd, actionsRevision = 0 }: NotesSectio
           refusals={EDIT_REFUSALS}
           send={(input) => editNote(note.id, input)}
           onSaved={() => {
-            close(note.id);
+            close(note.id, draft.opening);
             saved(messages.note.edited);
           }}
           onCancel={() => {
-            close(note.id);
+            close(note.id, draft.opening);
           }}
-          held={{ draft, update: updateOf(note.id) }}
+          held={{ draft, update: updateOf(note.id, draft.opening) }}
         />
       );
     }
@@ -140,8 +146,10 @@ export function NotesSection({ owner, canAdd, actionsRevision = 0 }: NotesSectio
         label={messages.note.editOn(formatInstant(note.created_at))}
         onClick={() => {
           setNotice(null);
+          openings.current += 1;
+          const opening = openings.current;
           setDrafts((current) =>
-            new Map(current).set(note.id, { text: note.text, busy: false, refusal: null }),
+            new Map(current).set(note.id, { text: note.text, busy: false, refusal: null, opening }),
           );
         }}
       />
