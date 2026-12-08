@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-08",
+  "task": "EKO-5-02",
+  "phase": "verification",
+  "role": "developer-backend",
+  "model": "claude-opus-5-5",
+  "invocation": "registered",
+  "roles": "1c81f3eb0904c500c9443cc3b27b7d615e49bf07",
+  "complexity": "High",
+  "agentId": "a6c97876bb68fdab0",
+  "tokens": 40476158,
+  "tokenSplit": {"input": 142, "output": 56169, "cacheWrite": 2485274, "cacheRead": 37934573},
+  "tokensSource": "transcript",
+  "measured": "record",
+  "toolCalls": 65,
+  "seconds": 5106,
+  "fixRound": 1,
+  "reworkCause": "Reviewer R-01..R-05 (STOP, medium 2) and guardian S-02/D-16 C35 check; R-01/R-03/R-05 could have been caught by the developer's self-check on failure paths, R-02 by the analyst's 15 s criterion naming a backlog, R-04 by nobody earlier.",
+  "notes": "developer-backend — opus (hard: schema migration, idempotency; retry tier already at ceiling). Fix round 1 (D-14, D-15, D-16), two sends to the resumed agent: numbers are the cumulative record minus rows 1-3; seconds from the two calls' durations. boundary-check: clean (combined with the architect, disjoint paths)."
+}
