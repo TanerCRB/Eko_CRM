@@ -56,6 +56,14 @@ function navigation(): HTMLElement {
   return screen.getByRole("navigation", { name: "Nawigacja główna" });
 }
 
+async function remindersAnswered() {
+  await vi.waitFor(() => {
+    expect(within(navigation()).getByRole("link", { name: "Zadania" })).toHaveAccessibleDescription(
+      "Zadania na dziś i zaległe: 1",
+    );
+  });
+}
+
 function listed(): [string, string | null][] {
   return within(navigation())
     .getAllByRole("link")
@@ -86,11 +94,16 @@ describe("K-01: the ordered destinations", () => {
   );
 
   it("contrast: adding rep to a manager adds Kalendarz Google last and changes nothing else", async () => {
+    // QA: both snapshots are taken once the reminders read has answered, so the Zadania item's
+    // text (which includes its count) is compared in the same state; without this wait the
+    // comparison raced the read and failed under load.
     await signedIn(["manager"]);
+    await remindersAnswered();
     const manager = listed();
     close?.();
     close = undefined;
     await signedIn(["rep", "manager"]);
+    await remindersAnswered();
     const both = listed();
 
     expect(both.slice(0, 5)).toEqual(manager);
