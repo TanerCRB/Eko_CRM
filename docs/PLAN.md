@@ -2510,6 +2510,16 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   the SPA reassignment (row 148), the exception EKO-3-13/M07a and the sensitive-paths row for
   `backend/app/data/customers.py` are in this documentation PR.
 
+- [ ] **EKO-4-10** — Make "Mój dzień" the day view P2 designed (#345).
+  *Done when:* My day shows P2's two-column day layout (agenda about 1.8:1 against the second
+  column, stacked on narrow screens), the next-visit card carries the field-lines motif, and the
+  five-day date strip's days carry visit-count dots; the start-screen and second-column questions
+  are settled at gate 1 of #345.
+  **Out of scope (explicit):** the app shell and navigation (EKO-1-42), the customer sheet and
+  table (#346), the follow-ups board and week tiles (#347), shared control styling (#348), any API
+  change.
+  After EKO-4-01, EKO-4-05 and EKO-1-42 (P2 design review, package 2).
+
 ## EKO-5 — Google Calendar sync
 
 - [x] **EKO-5-01** — Let a rep link and relink their Google account (#328).
