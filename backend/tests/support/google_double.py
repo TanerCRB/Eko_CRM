@@ -311,6 +311,13 @@ STORE_AND_DROP = "store_and_drop"  # carried out, then the connection dropped: a
 BAD_REQUEST = "bad_request"  # 400, reason `invalid`
 FORBIDDEN = "forbidden"  # 403, reason `forbidden`: not a rate limit
 RATE_LIMIT_403 = "rate_limit_403"  # 403, reason `rateLimitExceeded`
+# EKO-5-02 fix round 1 (R-04): the other documented Calendar usage-limit reasons, each a 403.
+DAILY_LIMIT_403 = "daily_limit_403"  # reason `dailyLimitExceeded`
+USER_RATE_LIMIT_403 = "user_rate_limit_403"  # reason `userRateLimitExceeded`
+QUOTA_403 = "quota_403"  # reason `quotaExceeded`
+# R-03: answers no operation of the double gives on its own, for any operation.
+NOT_FOUND = "not_found"  # 404, reason `notFound`
+CONFLICT = "conflict"  # 409, reason `duplicate`
 CHANGED_BEFORE_WRITE = "changed_before_write"  # someone writes the event first: 412 on If-Match
 OPERATIONS = ("insert", "get", "patch", "delete")
 
@@ -366,6 +373,9 @@ class Calendar:
     # `HANG` holds them.
     hold_ids: set[str] = field(default_factory=set)
     hold_grants: set[str] = field(default_factory=set)
+    # Every request of these grants is answered only after this many seconds (R-02).
+    slow_grants: set[str] = field(default_factory=set)
+    slow_seconds: float = 1.5
     lock: threading.Lock = field(default_factory=threading.Lock)
     _tick: int = 0
 
@@ -509,12 +519,17 @@ def _calendar(handler: BaseHTTPRequestHandler, double: Double, method: str) -> N
     mode = calendar.mode(operation)
     if event_id in calendar.hold_ids and operation in ("patch", "delete"):
         mode = HANG
+    if grant in calendar.slow_grants:
+        time.sleep(calendar.slow_seconds)
     if grant in calendar.hold_grants:
         mode = HANG
     if mode == HANG:
         calendar.holding.set()
         mode = ACCEPT if calendar.release.wait(calendar.hang_seconds) else DROP
-    if mode in (DROP, SERVER_ERROR, RATE_LIMIT, BAD_REQUEST, FORBIDDEN, RATE_LIMIT_403):
+    if mode in (
+        DROP, SERVER_ERROR, RATE_LIMIT, BAD_REQUEST, FORBIDDEN, RATE_LIMIT_403,
+        DAILY_LIMIT_403, USER_RATE_LIMIT_403, QUOTA_403, NOT_FOUND, CONFLICT,
+    ):  # fmt: skip
         if mode == DROP:
             handler.close_connection = True
             handler.connection.close()
@@ -525,6 +540,11 @@ def _calendar(handler: BaseHTTPRequestHandler, double: Double, method: str) -> N
             BAD_REQUEST: (400, "invalid"),
             FORBIDDEN: (403, "forbidden"),
             RATE_LIMIT_403: (403, "rateLimitExceeded"),
+            DAILY_LIMIT_403: (403, "dailyLimitExceeded"),
+            USER_RATE_LIMIT_403: (403, "userRateLimitExceeded"),
+            QUOTA_403: (403, "quotaExceeded"),
+            NOT_FOUND: (404, "notFound"),
+            CONFLICT: (409, "duplicate"),
         }[mode]
         _calendar_error(handler, status, reason, double)
         return

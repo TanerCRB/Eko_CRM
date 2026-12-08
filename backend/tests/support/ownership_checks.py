@@ -68,6 +68,19 @@ CALENDAR_SYNC_COLUMNS = frozenset(
         "CustomerContactRow.is_primary", "CustomerContactRow.value",
     }
 )  # fmt: skip
+# D-16 on #329: the list is exactly these three functions. Only the two worker sweeps may read
+# without a by-one-visit filter, and they return a count or identifiers, never a row.
+CALENDAR_SYNC_NAMES = frozenset({"read_sync_visit", "end_stopped_jobs", "queue_unmirrored_visits"})
+WHOLE_TABLE_READS = frozenset({"end_stopped_jobs", "queue_unmirrored_visits"})
+# The names a whole-table read's return annotation may hold: a count, or identifiers.
+IDENTIFIER_RETURNS = frozenset(
+    {"int", "UUID", "uuid", "list", "Sequence", "tuple", "frozenset", "set"}
+)
+# Calls and attributes whose result is a row or a mapping, never a count or an identifier.
+ROW_RESULTS = frozenset(
+    {"first", "one", "one_or_none", "fetchone", "fetchall", "mappings", "_asdict", "_mapping",
+     "dict", "all"}
+)  # fmt: skip
 WRITE_CALLS = frozenset({"insert", "update", "delete"})
 DATA_PREFIX = "backend/app/data/"
 # The model module defines the owned tables; it holds no function that reads or changes them.
@@ -489,7 +502,69 @@ def calendar_sync_problems(
                 problems.append(f"{entry}: names {column}, outside the calendar-sync columns")
             if _scope_parameter(function) is None:
                 problems.append(f"{entry}: takes a visibility scope")
+            if name in WHOLE_TABLE_READS:
+                problems += [f"{entry}: {r}" for r in _returns_more_than_identifiers(function)]
+            elif not _filters_by_one_parameter(function):
+                problems.append(f"{entry}: reads without a by-one-visit filter")
+        if name not in CALENDAR_SYNC_NAMES:
+            problems.append(f"{entry}: not one of the three functions the list holds (D-16)")
         for holder in sorted(request_reached):
             if holder != path and _names_function(trees[holder], name):
                 problems.append(f"{holder}: a module a request reaches names {name}")
     return problems
+
+
+def _filters_by_one_parameter(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Whether the function compares an `id` or `visit_id` column for equality with one of its own
+    parameters: the by-one-visit filter of a calendar-sync read (D-16 on #329)."""
+    parameters = {a.arg for a in [*function.args.posonlyargs, *function.args.args,
+                                  *function.args.kwonlyargs]} - {"self", "cls"}  # fmt: skip
+
+    def column(node: ast.AST) -> bool:
+        return isinstance(node, ast.Attribute) and node.attr in ("id", "visit_id")
+
+    def parameter(node: ast.AST) -> bool:
+        return isinstance(node, ast.Name) and node.id in parameters
+
+    for node in ast.walk(function):
+        if isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], ast.Eq):
+            left, right = node.left, node.comparators[0]
+            if (column(left) and parameter(right)) or (column(right) and parameter(left)):
+                return True
+    return False
+
+
+def _returns_more_than_identifiers(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
+    """Why a whole-table read may return more than a count or identifiers: its return annotation
+    names another type, or a returned value is a row, a mapping or a tuple (D-16 on #329)."""
+    found = []
+    if function.returns is None:
+        found.append("no return annotation")
+    else:
+        names = {n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(function.returns)
+                 if isinstance(n, ast.Name | ast.Attribute)}  # fmt: skip
+        other = sorted(names - IDENTIFIER_RETURNS)
+        if other:
+            found.append(f"its return annotation names {', '.join(other)}")
+    for node in ast.walk(function):
+        if not isinstance(node, ast.Return) or node.value is None:
+            continue
+        for part in ast.walk(node.value):
+            if isinstance(part, ast.Dict | ast.Tuple):
+                found.append("it returns a mapping or a tuple")
+            elif isinstance(part, ast.Call) and _called(part) in ROW_RESULTS:
+                if not _after_scalars(part):
+                    found.append(f"it returns the result of `{_called(part)}`")
+            elif isinstance(part, ast.Attribute) and part.attr == "_mapping":
+                found.append(f"it returns `{part.attr}`")
+    return found
+
+
+def _after_scalars(call: ast.Call) -> bool:
+    """Whether the call is taken on a `.scalars()` result: one column, so identifiers or a count."""
+    receiver = call.func.value if isinstance(call.func, ast.Attribute) else None
+    while isinstance(receiver, ast.Call | ast.Attribute):
+        if isinstance(receiver, ast.Call) and _called(receiver) == "scalars":
+            return True
+        receiver = receiver.func if isinstance(receiver, ast.Call) else receiver.value
+    return False

@@ -27,7 +27,8 @@ ADR-0005 classification (ADR-0005-C1; the EKO-5-02 addendum draft, *Schema and c
 - `calendar_event.visit_id`, `calendar_event.owner_subject` (in the reference set, ADR-0005-C21),
   `calendar_event.state`, `calendar_event.create_sent_at`, `calendar_event.confirmed_at`,
   `calendar_event.synced_starts_at`, `calendar_event.synced_ends_at`,
-  `calendar_event.written_updated_at`, `calendar_event.created_at`: PD-C4.
+  `calendar_event.written_updated_at`, `calendar_event.sending_starts_at`,
+  `calendar_event.sending_ends_at`, `calendar_event.created_at`: PD-C4.
 - `visit_calendar_sync.visit_id`, `visit_calendar_sync.unsynchronised`: PD-C4.
 - `background_job.position`: not personal data; `due_at`, `created_at` of visit jobs: PD-C4.
 - `calendar_link.state`: PD-S3, unchanged.
@@ -52,10 +53,11 @@ _LINK_STATES = "'linked', 'access_lost', 'unlinked', 'held_unused'"
 
 
 def _widen(table: str, name: str, condition: str) -> None:
-    # Added NOT VALID, then validated: the validation scans under a lock that lets writes pass.
+    # A plain re-add: `migrate` runs every revision in one transaction, so the DROP's ACCESS
+    # EXCLUSIVE lock is held to the commit anyway and NOT VALID then VALIDATE would gain nothing.
+    # Both tables are small; on a large table this needs a migration of its own.
     op.drop_constraint(op.f(name), table, type_="check")
-    op.execute(f"ALTER TABLE {table} ADD CONSTRAINT {name} CHECK ({condition}) NOT VALID")
-    op.execute(f"ALTER TABLE {table} VALIDATE CONSTRAINT {name}")
+    op.create_check_constraint(op.f(name), table, condition)
 
 
 def upgrade() -> None:
@@ -71,6 +73,8 @@ def upgrade() -> None:
         sa.Column("synced_starts_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("synced_ends_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("written_updated_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("sending_starts_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("sending_ends_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint(f"state IN ({_EVENT_STATES})", name=op.f("ck_calendar_event_state")),
         sa.ForeignKeyConstraint(

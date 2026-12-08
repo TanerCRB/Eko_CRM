@@ -435,6 +435,11 @@ class CalendarEventRow(Base):
     synced_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The `updated` instant the provider returned for the application's last write.
     written_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The start and end an update is sending, kept from before the request until its outcome is
+    # recorded: a read-back holding them is the application's own write whose answer was lost
+    # (EKO-5-02 fix round 1, R-01).
+    sending_starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sending_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

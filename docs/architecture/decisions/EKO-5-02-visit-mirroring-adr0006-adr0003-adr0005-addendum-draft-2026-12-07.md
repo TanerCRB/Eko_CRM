@@ -88,17 +88,25 @@ What they leave open, or what the human's answers change:
 ### 1. The worker's visit read: a closed calendar-sync read list (ADR-0003; restates C35, a declared deviation; Q-A1 A)
 
 - The closed system-read list of the addendum of 2026-11-22 is joined by a second closed list, the
-  **calendar-sync read list**. A function on it reads, by the identifier of one visit named by a
-  job's event record, only what *Event content* and the job's own rules need: the visit's owner,
-  start, end, own address and cancelled state, whether its customer is archived, and the
-  customer's name, address (street and number, postal code, post office or town, country) and the
-  phone of its primary contact. It writes no row of an owned table. It takes no visibility scope.
+  **calendar-sync read list**. It holds three functions: `read_sync_visit`, `end_stopped_jobs` and
+  `queue_unmirrored_visits`. The allowed columns are what *Event content* and the job's own rules
+  need: the visit's owner, start, end, own address and cancelled state, whether its customer is
+  archived, and the customer's name, address (street and number, postal code, post office or town,
+  country) and the phone of its primary contact. No function on the list writes a row of an owned
+  table or takes a visibility scope.
+- `read_sync_visit` reads, by the identifier of one visit named by a job's event record, only the
+  allowed columns.
+- Two whole-table reads are permitted, by name only: `end_stopped_jobs` (joins every event record
+  to its visit's owner and transfer mark, and ends the stopped jobs) and `queue_unmirrored_visits`
+  (scans every open planned visit at the release, Q-A9, and queues their jobs). Each reads only the
+  allowed columns, writes no owned row, and returns only a count or identifiers. No row content
+  leaves the function.
 - It is reached only from the worker's job code. A listed function imported by a module under
   `backend/app/api/` or `backend/app/auth/`, or by a service a request reaches, fails ADR-0003-C35.
 - No `OwnedBy` or `AllRecords` is built for the worker. Every other function on an owned table is
   unchanged.
-- Adding a function to the list is a gate-1 decision of the task that adds it, on the Architect's
-  impact map, as for the system-read list.
+- Adding a function to the list, or another whole-table read to it, is a gate-1 decision of the
+  task that adds it, on the Architect's impact map, as for the system-read list.
 
 ### 2. The flag and the event record live outside the owned tables (ADR-0006, ADR-0005; Q-A2 A, Q-A3 A)
 
@@ -378,10 +386,14 @@ No column holds a customer field value, event content or a provider message. No 
 >
 > **What it restates.** The addendum of 2026-11-22's exception "except a function on the closed
 > system-read list" reads "except a function on the closed system-read list or on the closed
-> calendar-sync read list". A function on the calendar-sync read list reads, by one visit's
-> identifier, only the visit's owner, times, own address and cancelled state, its customer's
-> archived state, name, address and primary-contact phone. It writes no owned row and takes no
-> scope. It is reached only from the worker's job code, never from a module under
+> calendar-sync read list". The calendar-sync read list holds three functions. `read_sync_visit`
+> reads, by one visit's identifier, only the visit's owner, times, own address and cancelled
+> state, its customer's archived state, name, address and primary-contact phone (the allowed
+> columns). Two whole-table reads are permitted, by name only: `end_stopped_jobs` and
+> `queue_unmirrored_visits`. Each reads only the allowed columns, writes no owned row, and returns
+> only a count or identifiers, with no row content leaving the function. No function on the list
+> writes an owned row or takes a scope. Adding any further function, or any further whole-table
+> read, is a gate-1 decision. A function on the list is reached only from the worker's job code, never from a module under
 > `backend/app/api/` or `backend/app/auth/` or from a service a request reaches. `OwnedBy` and
 > `AllRecords` stay built only from a caller value. The event record and the per-visit flag record
 > are not owned tables. ADR-0003-C35 is restated, and ADR-0003-C55 is added.
@@ -405,7 +417,7 @@ No column holds a customer field value, event content or a provider message. No 
 
 | Control | Acceptance criterion |
 |---|---|
-| ADR-0003-C35 (restated) | Every function under `backend/app/data/` that reads or changes rows of an owned table takes a visibility scope as a required parameter with no default, or is on the closed system-read list or the closed calendar-sync read list held in the check; each list in the check equals the list held in the test; a fixture function on an owned table with none fails; a system-read function returning a column of an owned table fails; a calendar-sync function that writes an owned row, or returns a column outside its stated set, fails; a function of either list imported by a module under `backend/app/api/` or `backend/app/auth/` or by a request-reached service fails; no module outside `backend/app/data/` refers to an owned table. |
+| ADR-0003-C35 (restated) | Every function under `backend/app/data/` that reads or changes rows of an owned table takes a visibility scope as a required parameter with no default, or is on the closed system-read list or the closed calendar-sync read list held in the check; each list in the check equals the list held in the test; a fixture function on an owned table with none fails; a system-read function returning a column of an owned table fails; a calendar-sync function that writes an owned row, or returns a column outside its stated set, fails; a calendar-sync function that reads a whole table fails unless it is `end_stopped_jobs` or `queue_unmirrored_visits`; a function on the calendar-sync list beyond `read_sync_visit`, `end_stopped_jobs` and `queue_unmirrored_visits` fails; `end_stopped_jobs` or `queue_unmirrored_visits` returning anything but a count or identifiers fails (carrier: `backend/tests/static/test_eko502_adr0003_c35_calendar_sync_list.py`); a function of either list imported by a module under `backend/app/api/` or `backend/app/auth/` or by a request-reached service fails; no module outside `backend/app/data/` refers to an owned table. |
 | ADR-0003-C55 | After `alembic upgrade head`, neither the event record table nor the per-visit flag table is in the owned-table set of the check; the worker's job code builds no `OwnedBy` or `AllRecords`; a planted `OwnedBy(...)` in the worker's job code fails. |
 | ADR-0005-C28 | `calendar_event.owner_subject` is in the reference set held in the code and in the test; a copy whose subject only that column holds is kept past 180 days after its last login; a whole-table dump of the event record, flag and job tables holds none of a planted customer name, address, phone, e-mail or NIP. |
 | ADR-0006-C33 | With the worker running, a visit job committed just after a pass is first attempted no later than 15 seconds after the commit, also while a link check, a revocation and another visit's request are each held at the test double for their full timeout. |
@@ -453,3 +465,16 @@ No column holds a customer field value, event content or a provider message. No 
   that deviation are split: the notice is interim until the P2 Google Calendar screen task, and the
   link-time take-up until the relink hold is lifted (EKO-5-05 / EKO-5-06). The ADR-0006 addendum
   bullet and section 7 state both dates. Nothing else changed.
+- **2026-12-08 (human decision D-15, recorded on Issue #329; Invariant Guardian finding S-01).**
+  The calendar-sync read list said every function on it reads by one visit's identifier, but two
+  of its three functions read whole tables. Section 1 and the ADR-0003 addendum text now name
+  `read_sync_visit`, `end_stopped_jobs` and `queue_unmirrored_visits`. They keep the per-visit
+  rule for `read_sync_visit` and permit the two whole-table reads by name only. Those reads take
+  only the allowed columns, write no owned row, and return only a count or identifiers. Any further
+  function or whole-table read stays a gate-1 decision. Nothing else changed.
+- **2026-12-08 (human decision D-16, recorded on Issue #329).** The restated ADR-0003-C35 control
+  gains a clause. It fails a calendar-sync function that reads a whole table unless it is
+  `end_stopped_jobs` or `queue_unmirrored_visits`. It fails any function on the list beyond the
+  three named ones. It fails either named whole-table function returning anything but a count or
+  identifiers. Its carrier is `backend/tests/static/test_eko502_adr0003_c35_calendar_sync_list.py`.
+  Nothing else changed.

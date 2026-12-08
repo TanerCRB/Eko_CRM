@@ -25,6 +25,7 @@ import logging
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -99,29 +100,32 @@ class VisitJobs:
             return RETRY_SECONDS
 
     def serve(self, stop: threading.Event, clock: Clock, first_after: float = 0.0) -> None:
-        """The worker's visit-job loop: reads the queue every `POLL_SECONDS`, the first time after
-        `first_after` seconds, and runs the jobs of different visits side by side; returns once
-        `stop` is set and its jobs have ended."""
+        """The worker's visit-job loop: the first time after `first_after` seconds, it reads the
+        queue at least every `POLL_SECONDS` and again as soon as a job ends, so a free slot is
+        filled at once (R-02); the jobs of different visits run side by side. Any failure of a
+        pass is logged by its type and the loop goes on (R-05). Returns once `stop` is set and
+        its jobs have ended."""
         busy: dict[UUID, Future[None]] = {}
         lock = threading.Lock()
+        woken = threading.Event()
 
         def release(job_id: UUID) -> Callable[[Future[None]], None]:
             def done(future: Future[None]) -> None:
                 with lock:
                     busy.pop(job_id, None)
-                failure = future.exception()
-                if failure is not None:
-                    # The type only; the job's lease brings it back once it expires.
-                    logger.error("visit job %s failed: %s", job_id, type(failure).__name__)
+                woken.set()
 
             return done
 
+        prepared_at: float | None = None
         with ThreadPoolExecutor(max_workers=PARALLEL_JOBS) as pool:
-            wait = first_after
-            while not stop.wait(wait):
-                wait = POLL_SECONDS
+            if stop.wait(first_after):
+                return
+            while not stop.is_set():
                 try:
-                    self._prepare(clock.now())
+                    if prepared_at is None or clock.monotonic() - prepared_at >= POLL_SECONDS:
+                        self._prepare(clock.now())
+                        prepared_at = clock.monotonic()
                     while True:
                         with lock:
                             taken = list(busy)
@@ -136,13 +140,22 @@ class VisitJobs:
                         future.add_done_callback(release(job.id))
                 except StorageUnavailable:
                     logger.info("visit jobs wait for the database; the next poll tries again")
+                except Exception:
+                    # The process formatter writes the exception's type and place only.
+                    logger.error("a visit-job pass failed; the loop goes on", exc_info=True)
+                woken.wait(POLL_SECONDS)
+                woken.clear()
 
     def _run_now(self, job: ClaimedJob, clock: Clock) -> None:
         try:
             self._run(job, clock.now())
         except StorageUnavailable:
             # The job's lease brings it back once it expires.
-            logger.warning("a visit job could not record its outcome")
+            logger.warning("visit job %s could not record its outcome", job.id)
+        except Exception:
+            # The process formatter writes the exception's type and place only; the job's lease
+            # brings it back once it expires.
+            logger.error("visit job %s failed", job.id, exc_info=True)
 
     def _prepare(self, now: datetime) -> None:
         if not self._queued_unmirrored:
@@ -192,6 +205,18 @@ class VisitJobs:
         except GrantRefused:
             logger.info("visit job %s: the grant was refused; retried", job.id)
             self._retry(job, now, None)
+        except (EventRejected, EventExists, VersionRefused, EventGone) as refused:
+            # An answer a retry cannot change, met where the job expects none (R-03; ADR-0006
+            # *Answers that end a job*): a deletion is recorded as not carried out, any other job
+            # ends with the visit flagged.
+            outcome = type(refused).__name__
+            if job.kind is JobKind.DELETE:
+                self._store.removal_not_carried_out(job, now + REMOVAL_RETRY, now)
+                logger.info("visit job %s: %s; the deletion is recorded, retried in 24 hours",
+                            job.id, outcome)  # fmt: skip
+            else:
+                logger.info("visit job %s: %s; ended", job.id, outcome)
+                self._store.ended(job)
 
     def _retry(self, job: ClaimedJob, now: datetime, asked: float | None) -> None:
         attempts = job.attempts + 1
@@ -256,6 +281,7 @@ class VisitJobs:
             self._create(job, record, visit, credential, now)
             return
         found = self._provider.read_event(credential, record.event_id)
+        record = self._adopted(record, found)
         if self._stops(record, found):
             logger.info("visit job %s: the event changed or is gone in the calendar; ended", job.id)
             self._store.ended(job)
@@ -263,6 +289,7 @@ class VisitJobs:
         if found is None:
             raise ProviderUnavailable
         content = self._content_for(record, visit)
+        self._store.update_sent(record.id, content.starts_at, content.ends_at)
         try:
             version = self._provider.update_event(
                 credential, record.event_id, content, found.version
@@ -274,6 +301,32 @@ class VisitJobs:
             return
         self._store.written(job, content.starts_at, content.ends_at, version.updated_at, now)
         logger.info("visit job %s: event updated", job.id)
+
+    def _adopted(self, record: EventRecord, found: ProviderEvent | None) -> EventRecord:
+        """The record, its in-flight update taken as the last synchronised write when the read
+        shows that update's times under an `updated` the application never recorded: the
+        provider applied it and the answer was lost, or its outcome not recorded (R-01). Times
+        equal to neither stay a change made in the calendar for `_stops`."""
+        if (
+            found is None
+            or found.cancelled
+            or found.marker != self._record_marker(record)
+            or record.sending_starts_at is None
+            or found.updated_at == record.written_updated_at
+            or (found.starts_at, found.ends_at)
+            != (record.sending_starts_at, record.sending_ends_at)
+        ):
+            return record
+        self._store.adopt_in_flight(record.id, found.updated_at)
+        logger.info("visit job %s: an earlier update reached the calendar unanswered", record.id)
+        return replace(
+            record,
+            synced_starts_at=record.sending_starts_at,
+            synced_ends_at=record.sending_ends_at,
+            written_updated_at=found.updated_at,
+            sending_starts_at=None,
+            sending_ends_at=None,
+        )
 
     def _stops(self, record: EventRecord, found: ProviderEvent | None) -> bool:
         if found is None or found.cancelled or found.marker != self._record_marker(record):

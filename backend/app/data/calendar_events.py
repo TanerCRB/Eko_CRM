@@ -34,6 +34,7 @@ from sqlalchemy import (
     Exists,
     SQLColumnExpression,
     and_,
+    case,
     delete,
     exists,
     func,
@@ -65,6 +66,8 @@ from app.domain.calendar_link import LinkState
 logger = logging.getLogger(__name__)
 
 VISIT_JOBS = tuple(kind.value for kind in JobKind)
+# A job never attempted yet: a new change, or a suspended one now due (R-02).
+_FIRST_ATTEMPT = BackgroundJobRow.attempts == 0
 # A taken job stays out of other claims this long if its worker dies before it reports back:
 # longer than any one job's calls together.
 VISIT_LEASE = timedelta(minutes=5)
@@ -190,6 +193,9 @@ class EventRecord:
     synced_starts_at: datetime | None
     synced_ends_at: datetime | None
     written_updated_at: datetime | None
+    # The times an update is sending, until its outcome is recorded (R-01).
+    sending_starts_at: datetime | None = None
+    sending_ends_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -258,6 +264,8 @@ class CalendarEventStore:
                 CalendarEventRow.synced_starts_at,
                 CalendarEventRow.synced_ends_at,
                 CalendarEventRow.written_updated_at,
+                CalendarEventRow.sending_starts_at,
+                CalendarEventRow.sending_ends_at,
                 VisitRow.owner_subject,
                 VisitRow.starts_at,
                 VisitRow.ends_at,
@@ -299,8 +307,10 @@ class CalendarEventStore:
             synced_starts_at=row[6],
             synced_ends_at=row[7],
             written_updated_at=row[8],
+            sending_starts_at=row[9],
+            sending_ends_at=row[10],
         )
-        return record, SyncVisit(*row[9:])
+        return record, SyncVisit(*row[11:])
 
     def end_stopped_jobs(self) -> int:
         """Ends, unsent, every visit job whose visit carries a transfer mark or is owned by
@@ -385,8 +395,12 @@ class CalendarEventStore:
             connection.commit()
 
     def claim(self, now: datetime, busy: Sequence[uuid.UUID] = ()) -> ClaimedJob | None:
-        """The earliest due visit job whose record's owner has a working link and whose record has
-        no earlier job left, taken with `SKIP LOCKED` and leased; `busy` jobs are never taken."""
+        """A due visit job whose record's owner has a working link and whose record has no earlier
+        job left, taken with `SKIP LOCKED` and leased; `busy` jobs are never taken. First attempts
+        come first, the newest commit first, so a backlog never holds a new change past its
+        bound (ADR-0006-C33, R-02); then retries, the earliest due first. A visit's later job
+        still never overtakes an earlier one. None, with nothing leased, when the owner's link
+        stopped working between the two statements (R-05)."""
         earlier = aliased(BackgroundJobRow)
         due = (
             select(BackgroundJobRow.id)
@@ -403,8 +417,9 @@ class CalendarEventStore:
                 ),
             )
             .order_by(
+                case((_FIRST_ATTEMPT, 0), else_=1),
+                case((_FIRST_ATTEMPT, BackgroundJobRow.created_at), else_=None).desc().nulls_last(),
                 BackgroundJobRow.due_at,
-                BackgroundJobRow.created_at,
                 BackgroundJobRow.position,
                 BackgroundJobRow.id,
             )  # fmt: skip
@@ -435,8 +450,16 @@ class CalendarEventStore:
                 .join(
                     CalendarLinkRow, CalendarLinkRow.owner_subject == CalendarEventRow.owner_subject
                 )
-                .where(CalendarEventRow.id == job[2])
-            ).one()
+                .where(
+                    CalendarEventRow.id == job[2],
+                    CalendarLinkRow.state == LinkState.LINKED.value,
+                    CalendarLinkRow.token.is_not(None),
+                )
+            ).one_or_none()
+            if found is None:
+                # The link was lost since the first statement: the lease is not kept.
+                connection.rollback()
+                return None
             connection.commit()
         return ClaimedJob(job[0], JobKind(job[1]), job[2], found[0], job[3], found[1],
                           bytes(found[2]))  # fmt: skip
@@ -465,6 +488,37 @@ class CalendarEventStore:
             )
             connection.commit()
 
+    def update_sent(self, record_id: uuid.UUID, starts_at: datetime, ends_at: datetime) -> None:
+        """Before an update is handed to the provider: the times it sends (R-01)."""
+        with self._connection() as connection:
+            connection.execute(
+                update(CalendarEventRow)
+                .where(CalendarEventRow.id == record_id)
+                .values(sending_starts_at=starts_at, sending_ends_at=ends_at)
+            )
+            connection.commit()
+
+    def adopt_in_flight(self, record_id: uuid.UUID, updated_at: datetime) -> None:
+        """A read-back holding the in-flight update's times under an `updated` the application
+        never recorded: that update reached the calendar and its answer was lost, or not
+        recorded. It becomes the last synchronised write (R-01)."""
+        with self._connection() as connection:
+            connection.execute(
+                update(CalendarEventRow)
+                .where(
+                    CalendarEventRow.id == record_id,
+                    CalendarEventRow.sending_starts_at.is_not(None),
+                )
+                .values(
+                    synced_starts_at=CalendarEventRow.sending_starts_at,
+                    synced_ends_at=CalendarEventRow.sending_ends_at,
+                    written_updated_at=updated_at,
+                    sending_starts_at=None,
+                    sending_ends_at=None,
+                )
+            )
+            connection.commit()
+
     def written(
         self,
         job: ClaimedJob,
@@ -485,6 +539,8 @@ class CalendarEventStore:
                     synced_starts_at=starts_at,
                     synced_ends_at=ends_at,
                     written_updated_at=updated_at,
+                    sending_starts_at=None,
+                    sending_ends_at=None,
                 )
             )
             _done(connection, job)

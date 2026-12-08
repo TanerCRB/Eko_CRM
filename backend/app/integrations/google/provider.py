@@ -58,7 +58,10 @@ READ_BACK_FIELDS = "id,status,start,end,updated,etag,extendedProperties/private"
 MARKER_PROPERTY = "eko"
 TIME_ZONE = "Europe/Warsaw"
 # Calendar API error reasons that are a rate limit, retried as such (ADR-0006 *Retry*).
-RATE_LIMIT_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"})
+# Every documented Calendar usage-limit reason, the daily project quota included (R-04).
+RATE_LIMIT_REASONS = frozenset(
+    {"rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "quotaExceeded"}
+)
 # The reason codes that may be logged as received; any other is logged as "unrecognised".
 KNOWN_REASONS = RATE_LIMIT_REASONS | frozenset(
     {
