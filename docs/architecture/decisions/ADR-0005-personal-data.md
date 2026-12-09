@@ -1925,3 +1925,58 @@ gate 1, and *Classifying columns* has each new column named against a category. 
 human at gate 1 of EKO-5-01 on 2026-12-04 (Issue #328: every recommendation accepted, Q-A5 A and
 Q-A6 A among them); the text is that of
 [`EKO-5-01-calendar-link-adr0006-adr0005-addendum-draft-2026-12-04.md`](EKO-5-01-calendar-link-adr0006-adr0005-addendum-draft-2026-12-04.md).
+
+### 2026-12-07 — The event record's subject in the reference set; the items of an event record, the flag and visit jobs
+
+**Status:** Accepted 2026-12-07 (gate 1 of EKO-5-02, Issue #329).
+
+**What it adds.** The reference set also holds `calendar_event.owner_subject`, and
+ADR-0005-C21 holds for it. **PD-C4** also holds an event record's visit link, owner, state and
+instants, and the visit's Unsynchronised flag. The event identifier is not personal data beyond
+the visit identifier. The job queue's instants are PD-C4 for visit jobs. No category is added.
+No column of these tables holds a customer field value. **New control ADR-0005-C28.**
+
+The columns of revision `0016_calendar_event` are classified as follows (*Classifying columns*):
+
+| Column | Category |
+|---|---|
+| `calendar_event.id` | not personal data (opaque identifier) |
+| `calendar_event.visit_id` (to `visit`, no cascading action) | PD-C4 (the record's visit link) |
+| `calendar_event.owner_subject` | PD-C4; `_subject` suffix; in the reference set (ADR-0005-C21) |
+| `calendar_event.event_id` | not personal data beyond the visit identifier (ADR-0006 *Event content*, `id`) |
+| `calendar_event.state` (`pending`, `confirmed`, `deleted`, `removal_not_carried_out`) | PD-C4 (a flag of the visit's event) |
+| `calendar_event.create_sent_at` | PD-C4 |
+| `calendar_event.confirmed_at` | PD-C4 |
+| `calendar_event.synced_starts_at`, `calendar_event.synced_ends_at` | PD-C4 (the last synchronised times, ADR-0006 addendum of 2026-10-29, R-11) |
+| `calendar_event.written_updated_at` (the `updated` instant Google returned for the application's last write) | PD-C4 |
+| `calendar_event.sending_starts_at`, `calendar_event.sending_ends_at` (the times an update is about to write, kept before its request) | PD-C4 |
+| `calendar_event.created_at` | PD-C4 |
+| `visit_calendar_sync.visit_id` (primary key, to `visit`, no cascading action) | PD-C4 |
+| `visit_calendar_sync.unsynchronised` | PD-C4 ("the visit's ... flags") |
+| `background_job.kind` widened by `create_event`, `update_event`, `delete_event` | not personal data |
+| `background_job.record_id` (now also an event record's identifier) | not personal data |
+| `background_job.position` (the per-record order of jobs) | not personal data |
+| `background_job.due_at`, `background_job.created_at` | PD-S3 for link jobs, as before; PD-C4 for visit jobs (instants of a visit change and its retries) |
+| `calendar_link.state` widened by `held_unused` | PD-S3 (unchanged category) |
+
+**Corrections before acceptance into this text.** `calendar_event.sending_starts_at` and
+`sending_ends_at` were added to revision `0016` in fix round 1 of EKO-5-02 (the Reviewer's R-01,
+the human's decision D-14 of 2026-12-08 on Issue #329), and the migration's docstring classifies
+them PD-C4. The draft's *Schema and categories* table did not list them (the Invariant Guardian's
+S-03 at `54fe7ac`); by the human's decision D-17 of 2026-12-08 they are added here. The draft's
+row for "a per-visit order column, if one is added" is named `background_job.position`, as built.
+
+This adds items and rules and restates none, so it is not a deviation. Every other rule and
+control of this decision is unchanged.
+
+**Why.** The addendum of 2026-11-22 has the task that adds a `_subject` column name it at its
+gate 1, and *Classifying columns* has each new column named against a category. Approved by the
+human at gate 1 of EKO-5-02 on 2026-12-07 (Issue #329: every recommendation accepted, Q-A2 A and
+Q-A10 A among them); the text is that of
+[`EKO-5-02-visit-mirroring-adr0006-adr0003-adr0005-addendum-draft-2026-12-07.md`](EKO-5-02-visit-mirroring-adr0006-adr0003-adr0005-addendum-draft-2026-12-07.md).
+
+**ADR-0005-C28.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0005-C28 | `calendar_event.owner_subject` is in the reference set held in the code and in the test; a copy whose subject only that column holds is kept past 180 days after its last login; a whole-table dump of the event record, flag and job tables holds none of a planted customer name, address, phone, e-mail or NIP. |

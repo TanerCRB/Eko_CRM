@@ -1988,3 +1988,43 @@ G-2 B and G-3 A, after C-1 A in the clarification round); the text is that of
 | Control | Acceptance criterion |
 |---|---|
 | ADR-0003-C54 | Setup: rep A's customers X and Y; on X a future visit, and a Done, a Cancelled and a To do action that A owns and authored. While a reassignment of X to rep B holds X uncommitted (after its writes, and separately before its action statement), rep A's status change of the Done and of the Cancelled action to To do and to In progress, its status change of the To do action to In progress, and its edit of each action, sent after the reassignment took X and completed after it commits, are each answered equal to the same request on a well-formed identifier that exists nowhere (status, body, headers other than `Eko-Correlation-Id`); afterwards every action of X and its history are byte-equal to their state right after the reassignment, and no action of X in To do or In progress is owned by A; the same requests while the reassignment holds Y instead are accepted without waiting; no request is answered 5xx or ends in a deadlock (SQLSTATE 40P01), and no status change or edit adds a transfer mark or opens an outbound connection; the C51 archive tests and the C52 reassignment tests pass unchanged; taking the customer lock after the action statement, taking it on the action row instead, or judging the scope or the owner on values read before the lock was granted, fails a test. |
+
+### 2026-12-07 — The calendar-sync read list
+
+**Status:** Accepted 2026-12-07 (gate 1 of EKO-5-02, Issue #329).
+
+**What it restates.** The addendum of 2026-11-22's exception "except a function on the closed
+system-read list" reads "except a function on the closed system-read list or on the closed
+calendar-sync read list". The calendar-sync read list holds three functions. `read_sync_visit`
+reads, by one visit's identifier, only the visit's owner, times, own address and cancelled
+state, its customer's archived state, name, address and primary-contact phone (the allowed
+columns). Two whole-table reads are permitted, by name only: `end_stopped_jobs` and
+`queue_unmirrored_visits`. Each reads only the allowed columns, writes no owned row, and returns
+only a count or identifiers, with no row content leaving the function. No function on the list
+writes an owned row or takes a scope. Adding any further function, or any further whole-table
+read, is a gate-1 decision. A function on the list is reached only from the worker's job code,
+never from a module under `backend/app/api/` or `backend/app/auth/` or from a service a request
+reaches. `OwnedBy` and `AllRecords` stay built only from a caller value. The event record and the
+per-visit flag record are not owned tables. ADR-0003-C35 is restated, and ADR-0003-C55 is added.
+
+**Corrections before acceptance into this text.** The list and the restated ADR-0003-C35 are the
+draft's text as corrected by the human's decisions D-15 and D-16 of 2026-12-08 on Issue #329 (the
+Invariant Guardian's S-01 at `0ca69f1`): the draft first said that every function on the list
+reads by one visit's identifier, while two of its three functions read whole tables. The text now
+names the three functions and permits the two whole-table reads by name only, and C35 checks it.
+
+**Numbering.** This addendum is appended after the addendum of 2026-12-05 on action writes that
+wait for a reassignment (ADR-0003-C54). It keeps the number C55 that the draft, the EKO-5-02 code
+and its tests use.
+
+**Why.** ADR-0006 has a job read the current data with no caller. Restating an accepted rule
+and control is a declared deviation, following the addendum of 2026-11-22. Approved by the human
+at gate 1 of EKO-5-02 on 2026-12-07 (Issue #329: Q-A1 A and Q-A10 A); the text is that of
+[`EKO-5-02-visit-mirroring-adr0006-adr0003-adr0005-addendum-draft-2026-12-07.md`](EKO-5-02-visit-mirroring-adr0006-adr0003-adr0005-addendum-draft-2026-12-07.md).
+
+**ADR-0003-C35 (restated) and ADR-0003-C55.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0003-C35 (restated) | Every function under `backend/app/data/` that reads or changes rows of an owned table takes a visibility scope as a required parameter with no default, or is on the closed system-read list or the closed calendar-sync read list held in the check; each list in the check equals the list held in the test; a fixture function on an owned table with none fails; a system-read function returning a column of an owned table fails; a calendar-sync function that writes an owned row, or returns a column outside its stated set, fails; a calendar-sync function that reads a whole table fails unless it is `end_stopped_jobs` or `queue_unmirrored_visits`; a function on the calendar-sync list beyond `read_sync_visit`, `end_stopped_jobs` and `queue_unmirrored_visits` fails; `end_stopped_jobs` or `queue_unmirrored_visits` returning anything but a count or identifiers fails (carrier: `backend/tests/static/test_eko502_adr0003_c35_calendar_sync_list.py`); a function of either list imported by a module under `backend/app/api/` or `backend/app/auth/` or by a request-reached service fails; no module outside `backend/app/data/` refers to an owned table. |
+| ADR-0003-C55 | After `alembic upgrade head`, neither the event record table nor the per-visit flag table is in the owned-table set of the check; the worker's job code builds no `OwnedBy` or `AllRecords`; a planted `OwnedBy(...)` in the worker's job code fails. |

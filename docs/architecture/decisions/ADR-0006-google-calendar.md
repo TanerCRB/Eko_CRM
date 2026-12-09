@@ -957,3 +957,95 @@ Guardian's S-01 at `087b63d`). The text is that of
 |---|---|---|---|
 | A-22 | Google's token endpoint accepts a refresh of one grant every 2 minutes (about 720 a day per grant, about 7,200 a day for ten reps) without throttling or ending the grant | Google's OAuth 2.0 documentation; no stated per-grant refresh limit | *The link check* (this addendum) |
 | A-23 | Revoking a refresh token ends that user's whole grant to the client, tokens of an earlier consent included | Google's OAuth 2.0 documentation on token revocation | *Relink during a pending revocation* (this addendum); *OAuth flow and scope* (a refused relink of the account already linked ends the working link, which the next check finds as lost access) |
+
+### 2026-12-07 — Mirroring app visits: visit jobs, the event record, the flag, the interim answers, the relink hold, removals not carried out, and the transfer mark as a stop
+
+**Status:** Accepted 2026-12-07 (gate 1 of EKO-5-02, Issue #329).
+
+**What it adds.** From this date:
+
+- **Visit jobs** are `create_event`, `update_event` and `delete_event` rows of the job queue.
+  Each names its event record, holds no customer value or event content, and reads the current
+  visit when it runs. A visit's jobs are totally ordered and run one at a time.
+- **Cadence.** The worker polls. It reads the queue for visit jobs at least every 10 seconds,
+  and no link work delays a new visit job's first attempt past 15 seconds after its commit.
+  `LISTEN`/`NOTIFY` is not built.
+- **The flag** lives in a per-visit record outside the owned tables, set and cleared only by the
+  worker, and returned by the visit's scoped read. It clears only when a job of the visit is
+  confirmed and no later job of the visit is queued.
+- **Provider outcomes.** Event operations add "already exists", "version refused", "gone" and
+  "rejected". No existing signature or outcome changes, and link operations keep their mapping.
+- **Interim, until EKO-5-03 / EKO-5-04 decide otherwise at their gate 1 (declared deviation from
+  *Read before write*, *Answers that end a job* and *No second event*):** a Google time change, a
+  cancelled or absent event, a refused version, or an "already exists" answer for a cancelled or
+  foreign-marked event ends the job with nothing written, the visit flagged and nothing else on
+  the visit changed. No Google change is applied, and nothing counts under VIS-11. A deletion
+  answered deleted or absent is done, except after a sent and unanswered create, which is read
+  again at the next retry step.
+- **Interim, until EKO-5-05 / EKO-5-06 (declared deviation from *Relinking a different Google
+  account* and *Ownership*):** a link whose owner has no confirmed event is used at once, with no
+  list, and the owner's suspended jobs run in order. A link whose owner has a confirmed event is
+  stored "held unused", and its owner's jobs stay suspended. The link-state CHECK admits
+  `held_unused`. The status read reports it as `held`. In testing mode this stops an owner's
+  mirroring at their first relink after a confirmed event. That is accepted for synthetic data
+  only.
+- **Interim (declared deviation from *Removals not carried out*, notice and link-time take-up):
+  the notice until the P2 Google Calendar screen task; the take-up at link time until the relink
+  hold is lifted (EKO-5-05 / EKO-5-06):** a refused removal for a cancellation or an archiving is
+  recorded and taken up every 24 hours. No notice is shown.
+- **The transfer mark** (addendum of 2026-12-03) is read by a visit job only to stop it: a marked
+  visit, or one whose event record names another owner, gets nothing sent and is flagged. Its
+  sentence "read by no operation until EKO-5-06" reads "read by no operation but a visit job's
+  stop, until EKO-5-06".
+- **Visits planned before the release of EKO-5-02** are queued once by the worker, never by a
+  migration (the Analyst's Q-3 A).
+- **The environment identifier** is a required, non-secret, stable calendar setting.
+
+**New controls ADR-0006-C33..C38** (table below). Three bullets are declared interim deviations.
+The rest adds rules. Every other rule and control is unchanged.
+
+**Numbering.** This addendum is appended after the addendum of 2026-12-04 on linking a calendar
+(ADR-0006-C28..C32), whose gate-3 documentation PR was merged first. It keeps the numbers
+ADR-0006-C33..C38 that the draft, the EKO-5-02 code and its tests use.
+
+**Corrections before acceptance into this text.** The bullet on removals not carried out is the
+draft's text as corrected by the human's decisions D-7, D-10 and D-11 of 2026-12-08 on Issue #329:
+such a removal is retried every 24 hours only, the deviation covers both the notice and the
+link-time take-up, and the two parts end at different tasks. ADR-0006-C37 carries the same
+correction.
+
+**Why.** EKO-5-02 mirrors visits before reading back, the deletion prompt and the relink
+comparison exist. The human chose C-1 A, C-2 A and C-3 A on 2026-12-07 (Issue #329). Approved by
+the human at gate 1 of EKO-5-02 on 2026-12-07 (Issue #329: every recommendation accepted, Q-A1..Q-A10
+A among them, decisions D-1..D-4); the text is that of
+[`EKO-5-02-visit-mirroring-adr0006-adr0003-adr0005-addendum-draft-2026-12-07.md`](EKO-5-02-visit-mirroring-adr0006-adr0003-adr0005-addendum-draft-2026-12-07.md).
+
+**ADR-0006-C33..C38.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0006-C33 | With the worker running, a visit job committed just after a pass is first attempted no later than 15 seconds after the commit, also while a link check, a revocation and another visit's request are each held at the test double for their full timeout. |
+| ADR-0006-C34 | Against the test double, for each interim case of the addendum (Google time change, cancelled, absent, refused version, "already exists" with a cancelled, foreign-marked or unmarked event): zero writes, the job ended, the visit flagged, every other visit column and the visit's notes and actions byte-equal, and no Awaiting decision; a delete answered absent after a sent and unanswered create reads again at the next retry step and deletes an event that appears. |
+| ADR-0006-C35 | A link completed by an owner with no confirmed event record runs that owner's suspended jobs in queue order with the latest data; one completed by an owner with a confirmed event record is stored `held_unused`, is not refreshed by the link check, reads `held` on the status read, and sends nothing; the link-state CHECK admits exactly `linked`, `access_lost`, `unlinked` and `held_unused`. |
+| ADR-0006-C36 | Event operations answered conflict, precondition failed, not found or gone, and a non-rate-limit refusal raise the four neutral outcomes; a refresh and a revocation given the same answers raise what they raised at `3f9cead`; the signatures of `CalendarProvider` and its existing types equal those recorded from `3f9cead`. |
+| ADR-0006-C37 | A deletion for a cancellation and for an archiving refused with a non-rate-limit answer is recorded as not carried out, queued again every 24 hours while the link works, and cleared once the double accepts it or answers absent; the visit stays flagged until then. |
+| ADR-0006-C38 | A visit with a `visit_calendar_transfer` row, and a visit whose event record names an owner other than the visit's, gets no request to any calendar from any visit job and is flagged; the transfer table is byte-equal after every visit job; no module other than the visit-job code reads it. |
+
+**Assumptions about Google checked by the real-account record of 2026-12-09.** The human's run
+against a Google Cloud project in testing mode, with one synthetic consumer Gmail account and a
+second synthetic inbox, on a composition built from `39dd58b` (the merge of PR #355), is recorded
+in [`docs/evidence/EKO-5-02/real-account-2026-12-09.md`](../../evidence/EKO-5-02/real-account-2026-12-09.md).
+It shows, for that account and that client only, and nothing about production:
+
+| # | Status after the record | What the record shows |
+|---|---|---|
+| A-8 | holds for this account | an event inserted under a client-chosen identifier; the same identifier, taken or deleted, refused `409 duplicate`; a deleted identifier read back as `cancelled` |
+| A-9 | partly holds | the private extended property set through the API and filtered on in `events.list`; whether Google's "duplicate" copies it was not tried |
+| A-11 | holds for this account | with no attendee and `sendUpdates=none`, no invitation, update or cancellation mail reached either inbox for a create, a move and a delete |
+| A-15 | holds for this account | the instants written were the instants returned (`+01:00` for the `Europe/Warsaw` zone) |
+| A-17 | partly holds | `visibility` stored and returned as `private`; that sharing hides the details was not tried, since the calendar was shared with nobody |
+| A-19 | holds for this account | a PATCH with a stale `If-Match` refused `412`; one with the current `etag` applied; `updated` changed on every write |
+
+The run also found that a Cloud project without the Calendar API enabled answers
+`403 accessNotConfigured`, which ends a visit job for good (finding F-1, follow-up #357). No
+assumption was found false, so this record changes no rule.
