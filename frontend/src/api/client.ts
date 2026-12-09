@@ -1,4 +1,4 @@
-import { redirectToLogin } from "./navigation";
+import { pageNavigation, redirectToLogin } from "./navigation";
 
 export type ApiResponse =
   | { kind: "ok"; status: number; body: unknown }
@@ -14,6 +14,31 @@ export interface RequestOptions {
   body?: unknown;
   // "report" leaves a 401 to the caller; every other request starts a login on 401.
   onUnauthenticated?: "redirect" | "report";
+}
+
+// Page memory only: the full load after a logout ends it, and only a failed logout clears it
+// (EKO-1-43). While it is set, a 401 must not start a login that would replace the load of "/".
+let loggingOut = false;
+let restoreWatched = false;
+
+// Back can restore a page the logout left from the back/forward cache, previous user's screen
+// and this latch included; it is loaded as "/" again so nothing of that memory stays (R-01).
+function reloadRestoredLoggedOutPage(event: PageTransitionEvent): void {
+  if (event.persisted && loggingOut) {
+    pageNavigation.assign("/");
+  }
+}
+
+export function holdLoginRedirects(): void {
+  loggingOut = true;
+  if (!restoreWatched) {
+    restoreWatched = true;
+    window.addEventListener("pageshow", reloadRestoredLoggedOutPage);
+  }
+}
+
+export function releaseLoginRedirects(): void {
+  loggingOut = false;
 }
 
 // The one way the SPA talks to the API: the browser sends the HttpOnly session cookie itself.
@@ -42,7 +67,7 @@ export async function apiRequest(
     text = undefined;
   }
   if (response.status === 401) {
-    if (onUnauthenticated === "redirect") {
+    if (onUnauthenticated === "redirect" && !loggingOut) {
       redirectToLogin();
     }
     return { kind: "unauthenticated" };

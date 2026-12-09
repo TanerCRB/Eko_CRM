@@ -1,4 +1,4 @@
-import { apiRequest } from "./client";
+import { apiRequest, holdLoginRedirects, releaseLoginRedirects } from "./client";
 
 // Shapes of backend/app/api/auth.py (SessionInfo, LoggedOut, Problem); unknown extra fields are
 // ignored so a backend that adds one does not lock users out during a rolling deployment.
@@ -86,7 +86,9 @@ export async function readSession(): Promise<SessionRead> {
   return session === null ? { kind: "invalid" } : { kind: "authenticated", session };
 }
 
+// Set before the POST leaves, so a 401 answered while it is in flight starts no login either.
 export async function logout(): Promise<LogoutResult> {
+  holdLoginRedirects();
   const response = await apiRequest("/api/auth/logout", {
     method: "POST",
     onUnauthenticated: "report",
@@ -94,7 +96,9 @@ export async function logout(): Promise<LogoutResult> {
   if (response.kind === "unauthenticated") {
     return { kind: "alreadyLoggedOut" };
   }
-  return response.kind === "ok" && isLoggedOut(response.body)
-    ? { kind: "loggedOut" }
-    : { kind: "failed" };
+  if (response.kind === "ok" && isLoggedOut(response.body)) {
+    return { kind: "loggedOut" };
+  }
+  releaseLoginRedirects();
+  return { kind: "failed" };
 }
