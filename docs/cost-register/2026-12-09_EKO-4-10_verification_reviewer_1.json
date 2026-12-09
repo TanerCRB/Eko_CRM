@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-09",
+  "task": "EKO-4-10",
+  "phase": "verification",
+  "role": "reviewer",
+  "model": "claude-opus-5-5",
+  "invocation": "registered",
+  "roles": "1c81f3eb0904c500c9443cc3b27b7d615e49bf07",
+  "complexity": "High",
+  "agentId": "a6b744c5e88ed7584",
+  "tokens": 1470713,
+  "tokenSplit": {"input": 42, "output": 16278, "cacheWrite": 103956, "cacheRead": 1350437},
+  "tokensSource": "transcript",
+  "measured": "record",
+  "toolCalls": 22,
+  "seconds": 252,
+  "fixRound": 0,
+  "reworkCause": "",
+  "notes": "reviewer — opus (hard: evaluator, not calibrated lower). PASS at abd7c71, UNDECIDABLE K-07, one low finding R-01 (overflow hidden on the next-visit card clips long unbroken names/addresses)."
+}

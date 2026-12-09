@@ -227,6 +227,9 @@ export const messages = {
     nothingDueExplanation: "Nie masz zadań z terminem na dziś ani zaległych.",
     loadFailed: "Nie udało się wczytać przypomnień.",
     badge: (count: number) => `Zadania na dziś i zaległe: ${String(count)}`,
+    // My day's second column (EKO-4-10, P2 "Sprawy do załatwienia"): the same read, read-only.
+    columnTitle: "Sprawy do załatwienia",
+    allFollowUps: "Wszystkie zadania",
   },
   dashboard: "Pulpit",
   dashboardIntro: "Pierwsze funkcje pojawią się w kolejnych wydaniach.",
