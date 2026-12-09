@@ -22,4 +22,7 @@ SYNTHETIC_CALENDAR_SETTINGS = {
     "APP_GOOGLE_OAUTH_CLIENT_SECRET": "synthetic-calendar-secret-only-for-tests",
     # URL-safe base64 of 32 bytes of 0x02.
     "APP_GOOGLE_TOKEN_ENCRYPTION_KEY": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+    # EKO-5-02 (the addendum draft, section 10): the environment identifier of the marker and
+    # of every event identifier; not a secret.
+    "APP_CALENDAR_ENVIRONMENT_ID": "synthetic-tests",
 }

@@ -77,6 +77,34 @@ def every_row_but_visits(pg: Postgres) -> dict[str, list[str]]:
     return rows
 
 
+# EKO-5-02 (D-1; D-5 on #329): a visit write also writes, in its own transaction, its event record,
+# its calendar job and, later through the worker, its flag. Nothing else may change.
+VISIT_JOB_TABLES = ("background_job", "calendar_event", "visit_calendar_sync")
+# Rows of those tables that are not a visit's own: a record or flag of no stored visit, or a job
+# that is not a visit job of a stored record.
+NOT_A_VISITS_OWN = """
+SELECT 'calendar_event ' || to_jsonb(e)::text FROM calendar_event e
+ WHERE NOT EXISTS (SELECT 1 FROM visit v WHERE v.id = e.visit_id)
+UNION ALL
+SELECT 'visit_calendar_sync ' || to_jsonb(f)::text FROM visit_calendar_sync f
+ WHERE NOT EXISTS (SELECT 1 FROM visit v WHERE v.id = f.visit_id)
+UNION ALL
+SELECT 'background_job ' || to_jsonb(j)::text FROM background_job j
+ WHERE j.kind NOT IN ('create_event', 'update_event', 'delete_event')
+    OR NOT EXISTS (SELECT 1 FROM calendar_event e WHERE e.id = j.record_id)
+"""
+
+
+def every_row_but_visits_and_their_jobs(pg: Postgres) -> dict[str, list[str]]:
+    """`every_row_but_visits` without the three visit-job tables, which a visit write may touch."""
+    return {t: r for t, r in every_row_but_visits(pg).items() if t not in VISIT_JOB_TABLES}
+
+
+def rows_not_a_visits_own(pg: Postgres) -> list[str]:
+    """The rows of the visit-job tables that do not belong to a stored visit's event record."""
+    return [row[0] for row in pg.rows(NOT_A_VISITS_OWN)]
+
+
 class Outbound:
     """Every connection a Python socket of this process opens, by address: the application's
     HTTP client and the test's own requests to the OIDC stub alike. The database driver's own C
@@ -160,11 +188,14 @@ def every_operation(scene: Scene) -> list[Any]:
 
 def test_k07_planning_and_reading_change_no_customer_and_no_other_table(crm: Crm) -> None:
     scene = Scene(crm)
-    customers_before, others_before = snapshot(crm), every_row_but_visits(crm.pg)
+    others_before = every_row_but_visits_and_their_jobs(crm.pg)
+    customers_before, jobs_before = snapshot(crm), rows_not_a_visits_own(crm.pg)
     assert "customer" in others_before and "app_session" in others_before
     every_operation(scene)
     assert snapshot(crm) == customers_before
-    assert every_row_but_visits(crm.pg) == others_before
+    # D-5 on #329: every table but the visit's own event record, job and flag stays byte-equal.
+    assert every_row_but_visits_and_their_jobs(crm.pg) == others_before
+    assert rows_not_a_visits_own(crm.pg) == jobs_before
     assert len(visit_rows(crm.pg)) == 2
 
 

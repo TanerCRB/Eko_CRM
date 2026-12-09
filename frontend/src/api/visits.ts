@@ -51,7 +51,8 @@ export interface VisitCustomer {
 
 // `starts_at`/`ends_at` are RFC 3339 instants, shown only through `time/warsaw.ts`; `state` is the
 // server's, `cancelled` a stored fact and the others derived from its clock, never recomputed
-// here. `moved`: the start was changed at least once (glossary "Moved").
+// here. `moved`: the start was changed at least once (glossary "Moved"). `unsynchronised`: the
+// visit's latest change has not been confirmed by the owner's calendar (glossary "Unsynchronised").
 export interface Visit {
   id: string;
   customer: VisitCustomer;
@@ -60,6 +61,7 @@ export interface Visit {
   own_address: string | null;
   state: "planned" | "held" | "cancelled";
   moved: boolean;
+  unsynchronised: boolean;
 }
 
 export interface VisitList {
@@ -160,7 +162,7 @@ function parseVisit(value: unknown): Visit | null {
   if (!isRecord(value)) {
     return null;
   }
-  const { id, starts_at, ends_at, own_address, state, moved } = value;
+  const { id, starts_at, ends_at, own_address, state, moved, unsynchronised } = value;
   const customer = parseCustomer(value["customer"]);
   if (!isText(id) || !isCustomerId(id) || customer === null) {
     return null;
@@ -176,7 +178,21 @@ function parseVisit(value: unknown): Visit | null {
   if (moved !== undefined && typeof moved !== "boolean") {
     return null;
   }
-  return { id, customer, starts_at, ends_at, own_address, state, moved: moved ?? false };
+  // Absent only from a backend before EKO-5-02, which flags nothing; the server reads a visit
+  // without a sync record the same way (A-02).
+  if (unsynchronised !== undefined && typeof unsynchronised !== "boolean") {
+    return null;
+  }
+  return {
+    id,
+    customer,
+    starts_at,
+    ends_at,
+    own_address,
+    state,
+    moved: moved ?? false,
+    unsynchronised: unsynchronised ?? false,
+  };
 }
 
 function parseVisitList(value: unknown): Visit[] | null {

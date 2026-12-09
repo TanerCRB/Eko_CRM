@@ -308,6 +308,7 @@ def test_k06_no_revision_table_column_index_or_extension_is_added(crm: Crm) -> N
         "alembic_version",
         "app_session",
         "background_job",
+        "calendar_event",
         "calendar_link",
         "calendar_link_transaction",
         "customer",
@@ -317,5 +318,6 @@ def test_k06_no_revision_table_column_index_or_extension_is_added(crm: Crm) -> N
         "schema_revision_lineage",
         "staff_display_name",
         "visit",
+        "visit_calendar_sync",
         "visit_calendar_transfer",
     ]

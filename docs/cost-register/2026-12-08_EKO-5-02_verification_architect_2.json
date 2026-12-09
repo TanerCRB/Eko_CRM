@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-08",
+  "task": "EKO-5-02",
+  "phase": "verification",
+  "role": "architect",
+  "model": "claude-opus-5-5",
+  "invocation": "registered",
+  "roles": "1c81f3eb0904c500c9443cc3b27b7d615e49bf07",
+  "complexity": "Low",
+  "agentId": "a921ae84890bd8ab4",
+  "tokens": 380027,
+  "tokenSplit": {"input": 20, "output": 7665, "cacheWrite": 98340, "cacheRead": 274002},
+  "tokensSource": "transcript",
+  "measured": "record",
+  "toolCalls": 16,
+  "seconds": 66,
+  "fixRound": 1,
+  "reworkCause": "Guardian S-01 (calendar-sync read-list wording) and D-16 C35 clause; the architect's draft at gate 1 could have caught it.",
+  "notes": "architect — opus (hard). Fix round 1 text corrections D-15 and D-16 in the draft addendum, two sends to the resumed agent: numbers are the cumulative record minus row 1; seconds from the two calls' durations. boundary-check: clean (combined with the developer, disjoint paths)."
+}

@@ -1,5 +1,6 @@
 """A local stand-in for Google's OAuth 2.0 endpoints in the EKO-5-01 carriers (ADR-0006 *OAuth
-flow and scope*, *Token storage*; the criteria's "Google test double").
+flow and scope*, *Token storage*; the criteria's "Google test double"), and, since EKO-5-02, for
+the Calendar API's event endpoints of each grant's primary calendar (see `Calendar` below).
 
 It serves the token endpoint (authorization-code exchange and refresh) and the revocation
 endpoint. A code is issued by the test for an S256 challenge it read from the authorization URL
@@ -16,10 +17,13 @@ backend sent; any other path is recorded and answered 404. Its fidelity to Googl
 import base64
 import hashlib
 import json
+import re
 import secrets
 import threading
+import time
 import urllib.parse
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -73,6 +77,12 @@ class Double:
     # The message Google's error answers carry; a test plants a marker in it (ADR-0006-C14).
     error_description: str = "synthetic error description"
     lock: threading.Lock = field(default_factory=threading.Lock)
+    # EKO-5-02: the access token each refresh issued, and the refresh token (the grant) it is for.
+    access_tokens: dict[str, str] = field(default_factory=dict)
+    # Refresh and revocation requests for these tokens are held this long before they are answered.
+    hold_tokens: set[str] = field(default_factory=set)
+    hold_seconds: float = 8.0
+    calendar: "Calendar" = field(default_factory=lambda: Calendar())
 
     @property
     def authorization_endpoint(self) -> str:
@@ -132,6 +142,11 @@ class Double:
     def forget(self) -> None:
         with self.lock:
             self.received.clear()
+        self.calendar.forget()
+
+    @property
+    def calendar_endpoint(self) -> str:
+        return f"{self.base_url}{CALENDAR_BASE}"
 
 
 def _error(handler: BaseHTTPRequestHandler, status: int, code: str, double: Double) -> None:
@@ -190,18 +205,35 @@ def _handler(double: Double) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             parts = urllib.parse.urlsplit(self.path)
+            if parts.path.startswith(CALENDAR_BASE):
+                _calendar(self, double, "GET")
+                return
             with double.lock:
                 double.received.append(Received(parts.path, {}, parts.query))
             _json(self, 404, {"error": "not_found"})
 
+        def do_PATCH(self) -> None:
+            _calendar(self, double, "PATCH")
+
+        def do_PUT(self) -> None:
+            _calendar(self, double, "PUT")
+
+        def do_DELETE(self) -> None:
+            _calendar(self, double, "DELETE")
+
         def do_POST(self) -> None:
             parts = urllib.parse.urlsplit(self.path)
+            if parts.path.startswith(CALENDAR_BASE):
+                _calendar(self, double, "POST")
+                return
             form = self._form()
             with double.lock:
                 double.received.append(Received(parts.path, form, parts.query))
             if parts.path == TOKEN_PATH:
                 self._token(form)
             elif parts.path == REVOKE_PATH:
+                if form.get("token") in double.hold_tokens:
+                    time.sleep(double.hold_seconds)
                 if not _answer_mode(self, double.revoke_mode, double):
                     _json(self, 200, {})
             else:
@@ -212,13 +244,18 @@ def _handler(double: Double) -> type[BaseHTTPRequestHandler]:
                 _error(self, 401, "invalid_client", double)
                 return
             grant = form.get("grant_type")
+            if grant == "refresh_token" and form.get("refresh_token") in double.hold_tokens:
+                time.sleep(double.hold_seconds)
             if grant == "refresh_token":
                 if not _answer_mode(self, double.refresh_mode, double):
+                    access = f"access-{secrets.token_urlsafe(16)}"
+                    with double.lock:
+                        double.access_tokens[access] = form.get("refresh_token", "")
                     _json(
                         self,
                         200,
                         {
-                            "access_token": f"access-{secrets.token_urlsafe(16)}",
+                            "access_token": access,
                             "expires_in": 3599,
                             "token_type": "Bearer",
                             "scope": SCOPE,
@@ -256,6 +293,326 @@ def _handler(double: Double) -> type[BaseHTTPRequestHandler]:
             _json(self, 200, body)
 
     return Handler
+
+
+# The Calendar API (EKO-5-02) ---------------------------------------------------------------------
+
+CALENDAR_BASE = "/calendar/v3"
+EVENTS_PATH = f"{CALENDAR_BASE}/calendars/primary/events"
+# Google's rule for a caller-chosen event identifier: base32hex, 5 to 1024 characters.
+EVENT_ID = re.compile(r"[a-v0-9]{5,1024}")
+# What the double answers of an event, whatever `fields` asked: the ADR-0006 read-back set.
+READ_BACK = ("id", "status", "start", "end", "updated", "etag", "extendedProperties")
+
+# Calendar answers besides ACCEPT, SERVER_ERROR, RATE_LIMIT and DROP.
+# Held until released (then carried out) or until `hang_seconds` pass (then dropped, nothing done).
+HANG = "hang"
+STORE_AND_DROP = "store_and_drop"  # carried out, then the connection dropped: a lost answer
+BAD_REQUEST = "bad_request"  # 400, reason `invalid`
+FORBIDDEN = "forbidden"  # 403, reason `forbidden`: not a rate limit
+RATE_LIMIT_403 = "rate_limit_403"  # 403, reason `rateLimitExceeded`
+# EKO-5-02 fix round 1 (R-04): the other documented Calendar usage-limit reasons, each a 403.
+DAILY_LIMIT_403 = "daily_limit_403"  # reason `dailyLimitExceeded`
+USER_RATE_LIMIT_403 = "user_rate_limit_403"  # reason `userRateLimitExceeded`
+QUOTA_403 = "quota_403"  # reason `quotaExceeded`
+# R-03: answers no operation of the double gives on its own, for any operation.
+NOT_FOUND = "not_found"  # 404, reason `notFound`
+CONFLICT = "conflict"  # 409, reason `duplicate`
+CHANGED_BEFORE_WRITE = "changed_before_write"  # someone writes the event first: 412 on If-Match
+OPERATIONS = ("insert", "get", "patch", "delete")
+
+
+@dataclass
+class StoredEvent:
+    body: dict[str, Any]
+    etag: str
+    updated: datetime
+    status: str = "confirmed"
+
+    @property
+    def live(self) -> bool:
+        return self.status != "cancelled"
+
+
+@dataclass
+class CalendarRequest:
+    """One request to the Calendar API, as it crossed the wire."""
+
+    method: str
+    operation: str
+    path: str
+    query: str
+    params: dict[str, list[str]]
+    headers: dict[str, str]
+    raw: str
+    body: Any
+    # The grant (refresh token) of the access token the request carried; None when unknown.
+    grant: str | None
+
+    def wire(self) -> str:
+        """Every part of the request a value could hide in, as one text."""
+        headers = "\n".join(f"{k}: {v}" for k, v in sorted(self.headers.items()))
+        return f"{self.method} {self.path}?{self.query}\n{headers}\n{self.raw}"
+
+
+@dataclass
+class Calendar:
+    """One primary calendar per grant, keyed by the grant's refresh token; every request kept."""
+
+    events: dict[str, dict[str, StoredEvent]] = field(default_factory=dict)
+    requests: list[CalendarRequest] = field(default_factory=list)
+    modes: dict[str, str] = field(default_factory=lambda: dict.fromkeys(OPERATIONS, ACCEPT))
+    # Answers used once each, in order, before `modes` (operation -> modes).
+    script: dict[str, list[str]] = field(default_factory=dict)
+    retry_after: str | None = None
+    hang_seconds: float = 8.0
+    release: threading.Event = field(default_factory=threading.Event)
+    # Set while a request is held, so a test knows it arrived.
+    holding: threading.Event = field(default_factory=threading.Event)
+    # Event identifiers whose updates and deletions, and grants whose every request, are held as
+    # `HANG` holds them.
+    hold_ids: set[str] = field(default_factory=set)
+    hold_grants: set[str] = field(default_factory=set)
+    # Every request of these grants is answered only after this many seconds (R-02).
+    slow_grants: set[str] = field(default_factory=set)
+    slow_seconds: float = 1.5
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    _tick: int = 0
+
+    def forget(self) -> None:
+        with self.lock:
+            self.requests.clear()
+
+    def now(self) -> datetime:
+        """A strictly increasing `updated` instant."""
+        with self.lock:
+            self._tick += 1
+            tick = self._tick
+        return datetime(2026, 11, 1, tzinfo=UTC) + timedelta(milliseconds=tick)
+
+    def mode(self, operation: str) -> str:
+        with self.lock:
+            queued = self.script.get(operation)
+            if queued:
+                return queued.pop(0)
+            return self.modes[operation]
+
+    def of(self, grant: str) -> dict[str, StoredEvent]:
+        with self.lock:
+            return self.events.setdefault(grant, {})
+
+    def live(self, grant: str) -> dict[str, StoredEvent]:
+        return {k: v for k, v in self.of(grant).items() if v.live}
+
+    def writes(self) -> list[CalendarRequest]:
+        return [r for r in self.all() if r.method != "GET"]
+
+    def all(self, operation: str | None = None) -> list[CalendarRequest]:
+        with self.lock:
+            return [r for r in self.requests if operation is None or r.operation == operation]
+
+    def snapshot(self, grant: str) -> str:
+        """The grant's calendar as text, for a byte-equal comparison."""
+        found = self.of(grant)
+        return json.dumps(
+            {
+                k: [v.body, v.etag, v.updated.isoformat(), v.status]
+                for k, v in sorted(found.items())
+            },
+            sort_keys=True,
+        )
+
+    # Changes made in Google, by hand or by another client --------------------------------------
+
+    def plant(self, grant: str, event_id: str, body: dict[str, Any]) -> StoredEvent:
+        stored = StoredEvent({**body, "id": event_id}, _etag(), self.now())
+        self.of(grant)[event_id] = stored
+        return stored
+
+    def edit(self, grant: str, event_id: str, **changes: Any) -> None:
+        stored = self.of(grant)[event_id]
+        stored.body.update(changes)
+        stored.etag, stored.updated = _etag(), self.now()
+
+    def cancel(self, grant: str, event_id: str) -> None:
+        stored = self.of(grant)[event_id]
+        stored.status, stored.etag, stored.updated = "cancelled", _etag(), self.now()
+
+    def remove(self, grant: str, event_id: str) -> None:
+        self.of(grant).pop(event_id, None)
+
+
+def _etag() -> str:
+    return f'"{secrets.token_hex(8)}"'
+
+
+def _instant(value: datetime) -> str:
+    return value.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _event_answer(event_id: str, stored: StoredEvent) -> dict[str, Any]:
+    full = {**stored.body, "id": event_id, "etag": stored.etag, "status": stored.status,
+            "updated": _instant(stored.updated)}  # fmt: skip
+    return {k: full[k] for k in READ_BACK if k in full}
+
+
+def _calendar_error(
+    handler: BaseHTTPRequestHandler, status: int, reason: str, double: Double
+) -> None:
+    message = f"{reason}: {double.error_description}"
+    _json(
+        handler,
+        status,
+        {
+            "error": {
+                "code": status,
+                "message": message,
+                "errors": [{"domain": "global", "reason": reason, "message": message}],
+            }
+        },
+        {"Retry-After": double.calendar.retry_after} if double.calendar.retry_after else None,
+    )
+
+
+def _calendar(handler: BaseHTTPRequestHandler, double: Double, method: str) -> None:
+    calendar = double.calendar
+    parts = urllib.parse.urlsplit(handler.path)
+    length = int(handler.headers.get("Content-Length") or 0)
+    raw = handler.rfile.read(length).decode("utf-8") if length else ""
+    try:
+        body = json.loads(raw) if raw else None
+    except ValueError:
+        body = None
+    token = (handler.headers.get("Authorization") or "").removeprefix("Bearer ")
+    with double.lock:
+        grant = double.access_tokens.get(token)
+    rest = parts.path.removeprefix(EVENTS_PATH)
+    event_id = urllib.parse.unquote(rest.removeprefix("/")) if rest.startswith("/") else None
+    operation = {
+        ("POST", None): "insert",
+        ("GET", "id"): "get",
+        ("PATCH", "id"): "patch",
+        ("PUT", "id"): "patch",
+        ("DELETE", "id"): "delete",
+    }.get((method, None if event_id is None else "id"), "other")
+    if not parts.path.startswith(EVENTS_PATH):
+        operation = "other"
+    request = CalendarRequest(
+        method=method,
+        operation=operation,
+        path=parts.path,
+        query=parts.query,
+        params=urllib.parse.parse_qs(parts.query, keep_blank_values=True),
+        headers={k: v for k, v in handler.headers.items()},
+        raw=raw,
+        body=body,
+        grant=grant,
+    )
+    with calendar.lock:
+        calendar.requests.append(request)
+    if operation == "other":
+        _calendar_error(handler, 404, "notFound", double)
+        return
+    if grant is None:
+        _calendar_error(handler, 401, "authError", double)
+        return
+    mode = calendar.mode(operation)
+    if event_id in calendar.hold_ids and operation in ("patch", "delete"):
+        mode = HANG
+    if grant in calendar.slow_grants:
+        time.sleep(calendar.slow_seconds)
+    if grant in calendar.hold_grants:
+        mode = HANG
+    if mode == HANG:
+        calendar.holding.set()
+        mode = ACCEPT if calendar.release.wait(calendar.hang_seconds) else DROP
+    if mode in (
+        DROP, SERVER_ERROR, RATE_LIMIT, BAD_REQUEST, FORBIDDEN, RATE_LIMIT_403,
+        DAILY_LIMIT_403, USER_RATE_LIMIT_403, QUOTA_403, NOT_FOUND, CONFLICT,
+    ):  # fmt: skip
+        if mode == DROP:
+            handler.close_connection = True
+            handler.connection.close()
+            return
+        status, reason = {
+            SERVER_ERROR: (500, "backendError"),
+            RATE_LIMIT: (429, "rateLimitExceeded"),
+            BAD_REQUEST: (400, "invalid"),
+            FORBIDDEN: (403, "forbidden"),
+            RATE_LIMIT_403: (403, "rateLimitExceeded"),
+            DAILY_LIMIT_403: (403, "dailyLimitExceeded"),
+            USER_RATE_LIMIT_403: (403, "userRateLimitExceeded"),
+            QUOTA_403: (403, "quotaExceeded"),
+            NOT_FOUND: (404, "notFound"),
+            CONFLICT: (409, "duplicate"),
+        }[mode]
+        _calendar_error(handler, status, reason, double)
+        return
+    status, answer = _carry_out(calendar, grant, operation, event_id, body, request, mode)
+    if mode == STORE_AND_DROP:
+        handler.close_connection = True
+        handler.connection.close()
+        return
+    if status == 204:
+        handler.send_response(204)
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+    elif status >= 400:
+        _calendar_error(handler, status, str(answer), double)
+    else:
+        _json(handler, status, answer)
+
+
+def _carry_out(
+    calendar: Calendar,
+    grant: str,
+    operation: str,
+    event_id: str | None,
+    body: Any,
+    request: CalendarRequest,
+    mode: str,
+) -> tuple[int, Any]:
+    events = calendar.of(grant)
+    if operation == "insert":
+        chosen = body.get("id") if isinstance(body, dict) else None
+        if not isinstance(chosen, str) or not EVENT_ID.fullmatch(chosen):
+            return 400, "invalid"
+        if chosen in events:
+            return 409, "duplicate"
+        stored = calendar.plant(grant, chosen, {k: v for k, v in body.items() if k != "id"})
+        return 200, _event_answer(chosen, stored)
+    assert event_id is not None
+    stored_event = events.get(event_id)
+    if operation == "get":
+        if stored_event is None:
+            return 404, "notFound"
+        return 200, _event_answer(event_id, stored_event)
+    if operation == "delete":
+        if stored_event is None:
+            return 404, "notFound"
+        if not stored_event.live:
+            return 410, "deleted"
+        calendar.cancel(grant, event_id)
+        return 204, None
+    if stored_event is None or not stored_event.live:
+        return 404, "notFound"
+    if mode == CHANGED_BEFORE_WRITE:
+        calendar.edit(grant, event_id)
+    expected = request.headers.get("If-Match")
+    if expected is not None and expected != stored_event.etag:
+        return 412, "conditionNotMet"
+    if not isinstance(body, dict):
+        return 400, "invalid"
+    if request.method == "PUT":
+        stored_event.body = {k: v for k, v in body.items() if v is not None}
+    else:
+        for key, value in body.items():
+            if value is None:
+                stored_event.body.pop(key, None)
+            else:
+                stored_event.body[key] = value
+    stored_event.etag, stored_event.updated = _etag(), calendar.now()
+    return 200, _event_answer(event_id, stored_event)
 
 
 class _Server(ThreadingHTTPServer):

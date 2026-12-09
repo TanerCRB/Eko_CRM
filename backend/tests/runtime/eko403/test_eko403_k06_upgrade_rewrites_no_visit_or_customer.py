@@ -27,11 +27,13 @@ from tests.runtime.eko301.conftest import REP_A, Crm
 from tests.runtime.eko303.conftest import connect_to, new_database, rows_of, run_migrate, versions
 from tests.runtime.eko401.conftest import CORRELATION
 from tests.runtime.eko403.conftest import add_to_customer, add_to_visit, added
+from tests.runtime.upgrade_reference import head_twin
 from tests.support import oidc_stub
 from tests.support.pg_instance import BACKEND, Postgres
 
 pytestmark = pytest.mark.runtime
 
+TWIN = "eko403_k06_side_twin"
 SIDE = "eko403_k06_side"
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
 TEXT_MARKER = "Notatka-k06u403-zażółć"
@@ -100,8 +102,9 @@ def side_app(
     browser_for: Callable[[FastAPI], Browser],
     pg: Postgres,
     stub: oidc_stub.Stub,
+    database: str = SIDE,
 ) -> Crm:
-    app = make_app(APP_DB_NAME=SIDE)
+    app = make_app(APP_DB_NAME=database)
     app.state.clock = FakeClock(NOW)
     return Crm(app, pg, stub, browser_for)
 
@@ -144,14 +147,18 @@ def upgraded(
     assert code == 0, output[-2000:]
     assert versions(pg, SIDE) == ["0011"]
     ids = plant(pg)
-    rep_a = side_app(make_app, browser_for, pg, stub).login(REP_A, ["rep"])
+    # The pre-upgrade snapshot, by SQL (D-5 on #329): head code is not run on the old revision.
     rows = {table: rows_of(pg, SIDE, query) for table, query in ROWS.items()}
-    answers = {name: comparable(r) for name, r in reads(rep_a, ids).items()}
-    assert all(a[0] == 200 for a in answers.values()), {k: a[0] for k, a in answers.items()}
     assert rows_of(pg, SIDE, "SELECT to_regclass('note')::text") == [(None,)]
     code, output = run_migrate(pg, SIDE)
     assert code == 0, output[-2000:]
-    assert versions(pg, SIDE) == ["0015"]
+    assert versions(pg, SIDE) == ["0016"]
+    # The reference: the same rows, restored into a database of their own at head.
+    head_twin(pg, TWIN, rows)
+    reference = side_app(make_app, browser_for, pg, stub, TWIN).login(REP_A, ["rep"])
+    answers = {name: comparable(r) for name, r in reads(reference, ids).items()}
+    assert all(a[0] == 200 for a in answers.values()), {k: a[0] for k, a in answers.items()}
+    rep_a = side_app(make_app, browser_for, pg, stub).login(REP_A, ["rep"])
     yield Upgraded(pg, ids, rows, answers), rep_a
 
 

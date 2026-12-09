@@ -36,6 +36,8 @@ dev_value() {
     # needs the real Web OAuth client: its two lines replace these in a git-ignored local file,
     # never a tracked one (docs/evidence/EKO-5-01/README.md).
     GOOGLE_OAUTH_CLIENT_ID) echo "eko-dev-synthetic-client.apps.invalid" ;;
+    # EKO-5-02: the calendar environment id (not a secret): distinct per environment, stable.
+    CALENDAR_ENVIRONMENT_ID) echo "eko-dev" ;;
     *) return 1 ;;
   esac
 }
@@ -124,6 +126,10 @@ self_test() {
   printf 'c: ${GOOGLE_OAUTH_CLIENT_ID:?x}\n' > "$dir/cid.yaml"
   write_env "$dir/cid.yaml" "$dir/cid.env"
   check "the google client id is a reserved .invalid name" "grep -qxE 'GOOGLE_OAUTH_CLIENT_ID=[a-z0-9.-]+[.]invalid' '$dir/cid.env'"
+  # EKO-5-02: the calendar environment id is a non-secret value matching the backend's pattern.
+  printf 'e: ${CALENDAR_ENVIRONMENT_ID:?x}\n' > "$dir/eid.yaml"
+  write_env "$dir/eid.yaml" "$dir/eid.env"
+  check "the calendar environment id is written and matches its pattern" "grep -qxE 'CALENDAR_ENVIRONMENT_ID=[a-z0-9][a-z0-9-]{0,63}' '$dir/eid.env'"
   printf 'a: ${SOMETHING_NEW:?x}\n' > "$dir/u.yaml"
   check "an unknown non-secret variable stops the script" "! write_env '$dir/u.yaml' '$dir/u.env' 2>/dev/null && [ ! -e '$dir/u.env' ]"
   check "the repository's compose.yaml is covered" "write_env '$COMPOSE_FILE' '$dir/repo.env' && [ -s '$dir/repo.env' ]"

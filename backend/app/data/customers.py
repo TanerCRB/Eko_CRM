@@ -29,6 +29,11 @@ insert or the update (ADR-0002 *NIP uniqueness*; gate 1 of EKO-3-03; ADR-0003-C4
 violation, told apart by the constraint's name, becomes `NipTaken`, which carries no value. The
 driver's message names the NIP, so it is never read or written anywhere.
 
+Since EKO-5-02, a store built with a `CalendarQueue` queues, in the same transaction and after the
+owned rows, the calendar jobs a change needs: an archive a deletion for each visit it cancelled,
+an edit an update for each open visit of the customer whose event the change alters (its name,
+address or primary phone, Q-1 A); a NIP, e-mail or contact-note change queues nothing.
+
 The likely duplicates of a saved customer (EKO-3-09, CUS-7) are read after its save committed,
 in a transaction of their own, under the caller's visibility scope, and only their identifiers
 and the rules they matched are returned. Equality is decided in that one statement on the stored
@@ -68,11 +73,13 @@ from sqlalchemy import (
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from app.data import actions, visits
+from app.data import actions, calendar_events, visits
+from app.data.calendar_events import CalendarQueue
 from app.data.database import Database
 from app.data.models import NIP_UNIQUE, CustomerContactRow, CustomerRow
 from app.data.sessions import StorageUnavailable
 from app.data.staff import accepts_target
+from app.domain.calendar_events import JobKind, event_fields
 from app.domain.customers import (
     Address,
     Archiver,
@@ -134,6 +141,9 @@ def like_pattern(term: str) -> str:
 # PostgreSQL 18's `RETURNING old.…`: the edited row's values as they were before its `UPDATE`.
 HELD_NAME = literal_column("old.name", Text)
 HELD_TOWN = literal_column("old.town", Text)
+HELD_STREET = literal_column("old.street", Text)
+HELD_POSTAL_CODE = literal_column("old.postal_code", Text)
+HELD_COUNTRY = literal_column("old.country", Text)
 # The order of the rule columns after the identifier in a likely-duplicates row.
 MATCH_RULES = (MatchRule.PHONE, MatchRule.EMAIL, MatchRule.NAME_AND_TOWN)
 # Phones are compared byte-wise; e-mails ignoring case (EKO-3-09 G-2 A).
@@ -376,9 +386,28 @@ def _insert_contacts(
     connection.execute(insert(CustomerContactRow), _contact_rows(customer_id, draft.contacts))
 
 
+def _primary_phone(scope: VisibilityScope, customer_id: uuid.UUID) -> Select[tuple[str]]:
+    """The customer's primary contact's value when it is a phone, under the scope."""
+    return select(CustomerContactRow.value).where(
+        CustomerContactRow.customer_id == customer_id,
+        CustomerContactRow.is_primary.is_(True),
+        CustomerContactRow.kind == ContactKind.PHONE.value,
+        exists().where(CustomerRow.id == CustomerContactRow.customer_id, _visible(scope)),
+    )
+
+
+def _drafted_phone(draft: CustomerDraft) -> str | None:
+    for contact in draft.contacts:
+        if contact.primary:
+            return contact.value if contact.kind is ContactKind.PHONE else None
+    return None
+
+
 class CustomerStore:
-    def __init__(self, database: Database) -> None:
+    def __init__(self, database: Database, calendar: CalendarQueue | None = None) -> None:
         self._engine = database.engine
+        # None for a store that queues no calendar job (the operator seed, the backup checks).
+        self._calendar = calendar
 
     @contextmanager
     def _connection(self) -> Iterator[Connection]:
@@ -456,7 +485,11 @@ class CustomerStore:
             return _find(connection, scope, customer_id)
 
     def edit(
-        self, scope: VisibilityScope, customer_id: uuid.UUID, draft: CustomerDraft
+        self,
+        scope: VisibilityScope,
+        customer_id: uuid.UUID,
+        draft: CustomerDraft,
+        now: datetime | None = None,
     ) -> Edited | Unchanged:
         """The whole customer as `draft` states it, its contacts replaced in the order given, in
         one transaction (G-5 A, G-6 A); only an active customer is edited (G-4 A). The owner is
@@ -466,7 +499,11 @@ class CustomerStore:
         Which of the draft's values the customer already held is judged in this transaction,
         under the scope, before they are replaced: by that `UPDATE`'s own `RETURNING` for the
         name and town, and by one read before its contacts are deleted. Only booleans come back,
-        never a stored value (EKO-3-09 G-5 A)."""
+        never a stored value (EKO-3-09 G-5 A). With a calendar queue, what the customer's events
+        held is read the same way, and only the open visits whose event it alters get an update
+        (EKO-5-02, Q-1 A)."""
+        if self._calendar is not None and (now is None or now.utcoffset() is None):
+            raise ValueError("a change that queues a calendar job needs its instant")
         with self._connection() as connection:
             try:
                 written = connection.execute(
@@ -477,7 +514,15 @@ class CustomerStore:
                         CustomerRow.archived_at.is_(None),
                     )
                     .values(**_draft_columns(draft))
-                    .returning(CustomerRow.id, _held_place(draft))
+                    .returning(
+                        CustomerRow.id,
+                        _held_place(draft),
+                        HELD_NAME,
+                        HELD_STREET,
+                        HELD_POSTAL_CODE,
+                        HELD_TOWN,
+                        HELD_COUNTRY,
+                    )
                 ).one_or_none()
             except IntegrityError as error:
                 # Reached only by a row the scope and the state let through (ADR-0003-C40);
@@ -487,7 +532,8 @@ class CustomerStore:
                 raise
             if written is None:
                 return _unchanged(connection, scope, customer_id)
-            written_id, place_held = written
+            written_id, place_held, *before = written
+            old_phone = connection.execute(_primary_phone(scope, written_id)).scalar_one_or_none()
             held_contacts: tuple[bool, ...] = ()
             if draft.contacts:
                 statement = _held_contacts(scope, written_id, draft.contacts)
@@ -498,12 +544,39 @@ class CustomerStore:
             if draft.contacts:
                 rows = _contact_rows(written_id, draft.contacts)
                 connection.execute(insert(CustomerContactRow), rows)
+            if self._calendar is not None and now is not None:
+                self._queue_updates(connection, scope, written_id, draft, before, old_phone, now)
             found = _find(connection, scope, written_id)
             connection.commit()
         if found is None:
             # The row the scoped UPDATE wrote, read back under the same scope and transaction.
             raise RuntimeError("an edited customer could not be read back")
         return Edited(found, HeldValues(place_held is True, held_contacts))
+
+    def _queue_updates(
+        self,
+        connection: Connection,
+        scope: VisibilityScope,
+        customer_id: uuid.UUID,
+        draft: CustomerDraft,
+        before: list[str | None],
+        old_phone: str | None,
+        now: datetime,
+    ) -> None:
+        """An update for each open visit of the customer whose event the edit alters; the times
+        are the visit's own, unchanged by a customer edit, so only the other fields compare."""
+        name, street, postal_code, town, country = before
+        old_address = Address(street=street, postal_code=postal_code, town=town)
+        new_phone = _drafted_phone(draft)
+        changed = []
+        for visit_id, own_address in visits.open_visits_of(connection, scope, customer_id, now):
+            old = event_fields(str(name), own_address, old_address, str(country), old_phone,
+                               now, now)  # fmt: skip
+            new = event_fields(draft.name, own_address, draft.address, draft.country, new_phone,
+                               now, now)  # fmt: skip
+            if old != new:
+                changed.append(visit_id)
+        calendar_events.queue_jobs(connection, changed, JobKind.UPDATE, now)
 
     def likely_duplicates(
         self, scope: VisibilityScope, saved: Customer, held: HeldValues | None
@@ -549,8 +622,11 @@ class CustomerStore:
                 .returning(CustomerRow.id)
             ).scalar_one_or_none()
             if moved is not None:
-                visits.cancel_on_archive(connection, scope, moved, at)
+                cancelled = visits.cancel_on_archive(connection, scope, moved, at)
                 actions.cancel_on_archive(connection, scope, moved, archiver, at)
+                if self._calendar is not None:
+                    # Last, after the history rows: the lock order of ADR-0003-C51.
+                    calendar_events.queue_jobs(connection, cancelled, JobKind.DELETE, at)
             found = _find(connection, scope, customer_id)
             connection.commit()
         return found

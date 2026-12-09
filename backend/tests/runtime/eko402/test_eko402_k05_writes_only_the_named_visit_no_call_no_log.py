@@ -36,7 +36,9 @@ from tests.runtime.eko401.conftest import (
 from tests.runtime.eko401.test_eko401_k07_writes_only_the_visit_no_call_no_value_in_logs import (
     Outbound,
     every_row_but_visits,
+    every_row_but_visits_and_their_jobs,
     outbound,
+    rows_not_a_visits_own,
 )
 from tests.runtime.eko402.conftest import DAY, cancel, change_body, edit, reschedule, times_body
 from tests.runtime.eko406.conftest import plant_archived
@@ -148,13 +150,16 @@ def every_change(scene: Scene) -> list[Any]:
 
 def test_k05_changes_write_only_the_named_visit(crm: Crm) -> None:
     scene = Scene(crm)
-    customers_before, tables_before = snapshot(crm), every_row_but_visits(crm.pg)
+    customers_before, tables_before = snapshot(crm), every_row_but_visits_and_their_jobs(crm.pg)
+    jobs_before = rows_not_a_visits_own(crm.pg)
     others_before, named_before = scene.others(), raw_visit_row(crm.pg, scene.named)
     assert scene.twin in others_before and "app_session" in tables_before
     answers = every_change(scene)
     assert [r.status_code for r in answers[:3]] == [200, 200, 200]
     assert snapshot(crm) == customers_before
-    assert every_row_but_visits(crm.pg) == tables_before
+    # D-5 on #329: every table but the visit's own event record, job and flag stays byte-equal.
+    assert every_row_but_visits_and_their_jobs(crm.pg) == tables_before
+    assert rows_not_a_visits_own(crm.pg) == jobs_before
     assert scene.others() == others_before
     # Contrast: the named visit's row does change.
     assert raw_visit_row(crm.pg, scene.named) != named_before

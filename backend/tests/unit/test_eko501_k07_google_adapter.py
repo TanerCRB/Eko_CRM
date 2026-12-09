@@ -60,7 +60,14 @@ OPERATIONS: dict[str, Callable[[Any], object]] = {
 }
 
 
-@pytest.mark.parametrize("operation", sorted(OPERATIONS))
+# EKO-5-02 implements create, update, delete and read (C-1 A; D-5 on #329); their behaviour on
+# the wire is proven by `tests/unit/test_eko502_c36_provider_outcomes.py` and
+# `tests/runtime/eko502/`. Only the list stays unfilled until EKO-5-03.
+UNFILLED = ("list_events",)
+FILLED = tuple(sorted(set(OPERATIONS) - set(UNFILLED)))
+
+
+@pytest.mark.parametrize("operation", UNFILLED)
 def test_eko501_k07_google_adapter_event_operations_send_nothing(
     double: gd.Double, operation: str
 ) -> None:
@@ -68,6 +75,20 @@ def test_eko501_k07_google_adapter_event_operations_send_nothing(
     with pytest.raises(NotImplementedError):
         OPERATIONS[operation](provider)
     assert double.requests() == []
+
+
+@pytest.mark.parametrize("operation", FILLED)
+def test_eko501_k07_eko502_fills_in_the_event_operation(double: gd.Double, operation: str) -> None:
+    """Each filled-in operation is now implemented: it reaches the provider (a refresh first) and
+    raises no `NotImplementedError`; a refused refresh stops it before any Calendar request."""
+    from app.integrations.calendar import GrantRefused
+
+    provider = adapter(double)
+    double.refresh_mode = gd.INVALID_GRANT
+    with pytest.raises(GrantRefused):
+        OPERATIONS[operation](provider)
+    assert [r.form.get("refresh_token") for r in double.refreshes()] == ["rt"]
+    assert double.calendar.all() == []
 
 
 def test_eko501_k07_contrast_the_adapter_reaches_the_double(double: gd.Double) -> None:

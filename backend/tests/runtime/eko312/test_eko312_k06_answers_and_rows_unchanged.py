@@ -49,6 +49,7 @@ SHIPPED_TABLES = [
     "alembic_version",
     "app_session",
     "background_job",
+    "calendar_event",
     "calendar_link",
     "calendar_link_transaction",
     "customer",
@@ -58,6 +59,7 @@ SHIPPED_TABLES = [
     "schema_revision_lineage",
     "staff_display_name",
     "visit",
+    "visit_calendar_sync",
     "visit_calendar_transfer",
 ]
 

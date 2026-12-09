@@ -134,5 +134,6 @@ export function visitOn(state: Visit["state"], id: string = VISIT_ID): Visit {
     own_address: null,
     state,
     moved: false,
+    unsynchronised: false,
   };
 }
