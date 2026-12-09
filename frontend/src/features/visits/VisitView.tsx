@@ -20,10 +20,13 @@ type ViewState = { kind: "loading" } | ReadResult;
 // decides on every add (ADR-0003-C45). The notes are read only once the visit itself was read.
 // Mounted with `key={id}`, so another visit starts from a fresh state. A change answered here follows
 // EKO-4-08: the RefusalScope holds its dialog and, once a re-read visit no longer offers the change
-// (or the re-read failed), shows the refusal on the view; a re-read keeps the last visit shown.
+// (or the re-read failed), shows the refusal on the view; a re-read keeps the last visit shown. A
+// failed re-read of a visit once found keeps its notes, with their open edits, mounted (EKO-4-09
+// K-03); a 404 removes them, since the visit is no longer the caller's to read.
 export function VisitView({ id }: { id: string }) {
   const [state, setState] = useState<ViewState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [found, setFound] = useState(false);
   const session = useSession();
 
   useEffect(() => {
@@ -31,6 +34,9 @@ export function VisitView({ id }: { id: string }) {
     void readVisit(id).then((result) => {
       if (current) {
         setState(result);
+        if (result.kind === "found") {
+          setFound(true);
+        }
       }
     });
     return () => {
@@ -68,7 +74,6 @@ export function VisitView({ id }: { id: string }) {
                 setAttempt((count) => count + 1);
               }}
             />
-            <NotesSection owner={{ kind: "visit", visitId: id }} canAdd={holdsRep(session)} />
           </>
         ) : (
           <div className="page-heading">
@@ -78,6 +83,9 @@ export function VisitView({ id }: { id: string }) {
         {state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
         {state.kind === "notFound" ? <p role="alert">{messages.visit.notFound}</p> : null}
         {state.kind === "failed" ? <p role="alert">{messages.visit.readFailed}</p> : null}
+        {state.kind === "found" || (state.kind === "failed" && found) ? (
+          <NotesSection owner={{ kind: "visit", visitId: id }} canAdd={holdsRep(session)} />
+        ) : null}
       </RefusalScope>
     </>
   );
