@@ -2922,3 +2922,14 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   restated with the D-16 clause, ADR-0003-C55) and ADR-0005 (`calendar_event.owner_subject` in the
   reference set, the column categories with `sending_starts_at` and `sending_ends_at` added per
   S-03, ADR-0005-C28).
+
+- [ ] **EKO-5-07** — Retry visit jobs answered with a Google project-level 403 instead of ending them (#357).
+  *Done when:* tests against a Google test double prove: a create, update or deletion answered
+  `403 accessNotConfigured` stays Unsynchronised, is retried on the ADR-0006 cadence and, once the
+  double answers success, is sent with the same event identifier (one event, flag cleared) with no
+  further edit of the visit; the log names the reason; contrast: other 403 reasons and 400 still
+  end the job without holding back the visit's later jobs, and a rate limit is still retried.
+  **Out of scope (explicit):** re-queueing jobs already ended before the change (synthetic data
+  only); an operator screen or notice (P2 Google Calendar screen task); project-level reasons not
+  yet observed; #354 (adoption log identifier, claim-order fairness); changing the cadence.
+  Req: VIS-7. After: EKO-5-02.
