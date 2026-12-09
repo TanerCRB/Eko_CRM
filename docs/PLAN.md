@@ -2783,7 +2783,142 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   on `backend/app/integrations/**` and a `pipeline` row for the K-07 static test) are in this
   documentation PR.
 
-- [ ] **EKO-5-02** — Mirror app visits into the owner's Google Calendar (#329).
+- [x] **EKO-5-02** — Mirror app visits into the owner's Google Calendar (#329).
   *Done when:* tests against a Google test double, through the EKO-5-01 provider interface, prove: create, move and cancel of a visit in the app creates, updates and deletes the event in the owner's primary calendar only, within about 1 minute; event title `Wizyta: <customer>`, location the visit or customer address, description the primary phone, no attendee and no invitation ever sent (contrast: a request carrying an attendee is caught); with no link, or Google unavailable, the visit change is saved, flagged Unsynchronised and synchronised later with the latest data, without a second event; a dated manual check against a real test account is recorded.
   **Out of scope (explicit):** reading changes from Google (EKO-5-03); deletion decision UI (EKO-5-04); link-loss behaviour beyond flagging (EKO-5-01, EKO-5-05); moving events on reassignment (EKO-5-06); the provider interface (EKO-5-01); erasure deletion in Google; the Unsynchronised badge.
   Req: VIS-1, VIS-3, VIS-6, VIS-7, PRH-1. After: EKO-5-01, EKO-4-02.
+  **Done 2026-12-09:** merged in [PR #355](https://github.com/TanerCRB/Eko_CRM/pull/355) as
+  `39dd58b` on 2026-12-09 at 07:36 UTC by the human, from the operator's account (TanerCRB; the
+  repository has one account, so the gate-2 rule "one person" holds); verified at `0ca69f1` (QA's
+  round-0 checkpoint: QA's six contrast tests on the developer checkpoint `cd5db88`; the SHA the
+  round-0 verdicts name), then at `54fe7ac` (fix round 1: QA's five contrast cases on `686cf27`,
+  which is the fix checkpoint `1e0f63f` plus a merge of `main` after EKO-1-42; the production
+  code every evaluator passed); the merged head `4fd477c` adds only cost-register rows after
+  `54fe7ac`. Production change: the visit-job service `backend/app/services/calendar_sync.py`
+  (`VisitJobs`, run by `backend/app/worker.py` in its own thread, polling every 5 s with four
+  slots and a 5-minute lease), the event-record store `backend/app/data/calendar_events.py` with
+  the closed calendar-sync read list (`read_sync_visit`, `end_stopped_jobs`,
+  `queue_unmirrored_visits`), job queueing in the visit and customer write transactions of
+  `backend/app/data/visits.py` and `customers.py`, the held link in
+  `backend/app/data/calendar_links.py`, the event operations of the Google adapter
+  `backend/app/integrations/google/provider.py` (create under a chosen identifier, PATCH with
+  `If-Match`, delete, read; `sendUpdates=none`, `visibility=private`, no attendee; four additive
+  neutral outcomes; usage-limit reasons retried), the required setting
+  `APP_CALENDAR_ENVIRONMENT_ID` in `CalendarSettings`, `unsynchronised` on every visit answer and
+  `held` on the link status, and revision `0016_calendar_event` (expand only: `calendar_event`,
+  `visit_calendar_sync`, the nullable `background_job.position`, the job-kind and link-state CHECKs
+  widened); the SPA's `Visit.unsynchronised`, the link status `held` and the shell-level
+  `HeldNotice` (`frontend/src/features/calendar/HeldNotice.tsx`); `APP_CALENDAR_ENVIRONMENT_ID`
+  in `compose.yaml` for `backend` and `worker` with a required interpolation, and its synthetic
+  development value `eko-dev` in `scripts/dev-env.sh`. Tests: backend
+  `backend/tests/runtime/eko502/` (K-01..K-06 and fix round 1 on real PostgreSQL 18 against the
+  Google test double `backend/tests/support/google_double.py`; QA's `test_eko502_qa_contrasts.py`
+  and `test_eko502_qa_fix1_contrasts.py` among them), `backend/tests/static/test_eko502_*.py`
+  (the ADR-0003-C35 and C55 check, the interface signatures), `backend/tests/unit/test_eko502_*.py`
+  (the neutral outcomes, the usage limits, the environment identifier); frontend
+  `frontend/tests/features/calendar/held-notice.test.tsx` and
+  `frontend/tests/api/visits.eko502-unsynchronised-client.test.ts`; the EKO-5-01 composition test
+  extended by the new setting. Counts: at QA's round 0 the eko502 runtime tests 73 passed, the
+  EKO-5-02 static tests 65 and the frontend calendar and api suites 307; at round 1 the EKO-5-02
+  runtime, unit and static tests 200, the backend default run 3731 and the frontend 1165 after
+  the merge of `main`; CI being the authority. Clarification round 1 (2026-12-07): C-1 A (the
+  provider interface extended additively with four neutral outcomes and `read_event`), C-2 A (an
+  update reads first and writes on the version read; on a Google time change, a cancelled or
+  absent event or a refused version it writes nothing, ends the job and flags the visit) and C-3 A
+  (the relink comparison and the ownership hold deferred to EKO-5-05 / EKO-5-06; a link whose
+  owner has a confirmed event keeps the owner's jobs suspended). Gate 1 (2026-12-07, the human):
+  every recommended option, decisions D-1..D-4 in the Issue body: the draft addendum accepted
+  (Q-A1..Q-A10 A: a closed calendar-sync read list restating ADR-0003-C35, a declared deviation;
+  the flag in `visit_calendar_sync`; the worker flags an unlinked owner's change within 15 s; C-2 A
+  and C-3 A recorded as interim ADR-0006 deviations; the `held_unused` link state answered
+  `held`; polling at least every 10 s for visit jobs; removals not carried out recorded and taken
+  up, the notice deferred; the transfer mark read only as a stop; visits planned before the
+  release queued by the worker), G-1 A (archiving deletes events), G-2 A (the flag is a visit API
+  field only), G-3 A (one dated real-account record), G-4 A (erasure deletion left to the erasure
+  task, the event record written before the first attempt), the Analyst's Q-1..Q-6 A, and D-4
+  (under testing mode an owner's mirroring stops at their first relink after a confirmed event
+  until EKO-5-05 / EKO-5-06, accepted for synthetic data only); the Architect's impact map:
+  REQUIRES A HUMAN DECISION, answered by the draft addendum, with controls ADR-0006-C33..C38,
+  ADR-0003-C55 and ADR-0005-C28 drafted, three declared interim deviations from ADR-0006 and the
+  ADR-0003-C35 restatement declared as a deviation. The scope was locked at fingerprint
+  `0fa699ee` and held at every verified SHA and at gate 2. Implementation decisions (the human,
+  on #329, 2026-12-08): D-5 (developer-backend's hard stop 6: five groups of existing tests
+  adjusted to the decided design, each declared in the PR: the EKO-5-01 adapter's
+  `NotImplementedError` cases, the EKO-4-01 visit field set, the "a visit write touches only the
+  visit table" tests, an SQL rewind order and three upgrade snapshots taken by SQL), D-6 (the
+  event location `street, postal_code town, country`), D-7, D-10 and D-11 (a removal not carried
+  out is retried every 24 hours only; the deviation widened to the notice and the link-time
+  take-up, ending at the P2 Google Calendar screen task and at EKO-5-05 / EKO-5-06), D-8 (the
+  date-dependent EKO-5-01 frontend fixture fixed inside this task; superseded by `main`'s clock
+  freeze of #328 at the merge), D-9 (the held-notice wording), D-12 (the EKO-3-07 K-02 head pin
+  admitting `visit_calendar_sync`), D-13 (an added `type: ignore` replaced by
+  `monkeypatch.setattr`, so `weakening-check` was clean), D-14 (fix round 1 on the Reviewer's
+  R-01..R-05), D-15 (the Invariant Guardian's S-01 and S-02: the read-list wording names the
+  three functions; the migration's lock comment corrected), D-16 (ADR-0003-C35 gains the
+  calendar-sync clause and its static check) and D-17 (S-03 added at gate 3, R-06 and Q-01 moved
+  to #354). Gate 2 (2026-12-09, the human, by merging PR #355): D-18, every remaining developer
+  assumption accepted as written in the PR (backend A-02..A-15: the environment identifier's
+  form, the event identifier's layout with no customer value, the `eko=<environment>:<visit>`
+  marker, the PATCH naming every field with `location: null`, "exists" with this visit's marker
+  confirmed, a `removal_not_carried_out` record counting as confirmed for C-3, the 5 s / 4 slots /
+  5 minutes tuning, the minute counted from the job's creation, an update without a confirmed
+  create retrying the create under the same identifier, a job on a since-cancelled visit ending as
+  done, a refused refresh during a visit job retried, "alters nothing Google holds" judged per
+  field, a first link making waiting jobs due at once, reassignment queuing nothing; frontend
+  A-02..A-04; infrastructure A-01, A-02; backend A-01 and frontend A-01 were D-6 and D-9), and
+  D-19, the K-07 run after the merge. QA ran its round-0 mutations against `cd5db88` and its
+  round-1 mutations against `686cf27`, recorded as EKO-5-02/M-EKO-5-02-01..37 (the Analyst's
+  names) and QA's QA-S1..S5, QA-F1..F5, QA-R01..R05, QA-SC1..SC4 and QA-C35a..c in the mutation
+  register, and returned PROOF HOLDS both times: every mutation that changes behaviour is killed by
+  the final suite; M-EKO-5-02-06 and 06b and the schema mutations QA-S1, S2, S3 and S5 survived the
+  round-0 suite and QA-R02b, QA-R05job and QA-R05state the round-1 suite, each killed by a QA
+  contrast; M-EKO-5-02-18 (first form), QA-F3b, QA-R01d, QA-R01e and QA-R03ver are equivalent and
+  QA-R05token redundant, each argued in QA's reports; M-EKO-5-02-34 (title-match targeting) cannot
+  be expressed, since no lookup operation exists. Verdicts: QA PROOF HOLDS (at `cd5db88`, committed
+  as `0ca69f1`; at `686cf27`, committed as `54fe7ac`; K-07 UNDECIDABLE, Q-01 Low in round 1);
+  Invariant Guardian PASS at `0ca69f1` with S-01 and S-02 (Low) and PASS at `54fe7ac` with S-03
+  (Low: `calendar_event.sending_starts_at` and `sending_ends_at` missing from the draft's schema
+  table, added to the ADR-0005 addendum in this record); Reviewer STOP at `0ca69f1` (R-01 and R-02
+  Medium: a lost update answer taken for a Google change; a backlog pushing a new visit past
+  15 s; R-03..R-05 Low: outcomes escaping a job, `dailyLimitExceeded` ending a job, the serve
+  thread's death), then PASS at `54fe7ac` with R-06 (Low: the adoption log label); Security
+  Auditor PASS at both SHAs with no finding; K-07 UNDECIDABLE for every evaluator, judged by the
+  human. K-07 (2026-12-09, the human, against a Google Cloud project in testing mode with one
+  synthetic consumer Gmail account and a second synthetic inbox, on a composition built from the
+  merge `39dd58b`): create, move and cancel arrived with the decided fields, `private` and no
+  attendee; no mail reached either inbox; a visit saved before the link was sent at the link; with
+  Google refused inside the `worker` container the save did not wait, the visit was flagged,
+  retried at 30 s and 60 s and sent when Google answered; a hand-made twin kept its `etag`
+  throughout; probes showed a taken or deleted chosen identifier refused `409 duplicate`, the
+  marker filtering in `events.list` and a stale `If-Match` refused `412`
+  ([`docs/evidence/EKO-5-02/real-account-2026-12-09.md`](evidence/EKO-5-02/real-account-2026-12-09.md)),
+  so ADR-0006 A-8, A-11, A-15 and A-19 hold for that account and A-9 and A-17 partly hold; the run
+  found F-1: a project without the Calendar API enabled answers `403 accessNotConfigured`, which
+  ends the job for good, and the visit is sent only after a later change (#357). CI: the merged
+  head `4fd477c` completed green on all nine checks of the
+  [`ci` run](https://github.com/TanerCRB/Eko_CRM/actions/runs/48167047821) and `process-ci` on
+  their first attempt, before the merge. Recorded exceptions: none (PR #355 records none, and the
+  exception check was clean at gate 2). Follow-ups: #340 (the visit job queue read within
+  10 seconds) is met by ADR-0006-C33 and `test_eko502_k01_first_attempt_within_15s`, and is left
+  for the human to close; #354 (R-06, the adoption log label, and Q-01, a due retry with no bound
+  while first attempts keep arriving); #357 (F-1). Standing risks, accepted for synthetic data only
+  before go-live: a reassigned visit's event stays in the previous owner's calendar until
+  EKO-5-06; a held link also holds the owner's deletions; a refused deletion carries no notice
+  until the P2 Google Calendar screen; erasure deletion in Google is not built; every shared
+  environment needs its own environment identifier, which nothing checks. Not proven by the task:
+  every Google behaviour except the one K-07 run is proven against the local test double; the
+  15 s and 1-minute bounds were measured on the test host with one worker process, a 2-connection
+  pool and backlogs of 50 to 60 jobs; `SKIP LOCKED` and the lease were not run under two worker
+  processes; a lost PATCH answer was not reproduced against Google; a lost update that changed
+  only text fields is re-sent, not adopted; the thread is not restarted after a `BaseException`;
+  the queue-time-values mutation was emulated in process; the SPA runs in jsdom with typed stubs;
+  the unreachable case against Google was a refused connection in one container, not a host
+  outage or a timeout; sharing hiding a `private` event (A-17) and Google's "duplicate" copying
+  private properties (A-9) were not tried. The draft
+  `docs/architecture/decisions/EKO-5-02-visit-mirroring-adr0006-adr0003-adr0005-addendum-draft-2026-12-07.md`
+  stays as printed, with its `.leftovers-allow` entry; its accepted texts are appended as dated
+  addenda of 2026-12-07 to ADR-0006 (controls ADR-0006-C33..C38, and the K-07 record's status of
+  A-8, A-9, A-11, A-15, A-17 and A-19), ADR-0003 (the calendar-sync read list, ADR-0003-C35
+  restated with the D-16 clause, ADR-0003-C55) and ADR-0005 (`calendar_event.owner_subject` in the
+  reference set, the column categories with `sending_starts_at` and `sending_ends_at` added per
+  S-03, ADR-0005-C28).
