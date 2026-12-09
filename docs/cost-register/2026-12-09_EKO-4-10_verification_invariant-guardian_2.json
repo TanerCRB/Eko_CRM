@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-09",
+  "task": "EKO-4-10",
+  "phase": "verification",
+  "role": "invariant-guardian",
+  "model": "claude-opus-5-5",
+  "invocation": "registered",
+  "roles": "1c81f3eb0904c500c9443cc3b27b7d615e49bf07",
+  "complexity": "Medium",
+  "agentId": "ad445f6f999fa031e",
+  "tokens": 438397,
+  "tokenSplit": {"input": 24, "output": 7486, "cacheWrite": 45022, "cacheRead": 385865},
+  "tokensSource": "transcript",
+  "measured": "record",
+  "toolCalls": 12,
+  "seconds": 133,
+  "fixRound": 0,
+  "reworkCause": "Re-verification after merging origin/main (47 commits: EKO-5-02, EKO-4-09) into the task branch, not a STOP; nobody could have caught it earlier — main moved during verification.",
+  "notes": "invariant-guardian — opus (hard: evaluator, not calibrated lower). PASS at 9538505 (merge head), UNDECIDABLE K-07; the task's frontend diff byte-identical to the audited one."
+}
