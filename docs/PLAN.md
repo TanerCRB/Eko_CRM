@@ -2510,13 +2510,102 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   the SPA reassignment (row 148), the exception EKO-3-13/M07a and the sensitive-paths row for
   `backend/app/data/customers.py` are in this documentation PR.
 
-- [ ] **EKO-4-09** — Keep an unsaved note edit when a sibling action re-reads the note list (#305).
+- [x] **EKO-4-09** — Keep an unsaved note edit when a sibling action re-reads the note list (#305).
   *Done when:* a Vitest test proves that an unsaved edit of a note survives a re-read of the notes
   list caused by another action (a save of another note, a new note added, or a failed re-read of
   the visit on the visit view), or that the user is told before it is dropped (the behavior chosen
   by the Analyst at gate 1); in contrast, a saved edit shows the server's text.
-  **Out of scope (explicit):** server-side drafts, edit-conflict detection, rich text.
+  **Out of scope (explicit):** server-side drafts, edit-conflict detection, rich text; whether the
+  note list stays visible while a re-read is pending (#308, QA F-02 of EKO-4-03); a test of the
+  `useNotes` stale-read guard, out-of-order re-read answers included (#306, R-02 of EKO-4-03);
+  typed note text lost by "Edit customer" or "Hide notes" on the customer view, by leaving or
+  reloading the page, and the add form's own unsaved text (follow-up #349, gate-1 G-3 A) (the last
+  three added from the Issue's Out of scope list at gate 1, 2026-12-08, D-1).
   After EKO-4-03 (Reviewer finding R-01, PR #299).
+  **Done 2026-12-09:** merged in [PR #350](https://github.com/TanerCRB/Eko_CRM/pull/350) as `12c97f5` on 2026-12-09 at 07:35 UTC by the human, from
+  the operator's account (TanerCRB; the repository has one account, so the gate-2 rule "one person"
+  holds); verified at `c69f6f2` (QA's checkpoint of fix round 1, on the fix checkpoint `aadcb0c`, QA's
+  second mutation base), after the first verified commit `3fa05f2` (QA's checkpoint on the developer
+  checkpoint `bd59e70`, QA's first mutation base); the merged head `e0b9a59` adds only two
+  cost-register commits after `c69f6f2`. Production change, frontend only (no API, schema or
+  dependency change): in `frontend/src/features/notes/NotesSection.tsx` the single `editing` id is
+  replaced by a per-note draft map (`ReadonlyMap<noteId, HeldDraft>`) that the section, which stays
+  mounted, holds, so each note's edit is independent (G-2 A), an add no longer closes the open edits
+  and a save closes only its own draft; each new list answer prunes the drafts at render time,
+  before anything of it is shown, through `keptFor` (a listed answer keeps only the ids it lists as
+  the caller's own, a 404 keeps none, a failed read keeps all); a per-opening token taken from a
+  `useRef` counter on each Edit click and checked in `updateOf` and `close` keeps a save's late
+  answer off a later opening of the same note's edit (the R-01 fix); `NoteForm.tsx` takes an
+  optional `held` prop carrying the draft and its updater, and its submit guard also checks `busy`;
+  `frontend/src/features/visits/VisitView.tsx` keeps a `found` flag, so the notes section stays
+  mounted under the failure alert on a failed re-read of a visit that was found, while a 404 still
+  removes it. Tests: `frontend/tests/features/notes/eko409-k01-edit-survives-add.test.tsx` (K-01),
+  `eko409-k02-edit-survives-sibling-save.test.tsx` (K-02),
+  `eko409-k04-server-changed-note.test.tsx` (K-04), `eko409-k05-edit-stays-with-its-note.test.tsx`
+  (K-05), `eko409-k06-unsaved-text-stays-local.test.tsx` (K-06, each of the three triggers),
+  `eko409-assumptions-held-edit.test.tsx` (A-01, A-02, written after the code),
+  `eko409-r01-late-save-after-cancel.test.tsx` (R-01) and
+  `frontend/tests/features/visits/eko409-k03-edit-survives-failed-visit-reread.test.tsx` (K-03),
+  with the helpers `frontend/tests/support/note-edits.tsx`, and QA's
+  `frontend/tests/features/notes/eko409-qa-held-save-submit-guard.test.tsx`,
+  `eko409-qa-k05-twins-after-shift.test.tsx`, `eko409-qa-r01-late-save-after-prune.test.tsx` and
+  `frontend/tests/features/visits/eko409-qa-k03-found-guard.test.tsx`; 47 new tests in twelve
+  files (the developer 35 and 3 for R-01, QA 9); no existing test file changed. Counts: the frontend
+  suite 1043 before the task, 1078 at `bd59e70`, 1084 in 112 files at `3fa05f2`, 1087 at `aadcb0c`
+  and 1090 in 114 files at `c69f6f2`, with `pnpm lint`, `pnpm typecheck` and `pnpm build` green
+  (timeouts of untouched customer form tests under machine load, green when run alone, not counted).
+  Gate 1 (2026-12-08, D-1): G-1 A (an open edit survives a note changed on the server meanwhile:
+  the field keeps the typed text, Save wins, Cancel shows the server's newest text), G-2 A (each
+  note's edit is independent, so a sibling save can happen while another edit is open), G-3 A (typed
+  text lost when the user leaves the notes area, and the add form's own text, out of scope with
+  follow-up #349), G-4 A (an edit dropped because its note is no longer listed, no longer the
+  caller's or answered 404 vanishes without a notice); the three Out of scope lines above added; no
+  deviation; the scope locked at fingerprint `5f85506d`, re-locked after D-1, and held at the
+  verified SHA. Gate 2: the developer's assumptions A-01 (a failed, 500 or network, re-read of the
+  notes list keeps the open edits, hidden while the list shows its failure, back on the next listed
+  answer and pruned by it), A-02 (an open edit's own refusal, the 422 field marking or the 403, 404
+  or failure alert, stays shown after a re-read), A-R01-1 (a save that succeeds after its edit was
+  cancelled or pruned still re-reads the list and shows the "edited" notice) and A-R01-2 (a save
+  that fails after its edit was cancelled or pruned tells the rep nothing) accepted by the human on
+  2026-12-09, after the merge, and written into the criteria of #305 as gate-2 amendment lines
+  (fingerprint `53db854e`). QA ran 29 mutations, EKO-4-09/M-01..M-22 against `bd59e70` and, in fix
+  round 1, M-23..M-29 against `aadcb0c` with re-runs of M-01, M-04, M-05, M-12, M-13, M-14 and M-17
+  on the token rewrite, and returned PROOF HOLDS both times: every mutation is killed by the final
+  suite except M-15 (the render-side `authored_by_caller` check alone removed), which survived as an
+  equivalent mutation, removing both halves together (M-16) being killed; M-08 (the notes rendered
+  after a failed first visit read), M-11 (the edit keyed by the note's text), M-22 (`busy` dropped
+  from the submit guard) and M-28 (the token raised on Cancel instead of per opening) survived the
+  developer's suite and are killed only by QA's found-guard, twins, submit-guard and prune-path tests;
+  the K-05 (b) runs and the K-03 success and 404 edges pass on the base too, so their proof is
+  M-12, M-13, M-14 and M-16; the storage mutation M-21 is killed by the ADR-0005-C12 grep and the
+  EKO-4-03 note-form storage test, no eko409 test reading storage; the reference M-00 (the three
+  production files put back to the base) fails 27 of the first 35 eko409 tests. Verdicts (product-owner
+  on sonnet, every other role on opus): QA PROOF HOLDS (at `bd59e70`, QA's files committed as
+  `3fa05f2`; at `aadcb0c`, QA's file committed as `c69f6f2`), Invariant Guardian PASS (at `3fa05f2`
+  and at `c69f6f2`, no finding), Reviewer PASS at `3fa05f2` with R-01 (Low: a save still in flight
+  after Cancel landed on the re-opened edit of the same note, clearing its typed text on success
+  and putting a refusal it never earned on failure), fixed in fix round 1 on the human's choice, and
+  PASS at `c69f6f2` with nothing new, Security Auditor PASS at `3fa05f2` (risk class personal-data,
+  no finding; not rerun on the fix, whose diff is an in-memory `useRef` counter only, the Guardian
+  checking rule 5 on it), no item UNDECIDABLE for any evaluator. CI: at the merged head `e0b9a59`
+  all nine required checks completed green before the merge; the release runtime job first failed
+  on the flaky EKO-2-01 K-03 logout test, which failed on `main` too, and passed on its rerun
+  (follow-up #352). Recorded exceptions: EKO-4-09/M-15, recorded on 2026-12-09 after the merge,
+  blocks again 2027-03-09. Follow-ups: #349 (G-3 A), #352 (the flaky logout test); #306 and #308
+  stay open as before. Not proven by this task: a real browser (jsdom with stubbed `fetch` only, K-06
+  reading jsdom's `window.location.href` and `history.state`); a screen reader telling apart several
+  open edit forms that share their accessible names; the K-06 storage half, which rests on the
+  ADR-0005-C12 grep, run by no CI step (the Security Auditor's standing risk), and on the EKO-4-03
+  storage test; M-18 and M-19 caught only on the failed-visit trigger and by the EKO-4-03 test, and
+  an autosave tied to the visit re-read not mutated on its own; the order at the server of two saves
+  from two openings of one note (the last write wins, out of scope); the "edited" notice of A-R01-1
+  (the re-read is checked, the notice is not) and A-R01-2 only as "no alert appears"; the R-01
+  prune-path tests on the visit view only, not the customer view; the `busy` submit guard reachable
+  only through a programmatic submit (the button is disabled while busy); `VisitView`'s `found` flag
+  not cleared on a 404 (harmless, the server authorizes the remounted read; the Security Auditor's
+  standing risk); the EKO-4-08 visit-view integration tests themselves still not mutated; #306 and
+  #308; no backend run (no backend file changed). The qualified capability row of the SPA notes
+  (row 118), the mutation rows and the exception entry are in this documentation PR.
 
 ## EKO-5 — Google Calendar sync
 
