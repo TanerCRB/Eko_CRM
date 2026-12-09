@@ -16,6 +16,18 @@ export interface RequestOptions {
   onUnauthenticated?: "redirect" | "report";
 }
 
+// Page memory only: the full load after a logout ends it, and only a failed logout clears it
+// (EKO-1-43). While it is set, a 401 must not start a login that would replace the load of "/".
+let loggingOut = false;
+
+export function holdLoginRedirects(): void {
+  loggingOut = true;
+}
+
+export function releaseLoginRedirects(): void {
+  loggingOut = false;
+}
+
 // The one way the SPA talks to the API: the browser sends the HttpOnly session cookie itself.
 export async function apiRequest(
   path: `/api/${string}`,
@@ -42,7 +54,7 @@ export async function apiRequest(
     text = undefined;
   }
   if (response.status === 401) {
-    if (onUnauthenticated === "redirect") {
+    if (onUnauthenticated === "redirect" && !loggingOut) {
       redirectToLogin();
     }
     return { kind: "unauthenticated" };
