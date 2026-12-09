@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-08",
+  "task": "EKO-5-02",
+  "phase": "verification",
+  "role": "invariant-guardian",
+  "model": "claude-opus-5-5",
+  "invocation": "registered",
+  "roles": "1c81f3eb0904c500c9443cc3b27b7d615e49bf07",
+  "complexity": "Medium",
+  "agentId": "a1eed4799c0dac2d3",
+  "tokens": 2675941,
+  "tokenSplit": {"input": 28, "output": 11240, "cacheWrite": 222684, "cacheRead": 2441989},
+  "tokensSource": "transcript",
+  "measured": "record",
+  "toolCalls": 13,
+  "seconds": 148,
+  "fixRound": 1,
+  "reworkCause": "Re-verification after the reviewer's STOP at 0ca69f1 (R-01..R-05).",
+  "notes": "invariant-guardian — opus (hard: evaluator). PASS — UNDECIDABLE: K-07 at 54fe7ac; S-01/S-02 closed; low 1 (S-03 sending_* columns missing from the draft schema table). Resumed agent: numbers are the cumulative record minus row 1; seconds from the call's duration. boundary-check: clean (--none, combined with parallel evaluators)."
+}

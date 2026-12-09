@@ -168,5 +168,6 @@ export function visit(): Visit {
     own_address: null,
     state: "held",
     moved: false,
+    unsynchronised: false,
   };
 }

@@ -92,9 +92,11 @@ def test_k05_edge_a_new_visit_answers_exactly_the_documented_fields(
 ) -> None:
     _, rep_a, _, visit_id = scene
     shown = read_visit(rep_a, visit_id).json()
-    # EKO-4-02 adds the Moved flag (gate 1 A-4b A).
+    # EKO-4-02 adds the Moved flag (gate 1 A-4b A); EKO-5-02 the Unsynchronised flag (G-2 A,
+    # D-5 on #329).
     assert sorted(shown) == [
         "customer", "ends_at", "id", "moved", "own_address", "starts_at", "state",
+        "unsynchronised",
     ]  # fmt: skip
 
 

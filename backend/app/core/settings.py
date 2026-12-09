@@ -130,9 +130,14 @@ class AuthSettings(BaseSettings):
         return _decode_key(self.app_session_encryption_key)
 
 
+# EKO-5-02: lower-case letters, digits and hyphens, at most 64; it is part of every event's marker.
+_ENVIRONMENT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+
+
 class CalendarSettings(BaseSettings):
     """`backend` and the worker (EKO-5-01; ADR-0006 *Secrets*, the draft addendum's section 1):
-    the calendar provider's name, its OAuth client and the key its stored tokens are sealed under.
+    the calendar provider's name, its OAuth client and the key its stored tokens are sealed under;
+    since EKO-5-02 also the environment identifier (the EKO-5-02 addendum draft, section 10).
 
     A separate class, not a field of `Settings`: `migrate` never receives these. Every value is
     required, none has a default, and an empty or blank value is refused (ADR-0004-C9, C10), so a
@@ -147,6 +152,9 @@ class CalendarSettings(BaseSettings):
     app_google_oauth_client_secret: SecretStr
     # URL-safe base64 of 32 random bytes (AES-256-GCM); a separate key from the session key.
     app_google_token_encryption_key: SecretStr
+    # Not a secret; differs per environment and stays stable: a change makes every event the
+    # application wrote unrecognised (ADR-0006 *Recognising the application's events*).
+    app_calendar_environment_id: str
 
     @field_validator("app_google_oauth_client_id")
     @classmethod
@@ -167,6 +175,13 @@ class CalendarSettings(BaseSettings):
     def _key_32_bytes(cls, value: SecretStr) -> SecretStr:
         if len(_decode_key(value)) != 32:
             raise ValueError("not 32 bytes")
+        return value
+
+    @field_validator("app_calendar_environment_id")
+    @classmethod
+    def _environment_id(cls, value: str) -> str:
+        if not _ENVIRONMENT_ID.fullmatch(value):
+            raise ValueError("not an environment identifier")
         return value
 
     def token_key(self) -> bytes:

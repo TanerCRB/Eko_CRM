@@ -54,6 +54,7 @@ def test_adr0004_c13_migrate_command_refusal_contrast_upgrade_head_applies(lab: 
         "0013",
         "0014",
         "0015",
+        "0016",
         "t_next",
     }
     assert lab.comparison_dump() != before

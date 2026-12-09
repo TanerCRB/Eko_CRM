@@ -148,6 +148,9 @@ class Visit:
     own_address: str | None
     moved: bool
     cancelled: bool
+    # Whether the visit's change could not yet be carried to its owner's calendar (VIS-7,
+    # glossary *Unsynchronised*); set and cleared only by the worker (EKO-5-02, Q-A3 A).
+    unsynchronised: bool = False
 
 
 @dataclass(frozen=True)

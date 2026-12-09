@@ -25,6 +25,13 @@ The one write that selects visits by their customer is the cancellation an archi
 (EKO-4-06, ADR-0003-C51): a statement that commits nothing, run in the archive's transaction by
 `app.data.customers`, under the archive's customer scope rather than the visit's own owner.
 
+Since EKO-5-02, a store built with a `CalendarQueue` writes, in the transaction of each change
+that alters something the visit's calendar event holds, the event record and its job (a create on
+plan, an update when the times or own address change, a deletion on cancel), through
+`app.data.calendar_events`, after the visit's own row; a change that alters nothing the event holds
+queues nothing. A visit read and list answer the Unsynchronised flag through the visit's own scoped
+statement (the EKO-5-02 addendum draft, section 2). No visit write reads a calendar link.
+
 A period arrives as two instants, already computed from Europe/Warsaw dates by
 `app.domain.warsaw`; no time-zone arithmetic happens in SQL (ADR-0002-C8). Identifiers are UUIDv4
 values generated here, never by the database (ADR-0006). Nothing here reads a clock: the state is
@@ -47,6 +54,8 @@ from sqlalchemy import (
     Text,
     case,
     exists,
+    false,
+    func,
     insert,
     literal_column,
     null,
@@ -55,13 +64,17 @@ from sqlalchemy import (
     true,
     update,
 )
+from sqlalchemy import DateTime as DateTimeType
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import aliased
 
+from app.data import calendar_events
+from app.data.calendar_events import CalendarQueue
 from app.data.database import Database
-from app.data.models import CustomerRow, VisitCalendarTransferRow, VisitRow
+from app.data.models import CustomerRow, VisitCalendarSyncRow, VisitCalendarTransferRow, VisitRow
 from app.data.sessions import StorageUnavailable
+from app.domain.calendar_events import JobKind
 from app.domain.customers import Address
 from app.domain.ownership import AllRecords, OwnCustomer, OwnedBy, VisibilityScope
 from app.domain.visits import (
@@ -135,6 +148,7 @@ def _shown(scope: VisibilityScope, written: bool = False) -> Select[Any]:
             VisitRow.own_address,
             VisitRow.moved,
             VisitRow.cancelled,
+            func.coalesce(VisitCalendarSyncRow.unsynchronised, false()),
             CustomerRow.id,
             *(
                 case((held, column), else_=null())
@@ -149,6 +163,7 @@ def _shown(scope: VisibilityScope, written: bool = False) -> Select[Any]:
             ),
         )
         .join(CustomerRow, CustomerRow.id == VisitRow.customer_id)
+        .outerjoin(VisitCalendarSyncRow, VisitCalendarSyncRow.visit_id == VisitRow.id)
         .where(visit_visible(scope))
     )
 
@@ -165,6 +180,7 @@ def _visit(row: Row[Any]) -> Visit:
         own_address,
         moved,
         cancelled,
+        unsynchronised,
         customer_id,
         name,
         *place,
@@ -177,6 +193,7 @@ def _visit(row: Row[Any]) -> Visit:
         own_address=own_address,
         moved=moved,
         cancelled=cancelled,
+        unsynchronised=bool(unsynchronised),
     )
 
 
@@ -229,30 +246,68 @@ def _customer_visible(scope: VisibilityScope) -> ColumnElement[bool]:
 
 def cancel_on_archive(
     connection: Connection, scope: VisibilityScope, customer_id: uuid.UUID, at: datetime
-) -> None:
+) -> list[uuid.UUID]:
     """In the open transaction of the archive that moved `customer_id` from active to archived,
     `cancelled` set on every visit of that customer not cancelled and ending after `at` (Planned
     at that instant, under way included), whoever owns the visit; nothing else of the row is
     written and nothing is committed here (ADR-0003-C51, Q-C A). The customer is selected under
     the archive's own scope in the same statement, never under the visit's owner (C44 governs only
-    a visit named by identifier)."""
+    a visit named by identifier). The visits it cancelled, for their events' deletions."""
     if at.utcoffset() is None:
         raise ValueError("an instant needs its offset")
-    connection.execute(
-        update(VisitRow)
-        .where(
-            VisitRow.customer_id == customer_id,
-            VisitRow.cancelled.is_(False),
-            VisitRow.ends_at > at,
-            exists().where(CustomerRow.id == VisitRow.customer_id, _customer_visible(scope)),
-        )
-        .values(cancelled=True)
+    return list(
+        connection.execute(
+            update(VisitRow)
+            .where(
+                VisitRow.customer_id == customer_id,
+                VisitRow.cancelled.is_(False),
+                VisitRow.ends_at > at,
+                exists().where(CustomerRow.id == VisitRow.customer_id, _customer_visible(scope)),
+            )
+            .values(cancelled=True)
+            .returning(VisitRow.id)
+        ).scalars()
     )
 
 
+def open_visits_of(
+    connection: Connection, scope: VisibilityScope, customer_id: uuid.UUID, now: datetime
+) -> list[tuple[uuid.UUID, str | None]]:
+    """In a customer change's transaction, the visits of that customer that are neither cancelled
+    nor ended at `now`, with their own address, under the change's customer scope (Q-1 A); for
+    the updates of their events. Reads only; never commits."""
+    rows = connection.execute(
+        select(VisitRow.id, VisitRow.own_address)
+        .where(
+            VisitRow.customer_id == customer_id,
+            VisitRow.cancelled.is_(False),
+            VisitRow.ends_at > now,
+            exists().where(CustomerRow.id == VisitRow.customer_id, _customer_visible(scope)),
+        )
+        .order_by(VisitRow.id)
+    ).all()
+    return [(visit_id, own_address) for visit_id, own_address in rows]
+
+
+# PostgreSQL 18's `RETURNING old.…`: a changed visit's values before its `UPDATE`.
+_OLD_STARTS = literal_column("old.starts_at", DateTimeType(timezone=True))
+_OLD_ENDS = literal_column("old.ends_at", DateTimeType(timezone=True))
+_OLD_OWN_ADDRESS = literal_column("old.own_address", Text)
+
+
 class VisitStore:
-    def __init__(self, database: Database) -> None:
+    def __init__(self, database: Database, calendar: CalendarQueue | None = None) -> None:
         self._engine = database.engine
+        # None for a store that queues no calendar job: tooling that writes no visit for a user
+        # (the restore checks); every store a request uses is built with the queue.
+        self._calendar = calendar
+
+    def _queued_at(self, now: datetime | None) -> datetime | None:
+        if self._calendar is None:
+            return None
+        if now is None or now.utcoffset() is None:
+            raise ValueError("a change that queues a calendar job needs its instant")
+        return now
 
     @contextmanager
     def _connection(self) -> Iterator[Connection]:
@@ -264,7 +319,9 @@ class VisitStore:
             logger.warning("visit storage unavailable: %s", type(exc).__name__)
             raise StorageUnavailable from None
 
-    def create(self, scope: OwnedBy, draft: VisitDraft) -> Visit | NotPlanned:
+    def create(
+        self, scope: OwnedBy, draft: VisitDraft, now: datetime | None = None
+    ) -> Visit | NotPlanned:
         """The visit, owned by the scope's subject, for the customer `draft` names, which the
         same scope must select: another owner's customer is missing whatever its state, and only
         then is an own customer's archived state judged (scope before state). The state is read
@@ -272,7 +329,9 @@ class VisitStore:
         that inserts the visit: a reassignment holding the customer `FOR UPDATE` makes it wait,
         and PostgreSQL then judges the owner again on the committed row, so a visit is never
         stored for a customer that has just moved away (Reviewer R-01 of EKO-3-07). The lock is
-        the one the visit's foreign key takes anyway, so it waits for nothing else."""
+        the one the visit's foreign key takes anyway, so it waits for nothing else. With a calendar
+        queue, the event record and its create are written last, in the same transaction."""
+        queued_at = self._queued_at(now)
         visit_id = new_identifier()
         with self._connection() as connection:
             selected = connection.execute(
@@ -302,6 +361,11 @@ class VisitStore:
                 # The row this transaction inserted, read back under the same scope; raised
                 # before the commit, so leaving the block rolls the insert back.
                 raise RuntimeError("a planned visit could not be read back")
+            if self._calendar is not None and queued_at is not None:
+                event_id = self._calendar.new_event_id(visit_id)
+                calendar_events.record_create(
+                    connection, visit_id, scope.subject, event_id, queued_at
+                )
             connection.commit()
         return found
 
@@ -369,8 +433,9 @@ class VisitStore:
         never written."""
         if now.utcoffset() is None:
             raise ValueError("an instant needs its offset")
+        queued_at = self._queued_at(now)
         with self._connection() as connection:
-            written = connection.execute(
+            row = connection.execute(
                 update(VisitRow)
                 .where(
                     VisitRow.id == visit_id,
@@ -381,35 +446,51 @@ class VisitStore:
                     _ACTIVE_CUSTOMER,
                 )
                 .values(starts_at=times.starts_at, ends_at=times.ends_at, **values)
-                .returning(VisitRow.id)
-            ).scalar_one_or_none()
-            if written is None:
+                .returning(VisitRow.id, _OLD_STARTS, _OLD_ENDS, _OLD_OWN_ADDRESS)
+            ).one_or_none()
+            if row is None:
                 return _unchanged(connection, scope, customer, visit_id, now)
+            written, old_starts, old_ends, old_own_address = row
+            # Only what the event holds counts: the times and, for an edit, the own address.
+            held_changed = (old_starts, old_ends) != (times.starts_at, times.ends_at) or (
+                "own_address" in values and values["own_address"] != old_own_address
+            )
             found = _find(connection, scope, written, written=True)
             if found is None:
                 # The row the scoped UPDATE wrote, read back under the same scope and
                 # transaction; raised before the commit, so leaving the block rolls it back.
                 raise RuntimeError("a changed visit could not be read back")
+            if held_changed and queued_at is not None:
+                calendar_events.queue_jobs(connection, [written], JobKind.UPDATE, queued_at)
             connection.commit()
         return found
 
     def cancel(
-        self, scope: OwnedBy, customer: OwnCustomer | None, visit_id: uuid.UUID
+        self,
+        scope: OwnedBy,
+        customer: OwnCustomer | None,
+        visit_id: uuid.UUID,
+        now: datetime | None = None,
     ) -> Visit | None:
         """The visit cancelled, Planned or Held, its customer archived or not (G-3 A, Q-4 A). One
         already cancelled keeps its row, so a repeat changes nothing (A-7 A); nothing else of the
         row is written, its Moved flag included. `None` for a visit outside the owner scope and
         the customer condition, whatever its state."""
         writable = (VisitRow.id == visit_id, VisitRow.owner_subject == scope.subject)
+        queued_at = self._queued_at(now)
         with self._connection() as connection:
-            connection.execute(
+            cancelled = connection.execute(
                 update(VisitRow)
                 .where(*writable, visit_writable(scope, customer), VisitRow.cancelled.is_(False))
                 .values(cancelled=True)
-            )
+                .returning(VisitRow.id)
+            ).scalar_one_or_none()
             row = connection.execute(
                 _shown(scope, written=True).where(*writable, visit_writable(scope, customer))
             ).first()
+            # A repeated cancel writes nothing, so it queues nothing either.
+            if cancelled is not None and queued_at is not None:
+                calendar_events.queue_jobs(connection, [cancelled], JobKind.DELETE, queued_at)
             connection.commit()
         return None if row is None else _visit(row)
 

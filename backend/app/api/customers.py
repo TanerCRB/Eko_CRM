@@ -40,9 +40,10 @@ from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import ErrorDetails, InitErrorDetails, PydanticCustomError
 
 from app.api.auth import Problem
-from app.api.dependencies import get_clock, get_database
+from app.api.dependencies import get_calendar_queue, get_clock, get_database
 from app.auth.gate import AccessFirstRoute, ManagerFirstRoute, current_caller, manager_caller
 from app.core.clock import Clock
+from app.data.calendar_events import CalendarQueue
 from app.data.customers import CustomerStore
 from app.data.database import Database
 from app.domain import customers as rules
@@ -342,8 +343,11 @@ _REFUSALS: dict[int | str, dict[str, Any]] = {
 }
 
 
-def customer_store(database: Annotated[Database, Depends(get_database)]) -> CustomerStore:
-    return CustomerStore(database)
+def customer_store(
+    database: Annotated[Database, Depends(get_database)],
+    calendar: Annotated[CalendarQueue, Depends(get_calendar_queue)],
+) -> CustomerStore:
+    return CustomerStore(database, calendar)
 
 
 Store = Annotated[CustomerStore, Depends(customer_store)]
@@ -472,10 +476,16 @@ def read_customer(customer_id: UUID, caller: CurrentCaller, store: Store) -> Cus
     responses={**_REFUSALS, 404: {"model": Problem}, 409: {"model": NipTakenProblem}},
 )
 def edit_customer(
-    customer_id: UUID, body: CustomerCreate, caller: CurrentCaller, store: Store
+    customer_id: UUID,
+    body: CustomerCreate,
+    caller: CurrentCaller,
+    store: Store,
+    clock: CurrentClock,
 ) -> CustomerSaved:
     """The whole customer as the body states it (G-6 A); its contacts are replaced (G-5 A)."""
-    return CustomerSaved.saved(service.edit_customer(store, caller, customer_id, body.draft()))
+    return CustomerSaved.saved(
+        service.edit_customer(store, caller, customer_id, body.draft(), clock)
+    )
 
 
 @router.post(

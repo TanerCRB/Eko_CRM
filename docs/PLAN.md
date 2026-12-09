@@ -2693,3 +2693,8 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   `0015`), the mutation rows M-EKO-5-01-01..69 and the sensitive-paths edits (the `secrets` class
   on `backend/app/integrations/**` and a `pipeline` row for the K-07 static test) are in this
   documentation PR.
+
+- [ ] **EKO-5-02** — Mirror app visits into the owner's Google Calendar (#329).
+  *Done when:* tests against a Google test double, through the EKO-5-01 provider interface, prove: create, move and cancel of a visit in the app creates, updates and deletes the event in the owner's primary calendar only, within about 1 minute; event title `Wizyta: <customer>`, location the visit or customer address, description the primary phone, no attendee and no invitation ever sent (contrast: a request carrying an attendee is caught); with no link, or Google unavailable, the visit change is saved, flagged Unsynchronised and synchronised later with the latest data, without a second event; a dated manual check against a real test account is recorded.
+  **Out of scope (explicit):** reading changes from Google (EKO-5-03); deletion decision UI (EKO-5-04); link-loss behaviour beyond flagging (EKO-5-01, EKO-5-05); moving events on reassignment (EKO-5-06); the provider interface (EKO-5-01); erasure deletion in Google; the Unsynchronised badge.
+  Req: VIS-1, VIS-3, VIS-6, VIS-7, PRH-1. After: EKO-5-01, EKO-4-02.

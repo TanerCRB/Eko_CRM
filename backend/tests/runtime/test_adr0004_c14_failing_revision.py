@@ -46,6 +46,7 @@ def test_adr0004_c14_failing_revision(lab: Lab) -> None:
         "0013",
         "0014",
         "0015",
+        "0016",
     }
     assert took < WATCH_SECONDS - 2, "the run outlasted the health watch"
     assert statuses and set(statuses) == {"200"}, statuses
@@ -78,6 +79,7 @@ def test_adr0004_c14_contrast_without_the_failing_statement_both_revisions_apply
         "0013",
         "0014",
         "0015",
+        "0016",
         "t_c14_first",
         "t_c14_second",
     }

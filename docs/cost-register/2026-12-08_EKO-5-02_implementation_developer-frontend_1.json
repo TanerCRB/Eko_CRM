@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-08",
+  "task": "EKO-5-02",
+  "phase": "implementation",
+  "role": "developer-frontend",
+  "model": "claude-opus-5-5",
+  "invocation": "registered",
+  "roles": "1c81f3eb0904c500c9443cc3b27b7d615e49bf07",
+  "complexity": "Medium",
+  "agentId": "a2522e6f1752d6980",
+  "tokens": 4337116,
+  "tokenSplit": {"input": 118, "output": 32698, "cacheWrite": 181362, "cacheRead": 4122938},
+  "tokensSource": "transcript",
+  "measured": "record",
+  "toolCalls": 63,
+  "seconds": 2420,
+  "fixRound": 0,
+  "reworkCause": "",
+  "notes": "developer-frontend — opus (hard: API contract). Covers both rounds of one resumed agent: round 1 contract types and held notice; round 2 the date-independent calendar fixture per D-8 on #329. boundary-check: clean (combined verify with parallel roles, disjoint prefixes)."
+}

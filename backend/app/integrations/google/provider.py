@@ -10,26 +10,37 @@ Nothing here logs a request or response body, a code, `state`, verifier, token o
 Google error: only the HTTP status and Google's error reason code when it is one of the known
 codes (ADR-0006 *Logging*). The access token a refresh returns is dropped at once; it is never
 returned or stored (ADR-0006 *Token storage*). Every call is bounded by the client's timeout.
-The event operations are declared by the interface and filled in by EKO-5-02 and EKO-5-03; here
-they send nothing.
+
+Since EKO-5-02 the event operations create, update, delete and read the event of a visit in the
+grant's primary calendar (ADR-0006 *Event content*, *What is read back*): each first refreshes the
+credential for a short-lived access token, used for that one call and dropped. Every insert, update
+and delete is sent with `sendUpdates=none`, no attendee is ever set, the visibility is `private`,
+and every request asks only for the read-back fields. A path carries the event identifier alone,
+no customer value. `list_events` stays unfilled (EKO-5-03).
 """
 
 import logging
 import re
 import urllib.parse
 from dataclasses import dataclass
+from datetime import date, datetime, time
 from typing import Any
 
 import httpx
 
 from app.core.settings import CalendarSettings
+from app.domain.warsaw import WARSAW
 from app.integrations.calendar import (
     EventContent,
+    EventExists,
+    EventGone,
+    EventRejected,
     EventVersion,
     Grant,
     GrantRefused,
     ProviderEvent,
     ProviderUnavailable,
+    VersionRefused,
 )
 
 logger = logging.getLogger(__name__)
@@ -41,6 +52,24 @@ SCOPE = "https://www.googleapis.com/auth/calendar.events.owned"
 REFUSALS = frozenset({"invalid_grant", "invalid_token"})
 _REASON = re.compile(r"[a-z_]{1,64}")
 _RETRY_AFTER_LIMIT_SECONDS = 24 * 60 * 60
+# ADR-0006 *What is read back*: the only fields any event request asks for.
+READ_BACK_FIELDS = "id,status,start,end,updated,etag,extendedProperties/private"
+# The private extended property that holds the application's marker.
+MARKER_PROPERTY = "eko"
+TIME_ZONE = "Europe/Warsaw"
+# Calendar API error reasons that are a rate limit, retried as such (ADR-0006 *Retry*).
+# Every documented Calendar usage-limit reason, the daily project quota included (R-04).
+RATE_LIMIT_REASONS = frozenset(
+    {"rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "quotaExceeded"}
+)
+# The reason codes that may be logged as received; any other is logged as "unrecognised".
+KNOWN_REASONS = RATE_LIMIT_REASONS | frozenset(
+    {
+        "backendError", "conditionNotMet", "deleted", "duplicate", "forbidden",
+        "forbiddenForNonOrganizer", "invalid", "notFound", "required", "authError",
+        "insufficientPermissions", "timeRangeEmpty", "badRequest",
+    }
+)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -48,6 +77,7 @@ class Endpoints:
     authorization: str = "https://accounts.google.com/o/oauth2/v2/auth"
     exchange_endpoint: str = "https://oauth2.googleapis.com/token"
     revocation: str = "https://oauth2.googleapis.com/revoke"
+    calendar: str = "https://www.googleapis.com/calendar/v3"
 
 
 def http_client() -> httpx.Client:
@@ -59,6 +89,46 @@ def _reason(body: Any) -> str | None:
     if not isinstance(code, str):
         return None
     return code if _REASON.fullmatch(code) else "unrecognised"
+
+
+def _calendar_reason(answer: httpx.Response) -> str:
+    """The Calendar API error's first reason code, if it is a known one; never its message."""
+    try:
+        body = answer.json() if answer.content else None
+    except ValueError:
+        return "none"
+    error = body.get("error") if isinstance(body, dict) else None
+    errors = error.get("errors") if isinstance(error, dict) else None
+    first = errors[0] if isinstance(errors, list) and errors else None
+    reason = first.get("reason") if isinstance(first, dict) else None
+    if not isinstance(reason, str):
+        return "none"
+    return reason if reason in KNOWN_REASONS else "unrecognised"
+
+
+def _wall(instant: datetime) -> dict[str, str]:
+    return {"dateTime": instant.astimezone(WARSAW).isoformat(timespec="seconds"),
+            "timeZone": TIME_ZONE}  # fmt: skip
+
+
+def _instant(value: Any) -> datetime | None:
+    """A read-back `start`/`end` (`dateTime`, or an all-day `date` as its Warsaw midnight) or an
+    RFC 3339 `updated`, as an aware instant; None when absent or not readable."""
+    if isinstance(value, dict):
+        if isinstance(value.get("dateTime"), str):
+            value = value["dateTime"]
+        elif isinstance(value.get("date"), str):
+            try:
+                return datetime.combine(date.fromisoformat(value["date"]), time(), WARSAW)
+            except ValueError:
+                return None
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.utcoffset() is not None else None
 
 
 def _retry_after(answer: httpx.Response) -> float | None:
@@ -182,21 +252,134 @@ class GoogleCalendarProvider:
         # In the body, never the query: a URL may reach a log line.
         self._post(self.endpoints.revocation, {"token": credential}, credentials=False)
 
-    # Events: EKO-5-02 and EKO-5-03 --------------------------------------------------------------
+    # Events: EKO-5-02 (and EKO-5-03) ------------------------------------------------------------
+
+    def _access_token(self, credential: str) -> str:
+        """A short-lived access token for one call; refused and failed refreshes keep their link
+        mapping (`GrantRefused`, `ProviderUnavailable`)."""
+        body = self._post(
+            self.endpoints.exchange_endpoint,
+            {"grant_type": "refresh_token", "refresh_token": credential},
+            credentials=True,
+        )
+        token = body.get("access_token")
+        if not isinstance(token, str) or not token:
+            logger.warning("google refresh answer holds no access token")
+            raise ProviderUnavailable
+        return token
+
+    def _event_url(self, event_id: str | None = None) -> str:
+        base = f"{self.endpoints.calendar}/calendars/primary/events"
+        return base if event_id is None else f"{base}/{urllib.parse.quote(event_id, safe='')}"
+
+    def _call(
+        self,
+        method: str,
+        credential: str,
+        url: str,
+        *,
+        write: bool,
+        body: dict[str, Any] | None = None,
+        version: str | None = None,
+    ) -> httpx.Response:
+        """One Calendar API request: a success answer, or a neutral outcome raised."""
+        token = self._access_token(credential)
+        params = {"sendUpdates": "none"} if write else {}
+        if method != "DELETE":
+            params["fields"] = READ_BACK_FIELDS
+        headers = {"Authorization": f"Bearer {token}"}
+        if version is not None:
+            headers["If-Match"] = version
+        try:
+            answer = self._http.request(method, url, params=params, json=body, headers=headers)
+        except httpx.HTTPError as exc:
+            logger.warning("google calendar unreachable: %s", type(exc).__name__)
+            raise ProviderUnavailable from None
+        if answer.status_code < 300:
+            return answer
+        reason = _calendar_reason(answer)
+        logger.warning("google calendar answered status %s, reason %s", answer.status_code, reason)
+        status = answer.status_code
+        if status == 429 or (status == 403 and reason in RATE_LIMIT_REASONS):
+            raise ProviderUnavailable(_retry_after(answer))
+        if status == 409:
+            raise EventExists
+        if status == 412:
+            raise VersionRefused
+        if status in (404, 410):
+            raise EventGone
+        if status in (400, 403):
+            raise EventRejected
+        raise ProviderUnavailable
+
+    def _fields(self, content: EventContent) -> dict[str, Any]:
+        """Exactly the ADR-0006 *Event content* fields but the identifier; no attendee ever."""
+        fields: dict[str, Any] = {"summary": content.title}
+        if content.location is not None:
+            fields["location"] = content.location
+        fields.update(
+            description=content.description,
+            start=_wall(content.starts_at),
+            end=_wall(content.ends_at),
+            extendedProperties={"private": {MARKER_PROPERTY: content.marker}},
+            visibility="private",
+        )
+        return fields
+
+    def _version(self, answer: httpx.Response, event_id: str) -> EventVersion:
+        body = answer.json() if answer.content else None
+        found = body if isinstance(body, dict) else {}
+        etag, updated = found.get("etag"), _instant(found.get("updated"))
+        if not isinstance(etag, str) or updated is None:
+            logger.warning("google calendar answer holds no version")
+            raise ProviderUnavailable
+        return EventVersion(event_id=event_id, version=etag, updated_at=updated)
 
     def create_event(self, credential: str, event_id: str, content: EventContent) -> EventVersion:
-        raise NotImplementedError("event operations arrive with EKO-5-02")
+        body = {"id": event_id, **self._fields(content)}
+        answer = self._call("POST", credential, self._event_url(), write=True, body=body)
+        return self._version(answer, event_id)
 
     def update_event(
         self, credential: str, event_id: str, content: EventContent, version: str
     ) -> EventVersion:
-        raise NotImplementedError("event operations arrive with EKO-5-02")
+        # A patch that names every field, an absent location as null: a value cleared in the
+        # application is cleared in Google, and a rep's own colour or reminder stays.
+        body = {"location": None, **self._fields(content)}
+        answer = self._call(
+            "PATCH", credential, self._event_url(event_id), write=True, body=body, version=version
+        )
+        return self._version(answer, event_id)
 
     def delete_event(self, credential: str, event_id: str) -> None:
-        raise NotImplementedError("event operations arrive with EKO-5-02")
+        self._call("DELETE", credential, self._event_url(event_id), write=True)
 
     def read_event(self, credential: str, event_id: str) -> ProviderEvent | None:
-        raise NotImplementedError("event operations arrive with EKO-5-03")
+        try:
+            answer = self._call("GET", credential, self._event_url(event_id), write=False)
+        except EventGone:
+            return None
+        body = answer.json() if answer.content else None
+        found = body if isinstance(body, dict) else {}
+        version = self._version(answer, event_id)
+        private = (found.get("extendedProperties") or {}).get("private") or {}
+        marker = private.get(MARKER_PROPERTY) if isinstance(private, dict) else None
+        starts, ends = _instant(found.get("start")), _instant(found.get("end"))
+        cancelled = found.get("status") == "cancelled"
+        if starts is None or ends is None:
+            if not cancelled:
+                logger.warning("google calendar event holds no readable start or end")
+                raise ProviderUnavailable
+            starts = ends = version.updated_at
+        return ProviderEvent(
+            event_id=event_id,
+            version=version.version,
+            starts_at=starts,
+            ends_at=ends,
+            cancelled=cancelled,
+            updated_at=version.updated_at,
+            marker=marker if isinstance(marker, str) else None,
+        )
 
     def list_events(self, credential: str, marker: str) -> list[ProviderEvent]:
         raise NotImplementedError("event operations arrive with EKO-5-03")

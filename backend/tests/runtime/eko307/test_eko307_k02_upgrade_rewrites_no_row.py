@@ -25,11 +25,13 @@ from tests.runtime.eko201.conftest import AppFactory, Browser, FakeClock
 from tests.runtime.eko301.conftest import REP_A, Crm
 from tests.runtime.eko303.conftest import connect_to, new_database, rows_of, run_migrate, versions
 from tests.runtime.eko401.conftest import CORRELATION
+from tests.runtime.upgrade_reference import head_twin
 from tests.support import oidc_stub
 from tests.support.pg_instance import BACKEND, Postgres
 
 pytestmark = pytest.mark.runtime
 
+TWIN = "eko307_k02_side_twin"
 SIDE = "eko307_k02_side"
 NOW = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
 ROWS = {
@@ -141,16 +143,22 @@ def upgraded(
     assert code == 0, output[-2000:]
     assert versions(pg, SIDE) == ["0013"]
     ids = plant(pg)
-    app: FastAPI = make_app(APP_DB_NAME=SIDE)
-    app.state.clock = FakeClock(NOW)
-    rep_a = Crm(app, pg, stub, browser_for).login(REP_A, ["rep"])
+    # The pre-upgrade snapshot, by SQL (D-5 on #329): head code is not run on the old revision.
     rows = {table: rows_of(pg, SIDE, query) for table, query in ROWS.items()}
-    answers = {name: comparable(r) for name, r in reads(rep_a, ids).items()}
-    assert all(a[0] == 200 for a in answers.values()), {k: a[0] for k, a in answers.items()}
     assert rows_of(pg, SIDE, "SELECT to_regclass('visit_calendar_transfer')::text") == [(None,)]
     code, output = run_migrate(pg, SIDE)
     assert code == 0, output[-2000:]
-    assert versions(pg, SIDE) == ["0015"]
+    assert versions(pg, SIDE) == ["0016"]
+    # The reference: the same rows, restored into a database of their own at head.
+    head_twin(pg, TWIN, rows)
+    twin: FastAPI = make_app(APP_DB_NAME=TWIN)
+    twin.state.clock = FakeClock(NOW)
+    reference = Crm(twin, pg, stub, browser_for).login(REP_A, ["rep"])
+    answers = {name: comparable(r) for name, r in reads(reference, ids).items()}
+    assert all(a[0] == 200 for a in answers.values()), {k: a[0] for k, a in answers.items()}
+    app: FastAPI = make_app(APP_DB_NAME=SIDE)
+    app.state.clock = FakeClock(NOW)
+    rep_a = Crm(app, pg, stub, browser_for).login(REP_A, ["rep"])
     yield Upgraded(pg, ids, rows, answers), rep_a
 
 
@@ -179,4 +187,6 @@ def test_k02_the_upgrade_adds_only_the_empty_transfer_storage(
         "SELECT table_name::text FROM information_schema.tables WHERE table_schema = 'public' "
         "AND table_name LIKE 'visit%%' ORDER BY 1",
     )
-    assert tables == [("visit",), ("visit_calendar_transfer",)]
+    # The upgrade runs to head: revision 0016 (EKO-5-02) adds the visit's flag table too.
+    assert tables == [("visit",), ("visit_calendar_sync",), ("visit_calendar_transfer",)]
+    assert rows_of(state.pg, SIDE, "SELECT count(*) FROM visit_calendar_sync") == [(0,)]

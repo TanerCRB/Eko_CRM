@@ -21,6 +21,7 @@ from sqlalchemy import Connection, Delete, delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.data.calendar_events import has_confirmed_event, resume_owner_jobs
 from app.data.database import Database
 from app.data.models import BackgroundJobRow, CalendarLinkRow, CalendarLinkTransactionRow
 from app.data.sessions import StorageUnavailable
@@ -171,18 +172,25 @@ class CalendarLinkStore:
 
     def store(
         self, owner_subject: str, credential: bytes, granted_scope: str, now: datetime
-    ) -> bool:
-        """The caller's one link, made or replaced (relink); False, writing nothing, while an
-        earlier revocation of theirs is unconfirmed (Q-A3 A)."""
-        items = {
-            "token": credential,
-            "granted_scope": granted_scope,
-            "state": LinkState.LINKED.value,
-            "linked_at": now,
-            "last_used_at": None,
-            "lost_at": None,
-        }
+    ) -> LinkState | None:
+        """The caller's one link, made or replaced (relink), and the state it was stored in; None,
+        writing nothing, while an earlier revocation of theirs is unconfirmed (Q-A3 A).
+
+        EKO-5-02 (C-3 A, Q-A5 A): an owner with an event record the provider confirmed gets the
+        link "held unused"; any other owner's link is used at once, and their suspended visit
+        jobs are due at once, in the same transaction. Removals not carried out are retried only
+        every 24 hours, never at a link (D-7 on #329)."""
         with self._connection() as connection:
+            held = connection.execute(select(has_confirmed_event(owner_subject))).scalar_one()
+            state = LinkState.HELD_UNUSED if held else LinkState.LINKED
+            items = {
+                "token": credential,
+                "granted_scope": granted_scope,
+                "state": state.value,
+                "linked_at": now,
+                "last_used_at": None,
+                "lost_at": None,
+            }
             written = connection.execute(
                 upsert(CalendarLinkRow)
                 .values(id=uuid.uuid4(), owner_subject=owner_subject, **items)
@@ -193,8 +201,10 @@ class CalendarLinkStore:
                 )
                 .returning(CalendarLinkRow.id)
             ).one_or_none()
+            if written is not None and state is LinkState.LINKED:
+                resume_owner_jobs(connection, owner_subject, now)
             connection.commit()
-        return written is not None
+        return None if written is None else state
 
     def begin_unlink(
         self, owner_subject: str, first_retry_at: datetime, now: datetime
@@ -410,7 +420,12 @@ class CalendarLinkStore:
 
     def upcoming(self) -> Upcoming:
         with self._connection() as connection:
-            job = connection.execute(select(func.min(BackgroundJobRow.due_at))).scalar_one()
+            # Revocation jobs only: visit jobs (EKO-5-02) have their own reader in the worker.
+            job = connection.execute(
+                select(func.min(BackgroundJobRow.due_at)).where(
+                    BackgroundJobRow.kind == REVOKE_LINK
+                )
+            ).scalar_one()
             created = connection.execute(
                 select(func.min(CalendarLinkTransactionRow.created_at))
             ).scalar_one()

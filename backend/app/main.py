@@ -51,6 +51,7 @@ from app.auth.sessions import Authenticator, Unauthenticated, Unavailable
 from app.core.clock import SystemClock
 from app.core.logs import RequestLine, correlation_id, install_interpreter_hooks
 from app.core.settings import AuthSettings, CalendarSettings, Settings, load_settings
+from app.data.calendar_events import CalendarQueue
 from app.data.database import Database
 from app.data.sessions import SessionStore, StorageUnavailable
 from app.domain.actions import ActionNotFound, TransitionRefused
@@ -456,6 +457,7 @@ def create_app() -> FastAPI:
         app.state.auth = auth
         app.state.calendar_provider = calendar_provider
         app.state.calendar_sealer = Sealer(calendar_settings.token_key())
+        app.state.calendar_queue = CalendarQueue(calendar_settings.app_calendar_environment_id)
         app.include_router(health_router, prefix="/api")
         app.include_router(auth_router, prefix="/api")
         app.include_router(customers_router, prefix="/api")

@@ -43,6 +43,45 @@ SCOPE_PARAMETER = "scope"
 # ADR-0003 addendum of EKO-3-08 (Q-2 A): the closed system-read list, `path:function`. Adding an
 # entry is a gate-1 decision of the task that adds it, on the Architect's impact map.
 SYSTEM_READS = frozenset({"backend/app/data/staff.py:delete_unreferenced_copies"})
+# ADR-0003 addendum of EKO-5-02 (Q-A1 A, ADR-0003-C35 restated): the closed calendar-sync read
+# list, `path:function`. A listed function reads, by one visit named by a job's event record or for
+# the worker's own queueing, only the columns of `CALENDAR_SYNC_COLUMNS`, writes no row of an owned
+# table, takes no scope, and is reached only from the worker's job code. Adding an entry is a
+# gate-1 decision of the task that adds it.
+CALENDAR_SYNC_READS = frozenset(
+    {
+        "backend/app/data/calendar_events.py:read_sync_visit",
+        "backend/app/data/calendar_events.py:end_stopped_jobs",
+        "backend/app/data/calendar_events.py:queue_unmirrored_visits",
+    }
+)
+# The owned columns a calendar-sync function may name: the visit's owner, times, own address and
+# cancelled state, its customer's archived state, name and address (never the voivodeship or
+# county), the primary contact's phone, and the keys that join them.
+CALENDAR_SYNC_COLUMNS = frozenset(
+    {
+        "VisitRow.id", "VisitRow.customer_id", "VisitRow.owner_subject", "VisitRow.starts_at",
+        "VisitRow.ends_at", "VisitRow.own_address", "VisitRow.cancelled",
+        "CustomerRow.id", "CustomerRow.archived_at", "CustomerRow.name", "CustomerRow.street",
+        "CustomerRow.postal_code", "CustomerRow.town", "CustomerRow.country",
+        "CustomerContactRow.customer_id", "CustomerContactRow.kind",
+        "CustomerContactRow.is_primary", "CustomerContactRow.value",
+    }
+)  # fmt: skip
+# D-16 on #329: the list is exactly these three functions. Only the two worker sweeps may read
+# without a by-one-visit filter, and they return a count or identifiers, never a row.
+CALENDAR_SYNC_NAMES = frozenset({"read_sync_visit", "end_stopped_jobs", "queue_unmirrored_visits"})
+WHOLE_TABLE_READS = frozenset({"end_stopped_jobs", "queue_unmirrored_visits"})
+# The names a whole-table read's return annotation may hold: a count, or identifiers.
+IDENTIFIER_RETURNS = frozenset(
+    {"int", "UUID", "uuid", "list", "Sequence", "tuple", "frozenset", "set"}
+)
+# Calls and attributes whose result is a row or a mapping, never a count or an identifier.
+ROW_RESULTS = frozenset(
+    {"first", "one", "one_or_none", "fetchone", "fetchall", "mappings", "_asdict", "_mapping",
+     "dict", "all"}
+)  # fmt: skip
+WRITE_CALLS = frozenset({"insert", "update", "delete"})
 DATA_PREFIX = "backend/app/data/"
 # The model module defines the owned tables; it holds no function that reads or changes them.
 MODELS_MODULE = "backend/app/data/models.py"
@@ -139,10 +178,12 @@ def _scope_parameter(function: ast.FunctionDef | ast.AsyncFunctionDef) -> str | 
 
 
 def unscoped_functions(
-    files: Mapping[str, str], system_reads: frozenset[str] = SYSTEM_READS
+    files: Mapping[str, str],
+    system_reads: frozenset[str] = SYSTEM_READS,
+    calendar_sync_reads: frozenset[str] = CALENDAR_SYNC_READS,
 ) -> list[str]:
     """`path:function: reason` for every function under `data` that reaches an owned table
-    without a required, typed scope parameter and is not on the system-read list."""
+    without a required, typed scope parameter and is on neither closed list."""
     problems = []
     for path, text in sorted(files.items()):
         if not path.startswith(DATA_PREFIX) or not path.endswith(".py") or path == MODELS_MODULE:
@@ -152,7 +193,7 @@ def unscoped_functions(
         for function in _functions(tree):
             if not _names(function) & tainted:
                 continue
-            if f"{path}:{function.name}" in system_reads:
+            if f"{path}:{function.name}" in system_reads | calendar_sync_reads:
                 continue
             reason = _scope_parameter(function)
             if reason is not None:
@@ -361,3 +402,169 @@ def scope_constructions(
             elif isinstance(node, ast.Attribute) and node.attr in SCOPE_VALUES:
                 found.append((path, node.lineno))
     return found
+
+
+# The calendar-sync read list (ADR-0003-C35 as restated by EKO-5-02, Q-A1 A) -----------------------
+
+
+def _aliases(nodes: list[ast.AST]) -> dict[str, str]:
+    """Names bound to an owned model or to `aliased(<owned model>)`, and the model each stands for,
+    so an alias cannot launder a column."""
+    found = {model: model for model in OWNED_MODELS}
+    for node in nodes:
+        for child in ast.walk(node):
+            if not isinstance(child, ast.Assign):
+                continue
+            value = child.value
+            if isinstance(value, ast.Call) and _called(value) == "aliased" and value.args:
+                value = value.args[0]
+            if isinstance(value, ast.Name) and value.id in OWNED_MODELS:
+                for target in child.targets:
+                    if isinstance(target, ast.Name):
+                        found[target.id] = value.id
+    return found
+
+
+def _owned_columns(node: ast.AST, aliases: Mapping[str, str]) -> set[str]:
+    """Every `OwnedModel.column` the node names, through an alias too."""
+    found = set()
+    for child in ast.walk(node):
+        if (
+            isinstance(child, ast.Attribute)
+            and isinstance(child.value, ast.Name)
+            and child.value.id in aliases
+        ):
+            found.add(f"{aliases[child.value.id]}.{child.attr}")
+    return found
+
+
+def _module_closure(tree: ast.Module, start: ast.AST) -> list[ast.AST]:
+    """The node and every module-level binding it names, to a fixed point."""
+    bindings = _module_bindings(tree)
+    seen: dict[str, ast.AST] = {}
+    pending = list(_names(start))
+    while pending:
+        name = pending.pop()
+        if name in seen or name not in bindings:
+            continue
+        seen[name] = bindings[name]
+        pending += list(_names(bindings[name]))
+    return [start, *seen.values()]
+
+
+def _writes_owned(function: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+    for node in ast.walk(function):
+        if isinstance(node, ast.Call) and _called(node) in WRITE_CALLS and node.args:
+            if _names(node.args[0]) & (OWNED_MODELS | _NAMED_TABLES):
+                return f"`{_called(node)}` writes an owned table"
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if re.search(r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+\"?(?:" + _TABLES + r")\b",
+                         node.value, re.IGNORECASE):  # fmt: skip
+                return "raw SQL writes an owned table"
+    return ""
+
+
+def calendar_sync_problems(
+    files: Mapping[str, str], calendar_sync_reads: frozenset[str] = CALENDAR_SYNC_READS
+) -> list[str]:
+    """`path: reason` for a listed function that is missing, writes an owned row, names an owned
+    column outside `CALENDAR_SYNC_COLUMNS`, takes a scope, or that a module under
+    `backend/app/api/` or `backend/app/auth/`, or any module they reach (a service a request
+    reaches), names."""
+    problems = []
+    trees = {
+        path: ast.parse(text)
+        for path, text in sorted(files.items())
+        if path.startswith("backend/app/") and path.endswith(".py")
+    }
+    modules = {_module_name(path): path for path in trees}
+    request_reached: set[str] = set()
+    for start, tree in trees.items():
+        if start.startswith(LAYERS_THAT_MUST_NOT_REACH):
+            request_reached |= {start, *_reached(tree, trees, modules)}
+    for entry in sorted(calendar_sync_reads):
+        path, _, name = entry.partition(":")
+        if path not in trees:
+            problems.append(f"{entry}: the listed module does not exist")
+            continue
+        found = [f for f in _functions(trees[path]) if f.name == name]
+        if not found:
+            problems.append(f"{entry}: the listed function is not defined")
+            continue
+        for function in found:
+            reason = _writes_owned(function)
+            if reason:
+                problems.append(f"{entry}: {reason}")
+            closure = _module_closure(trees[path], function)
+            aliases = _aliases([trees[path], function])
+            named = set().union(*(_owned_columns(n, aliases) for n in closure))
+            for column in sorted(named - CALENDAR_SYNC_COLUMNS):
+                problems.append(f"{entry}: names {column}, outside the calendar-sync columns")
+            if _scope_parameter(function) is None:
+                problems.append(f"{entry}: takes a visibility scope")
+            if name in WHOLE_TABLE_READS:
+                problems += [f"{entry}: {r}" for r in _returns_more_than_identifiers(function)]
+            elif not _filters_by_one_parameter(function):
+                problems.append(f"{entry}: reads without a by-one-visit filter")
+        if name not in CALENDAR_SYNC_NAMES:
+            problems.append(f"{entry}: not one of the three functions the list holds (D-16)")
+        for holder in sorted(request_reached):
+            if holder != path and _names_function(trees[holder], name):
+                problems.append(f"{holder}: a module a request reaches names {name}")
+    return problems
+
+
+def _filters_by_one_parameter(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Whether the function compares an `id` or `visit_id` column for equality with one of its own
+    parameters: the by-one-visit filter of a calendar-sync read (D-16 on #329)."""
+    parameters = {a.arg for a in [*function.args.posonlyargs, *function.args.args,
+                                  *function.args.kwonlyargs]} - {"self", "cls"}  # fmt: skip
+
+    def column(node: ast.AST) -> bool:
+        return isinstance(node, ast.Attribute) and node.attr in ("id", "visit_id")
+
+    def parameter(node: ast.AST) -> bool:
+        return isinstance(node, ast.Name) and node.id in parameters
+
+    for node in ast.walk(function):
+        if isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], ast.Eq):
+            left, right = node.left, node.comparators[0]
+            if (column(left) and parameter(right)) or (column(right) and parameter(left)):
+                return True
+    return False
+
+
+def _returns_more_than_identifiers(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
+    """Why a whole-table read may return more than a count or identifiers: its return annotation
+    names another type, or a returned value is a row, a mapping or a tuple (D-16 on #329)."""
+    found = []
+    if function.returns is None:
+        found.append("no return annotation")
+    else:
+        names = {n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(function.returns)
+                 if isinstance(n, ast.Name | ast.Attribute)}  # fmt: skip
+        other = sorted(names - IDENTIFIER_RETURNS)
+        if other:
+            found.append(f"its return annotation names {', '.join(other)}")
+    for node in ast.walk(function):
+        if not isinstance(node, ast.Return) or node.value is None:
+            continue
+        for part in ast.walk(node.value):
+            if isinstance(part, ast.Dict | ast.Tuple):
+                found.append("it returns a mapping or a tuple")
+            elif isinstance(part, ast.Call) and _called(part) in ROW_RESULTS:
+                if not _after_scalars(part):
+                    found.append(f"it returns the result of `{_called(part)}`")
+            elif isinstance(part, ast.Attribute) and part.attr == "_mapping":
+                found.append(f"it returns `{part.attr}`")
+    return found
+
+
+def _after_scalars(call: ast.Call) -> bool:
+    """Whether the call is taken on a `.scalars()` result: one column, so identifiers or a count."""
+    receiver = call.func.value if isinstance(call.func, ast.Attribute) else None
+    while isinstance(receiver, ast.Call | ast.Attribute):
+        if isinstance(receiver, ast.Call) and _called(receiver) == "scalars":
+            return True
+        receiver = receiver.func if isinstance(receiver, ast.Call) else receiver.value
+    return False
