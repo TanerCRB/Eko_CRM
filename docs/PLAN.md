@@ -2607,15 +2607,134 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   #308; no backend run (no backend file changed). The qualified capability row of the SPA notes
   (row 118), the mutation rows and the exception entry are in this documentation PR.
 
-- [ ] **EKO-4-10** — Make "Mój dzień" the day view P2 designed (#345).
-  *Done when:* My day shows P2's two-column day layout (agenda about 1.8:1 against the second
-  column, stacked on narrow screens), the next-visit card carries the field-lines motif, and the
-  five-day date strip's days carry visit-count dots; the start-screen and second-column questions
-  are settled at gate 1 of #345.
-  **Out of scope (explicit):** the app shell and navigation (EKO-1-42), the customer sheet and
-  table (#346), the follow-ups board and week tiles (#347), shared control styling (#348), any API
-  change.
+- [x] **EKO-4-10** — Make "Mój dzień" the day view P2 designed (#345).
+  *Done when:* frontend tests prove: My day shows the agenda and a second column side by side
+  (about 1.8:1) and stacked below the breakpoint; each strip day shows up to four dots for its
+  non-cancelled visit count, none for zero, none while the count is unknown, hidden from assistive
+  technology with the count still announced; the next-visit card carries the field-lines motif as
+  a decorative image with content and actions unchanged; `/` is still Pulpit, not redirected, with
+  the sidebar's six items and the reminders area unchanged; the second column is read-only and
+  shows the entries the reminders read returns for the caller (owned or authored), in the server's
+  order, Overdue marked by the server, with a "Wszystkie zadania" link to `/zadania`, the same
+  entries as the reminders from one read, no complete button; no API call added, EKO-4-01,
+  EKO-4-02 and EKO-4-05 tests pass unmodified.
+  **Out of scope (explicit):** My day as the landing screen and the Pulpit heading (until the
+  dashboard task, DSH); complete button, future-dated actions, P2's three-entry cap and "Otwarte:
+  N" count in the second column (#347 or later); shell (#344); customer sheet/table (#346);
+  follow-ups board and week tiles (#347); shared controls styling (#348); Google Calendar status
+  panel and decision banner on My day (EKO-5); P2 demo material; any API change; accessibility
+  audit; the strip's visible count text, kept next to the dots where P2 shows dots only (until a
+  later task drops it and amends the EKO-4-01 tests that pin it).
   After EKO-4-01, EKO-4-05 and EKO-1-42 (P2 design review, package 2).
+  **Done 2026-12-09:** merged in [PR #358](https://github.com/TanerCRB/Eko_CRM/pull/358) as `09d70f1` on 2026-12-09 at 21:40 UTC by the human, from
+  the operator's account (TanerCRB; the repository has one account, so the gate-2 rule "one person"
+  holds); verified at `6bf8a5f` (QA's checkpoint of the tests for the assumptions accepted at gate 2,
+  `2697bea`, with one of its test files renamed), after the first verified commit `abd7c71` (QA's
+  checkpoint on the developer checkpoint `7d20c55`, QA's first mutation base) and the re-verified
+  merge `9538505`, which brings `origin/main` (EKO-5-02, EKO-4-09) into the task branch, its only
+  conflict, `docs/PLAN.md`, resolved by keeping both entries unchanged on the human's choice, and
+  the task's frontend diff byte-identical to the one verified at `abd7c71`; the merged head
+  `213e8db` adds only two cost-register commits after `6bf8a5f`. This entry's *Done when* and
+  *Out of scope* lines are rewritten from the Issue's proposed entry, approved at gate 1, which the
+  reservation predated; the last *Out of scope* item is taken from the Issue's own list. Production
+  change, frontend only (no API, schema or dependency change, and `App.tsx` and `mount.tsx`
+  untouched): `frontend/src/features/visits/MyDay.tsx` puts the agenda section and a new second
+  column in one container, which carries the `my-day-columns` class only when the session has a
+  reminders read (G-5 A, A-06), the agenda first; `frontend/src/styles/visits.css` gives that
+  container two tracks, `minmax(0, 1.8fr) minmax(290px, 1fr)`, at the top level, P2's step
+  `minmax(0, 1.45fr) minmax(270px, 1fr)` with a 20px gap and the dots hidden under
+  `max-width: 1200px` (G-3 A), and one track under `max-width: 1000px` (G-1 A), placed after the
+  1200px rule; `frontend/src/components/DateStrip.tsx` shows at most four dots per day (G-2 A) in
+  an `aria-hidden` span between the day label and the kept count text, from the non-Cancelled counts
+  My day already holds and none while the count is unknown, the button's name and description
+  unchanged; the next-visit card carries the bundled `frontend/src/assets/field-lines.svg` as an
+  `<img alt="">` layered behind its content (`isolation: isolate` on the card, `z-index: -1` and
+  `pointer-events: none` on the image); the column, `frontend/src/features/actions/FollowUpColumn.tsx`,
+  headed "Sprawy do załatwienia", renders the session-wide reminders answer from `useReminders()`
+  through `RemindersEntries.tsx`, extracted from `RemindersArea.tsx` so that Pulpit and the column
+  share one rendering of the loading, failed, empty and listed states, with no number of its own
+  (G-4 A), no control and one link, "Wszystkie zadania", to `/zadania`; `frontend/src/i18n/pl.ts`
+  adds `reminders.columnTitle` and `reminders.allFollowUps`. Tests:
+  `frontend/tests/features/visits/eko410-k01-two-columns.test.tsx` (K-01),
+  `eko410-k02-strip-dots.test.tsx` (K-02), `eko410-k03-next-visit-flourish.test.tsx` (K-03),
+  `eko410-k05-follow-up-column.test.tsx` (K-05), `eko410-k06-column-read-only.test.tsx` (K-06 (a))
+  and `frontend/tests/eko410-k04-start-screen.test.tsx` (K-04), with the CSSOM helper
+  `frontend/tests/support/cssom.ts`; QA's `frontend/tests/features/visits/eko410-qa-k02-dots-unknown-after-answer.test.tsx`
+  and `eko410-qa-k05-no-own-count.test.tsx`; after gate 2, QA's
+  `eko410-qa-a01-a02-column-text.test.tsx`, `eko410-qa-a03-a04-dots-colour-order.test.tsx`,
+  `eko410-qa-a05-flourish-layers.test.tsx` and `eko410-qa-a06-a07-layout-panel.test.tsx` (same
+  directory); K-06 (b) is held by the unmodified `frontend/tests/eko142-k06-no-new-requests.test.tsx`.
+  65 new tests in twelve files (the developer 49 in six, QA 2 in two before gate 2 and 14 in four
+  after it); no existing test file changed. Counts: the frontend suite 1150 tests in 112 files
+  before the task, 1199 in 118 at `7d20c55`, 1201 in 120 at `abd7c71`, 1263 in 134 after the merge
+  of `main` at `9538505` and 1277 in 138 with the assumption tests, with `pnpm lint`,
+  `pnpm typecheck` and `pnpm build` green at `9538505` (intermittent `findBy` timeouts of untouched
+  tests of other screens under machine load, a different set each run and green when run alone, not
+  counted; no EKO-4-10 test failed). Gate 1 (2026-12-08): the Product Owner's
+  clarifications C-1 A (`/` stays Pulpit, with no redirect and the reminders area where it is) and
+  C-2 A (the second column in scope, read-only, with no complete button), and G-1 A (the columns
+  stack at 1000px and narrower, the value P2's CSS implements), G-2 A (at most four dots), G-3 A
+  (P2's ≤1200px step carried: a 1.45:1 split and the dots hidden, the kept count text carrying the
+  number at every width), G-4 A (the column shows no number of its own), G-5 A (no column for a
+  session without a reminders read, an administrator-only one); the Architect's impact map: fits
+  within the architecture, no deviation and no new decision, no fast lane (`frontend/src/**`
+  carries the personal-data class); the scope locked at fingerprint `9ca3c6e1`. Gate 2
+  (2026-12-09, before the merge): K-07 (the screen at real widths against
+  `docs/prototype/P2/screenshots/desktop.png`) accepted by the human after looking at the running
+  development profile of the branch with a synthetic rep account, no screenshot attached; the
+  Reviewer's R-01 (Low: the next-visit card's new `overflow: hidden` clips a long unbroken customer
+  name or address without any sign) not fixed in this PR, follow-up #361; the developer's
+  assumptions A-01 (the column's intro is the reminders intro "Twoje zadania z terminem na dziś i
+  zaległe.", not P2's "Kolejne kroki po spotkaniu."), A-02 (the column's list is labelled with the
+  column's title, the Pulpit list keeping "Przypomnienia"), A-03 (the dots use `--color-muted`, and
+  `--color-leaf` on the selected day, `tokens.css` unchanged), A-04 (the dots sit between the day
+  label and the kept count text), A-05 (the flourish is an `<img alt="">` behind the card's content
+  with `pointer-events: none`), A-06 (with no column the agenda's wrapper carries no grid class) and
+  A-07 (the column uses P2's panel values, a 12px radius, 22px padding and a 17px heading, and the
+  ≤1200px step P2's 20px gap) accepted and written into the criteria of #345 as gate-2 amendment
+  lines (fingerprint `e25c881c`), and each given a QA test before the merge. QA ran 36 mutations,
+  EKO-4-10/M1..M36, against `7d20c55`, with two sensitivity probes of the CSSOM helper (H1, H2), and
+  returned PROOF HOLDS: every mutation is killed by the final suite; M12 (the strip's dots carried
+  over from an earlier answer while the new count is unknown) and M36 (a labelled count of the
+  column's own, "Do zrobienia: N") survived the developer's suite and are killed only by QA's two
+  tests; M34 (`RemindersProvider` keyed by path in `mount.tsx`) is killed only by the unmodified
+  EKO-1-42 test `eko142-k06-no-new-requests.test.tsx`, the EKO-4-10 files rendering their own
+  provider. After gate 2 QA ran 15 more mutations against `77ad665` on the accepted assumptions
+  (QA's gate-2 M01..M15: the intro text, both list labels, both dot colours, the dots before the
+  label and after the count, the flourish's `pointer-events` and `z-index` and the card's
+  `isolation`, the column class kept with no column, the panel's radius, padding and heading size,
+  and the 1200px gap), all killed by the four assumption test files, and returned PROOF HOLDS again.
+  Verdicts (product-owner on sonnet, every other role on opus): QA PROOF HOLDS (at `7d20c55`, QA's
+  files committed as `abd7c71`; at `77ad665`, QA's files committed as `2697bea`), Invariant Guardian
+  PASS (at `abd7c71`, at the merge `9538505` and over `9538505..6bf8a5f`, tests and cost rows only,
+  no finding), Reviewer PASS at `abd7c71` with R-01 (Low), Security Auditor PASS at `abd7c71` (risk
+  class personal-data, no finding; not rerun on the merge or the assumption tests, which change no
+  production file); K-07 UNDECIDABLE for every evaluator, judged by the human. CI: at the first
+  gate-2 head `77ad665` eight of nine checks passed, the release runtime job failing
+  `test_k03_anonymous_deep_links_login_without_google_reload_and_logout`, which failed the same way
+  on `main` at `12c97f5` (the flaky EKO-2-01 K-03 logout test, #352); at the merged head `213e8db`
+  all nine required checks completed green before the merge. Recorded exceptions: none.
+  Follow-ups: #361 (R-01); #352 stays open as before. Not proven by this task: the layout at real
+  widths, which the tests hold only as CSSOM rules (jsdom computes no layout and evaluates no width
+  media query: the tests show the rules exist at the top level and under `max-width: 1200px` and
+  `max-width: 1000px`, match the rendered elements and win by source order, not the cascade, so a
+  more specific rule elsewhere overriding `.my-day-columns` would go unseen), the real 1.8:1 and
+  1.45:1 widths, the stacking at 1000px but not at 1001px, the dots hidden at ≤1200px, the
+  flourish's place behind the card's actions, its click-through and text contrast over it, the dot
+  colours and the panel's look all resting on the human's look at K-07; the A-03 selected-day test
+  takes the last matching rule in document order, not the more specific one, and the A-07 tests pin
+  literal values, so a move to an equal token would turn them red; the flourish's static image
+  request is not recorded by the `fetch` stubs (the limit of the My day row), its source checked
+  only as neither a `data:` URI nor an absolute URL; M34 caught only by the EKO-1-42 test, so a
+  weakened `eko142-k06-no-new-requests.test.tsx` would lose it; K-06 (c) and (d), no existing test
+  changed and no `frontend/src/api/**` or `backend/**` file changed, rest on the weakening and scope
+  checks in `scripts/`; the server's reminders rules (future-dated, Done, Cancelled and other users'
+  actions left out) are not proven again here and rest on the EKO-4-05 backend tests; the
+  `aria-hidden` variant of the K-03 flourish and a manager-only redirect were not mutated, and no
+  Stryker baseline exists in `frontend/`; text clipped on the card (R-01, #361); jsdom with typed
+  stubs, not the running backend; no backend run (no backend file changed). The new capability row
+  of My day's P2 day view, the qualified My day and reminders rows (rows 100 and 139) and the
+  mutation rows are in this documentation PR.
 
 ## EKO-5 — Google Calendar sync
 
