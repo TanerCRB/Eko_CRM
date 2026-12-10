@@ -62,8 +62,10 @@ TIME_ZONE = "Europe/Warsaw"
 RATE_LIMIT_REASONS = frozenset(
     {"rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "quotaExceeded"}
 )
+# The project has no Calendar API (EKO-5-07; C-2 A: the observed reason only): retried, not ended.
+PROJECT_LEVEL_REASONS = frozenset({"accessNotConfigured"})
 # The reason codes that may be logged as received; any other is logged as "unrecognised".
-KNOWN_REASONS = RATE_LIMIT_REASONS | frozenset(
+KNOWN_REASONS = RATE_LIMIT_REASONS | PROJECT_LEVEL_REASONS | frozenset(
     {
         "backendError", "conditionNotMet", "deleted", "duplicate", "forbidden",
         "forbiddenForNonOrganizer", "invalid", "notFound", "required", "authError",
@@ -302,6 +304,9 @@ class GoogleCalendarProvider:
         status = answer.status_code
         if status == 429 or (status == 403 and reason in RATE_LIMIT_REASONS):
             raise ProviderUnavailable(_retry_after(answer))
+        if status == 403 and reason in PROJECT_LEVEL_REASONS:
+            # G-1 A: no `Retry-After` is honoured here; the cadence alone applies.
+            raise ProviderUnavailable
         if status == 409:
             raise EventExists
         if status == 412:
