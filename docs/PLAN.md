@@ -3061,7 +3061,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   reference set, the column categories with `sending_starts_at` and `sending_ends_at` added per
   S-03, ADR-0005-C28).
 
-- [ ] **EKO-5-07** — Retry visit jobs answered with a Google project-level 403 instead of ending them (#357).
+- [x] **EKO-5-07** — Retry visit jobs answered with a Google project-level 403 instead of ending them (#357).
   *Done when:* tests against a Google test double prove: a create, update or deletion answered
   `403 accessNotConfigured` stays Unsynchronised, is retried on the ADR-0006 cadence and, once the
   double answers success, is sent with the same event identifier (one event, flag cleared) with no
@@ -3071,3 +3071,36 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   only); an operator screen or notice (P2 Google Calendar screen task); project-level reasons not
   yet observed; #354 (adoption log identifier, claim-order fairness); changing the cadence.
   Req: VIS-7. After: EKO-5-02.
+  **Done 2026-12-10:** merged in [PR #360](https://github.com/TanerCRB/Eko_CRM/pull/360) as
+  `08dec77471ebce22717e4f330a43c49b9cb04bc9` by the human on 2026-12-10; verified at
+  `9a143ce4b68923eb407ab4562313245dafd9e388` (the PR head
+  `291ae8f59dcebc940a710668df15b68df9c9dd5e` differs from it only by cost-register rows), with
+  every required check green at the head, both runtime jobs included (the composition job after one
+  rerun: its first attempt failed only
+  `test_eko201_k03_shell_browser.py::test_k03_anonymous_deep_links_login_without_google_reload_and_logout`,
+  the logout race fixed by EKO-1-43, while all 27 eko507 tests passed in both jobs). The Google
+  adapter maps a `403` whose reason is exactly `accessNotConfigured`, on event operations only, to
+  the existing unavailable-provider outcome, so the worker retries the job on the ADR-0006 cadence
+  with no bound while the link works, keeps the create's event identifier and records no removal as
+  not carried out; the reason joins the known list, so the log names it; no worker, interface,
+  schema or API change (clarifications C-1..C-4 A; gate 1 Q-A1 A, Q-A2 A, G-1 A, OOS-1 A; the
+  ADR-0006 addendum of 2026-12-09 with C19, C25, C36, C37 restated, C39 and A-24). The criteria are
+  held by `backend/tests/runtime/eko507/` (`test_eko507_k01_create_retried_on_cadence.py`,
+  `test_eko507_k02_retried_create_lands.py`, `test_eko507_k03_update_and_delete_retried.py`,
+  `test_eko507_k04_log_names_the_reason.py`, `test_eko507_k05_other_refusals_end_the_job.py`,
+  `test_eko507_k06_no_other_job_held_back.py` and QA's `test_eko507_k06_qa_other_owner_alone.py`)
+  and `backend/tests/static/test_eko507_k07_reason_code_only_in_the_adapter.py`; the EKO-5-02
+  carriers named as contrasts are unchanged. QA's mutations are M-EKO-5-07-01..23 in the mutation
+  register: 22 killed, M-EKO-5-07-17 equivalent. Verdicts: QA PROOF HOLDS at `9eedbfa`; Invariant
+  Guardian PASS, Reviewer PASS (R-01, Low) and Security Auditor PASS (B-01, Low) at `9a143ce`. R-01
+  and B-01 found that the gate-1 cost line understated the traffic of a stuck project; by the
+  human's gate-2 decision the ADR-0006 addendum states it as two Google requests (a token refresh
+  and the call) per stuck job every 15 minutes, linear in the number of stuck jobs, with no code
+  change. At gate 2 the human accepted the developer's assumptions A-01..A-04, amended into the
+  criteria on #357 (scope re-locked, fingerprint `99d5a4cb`); A-01 (revocation-pending and
+  access-lost of a job already retrying) and A-02 (a 403 body with no `errors` key or not JSON)
+  have no test of their own. No exception was recorded. Not proven: Google answering
+  `accessNotConfigured` to get, patch and delete (only an insert was observed); the propagation
+  time after enabling the API; a bound longer than 24 hours; the request volume with many owners;
+  jobs ended by this answer before the change are not re-queued (synthetic data only). Mutation
+  patches: [PR #360](https://github.com/TanerCRB/Eko_CRM/pull/360) description.
