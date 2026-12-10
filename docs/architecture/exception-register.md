@@ -200,3 +200,9 @@ Accepted at gate 2 of EKO-3-13 in [PR #332](https://github.com/TanerCRB/Eko_CRM/
 Recorded for EKO-4-09 in [PR #350](https://github.com/TanerCRB/Eko_CRM/pull/350) (decided by the human on 2026-12-09, after the merge of the same day, the owner and the date given once the PR had merged; recorded in the PR's *Recorded exceptions*); the mutation is EKO-4-09/M-15 of the capability register's mutation table:
 
 - Exception EKO-4-09/M-15 — owner: @TanerCRB — reason: equivalent mutant; the render-side authored_by_caller check in NotesSection never decides anything, because keptFor prunes a draft of a not-own note on the same render (QA and the Reviewer agree; both halves removed together, EKO-4-09/M-16, are killed) — blocks again: 2027-03-09
+
+Recorded for EKO-1-43 in [PR #363](https://github.com/TanerCRB/Eko_CRM/pull/363) (decided by the human on 2026-12-09 in the driving session and recorded on #352: the two weakening findings at the developer checkpoint, R-01 case (2) in fix round 1); the weakening findings are plant strings of the K-06 masking guard, and R-01 case (1) was fixed:
+
+- Exception EKO-1-43/weakening-1 — owner: @TanerCRB — reason: the xfail marker at test_eko143_k06_k07_guards.py:230 is test data of the K-06 masking check and marks no test — blocks again: 2027-06-30
+- Exception EKO-1-43/weakening-2 — owner: @TanerCRB — reason: the pytest.skip call at test_eko143_k06_k07_guards.py:232 is test data of the K-06 masking check and skips no test — blocks again: 2027-06-30
+- Exception EKO-1-43/reviewer-1 — owner: @TanerCRB — reason: after a successful logout whose load of / the user cancels before it commits, the page keeps the latch and later 401s start no login until a manual reload; no browser event reports the cancelled navigation and the server refuses every request — blocks again: 2027-06-30
