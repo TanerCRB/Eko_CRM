@@ -599,7 +599,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   After EKO-4-05.
   **Done 2026-12-08:** merged in [PR #351](https://github.com/TanerCRB/Eko_CRM/pull/351) as `695109909c8a17ee340ff281658785f57dfd8e17` by the human on 2026-12-08; verified at `fb851348197d98fa6da046a848a9eab9f5479e72` (the PR head `40d067c4738ae377b495a900a93662f824553453` differs from it only by cost-register rows), with every required check green at the head, including both runtime jobs and `backend/tests/runtime/test_k01_frontend_shell_browser.py` (six sidebar items; Shift+Tab from the menu button lands on "Kalendarz Google"). This entry is rewritten from the Issue's proposed entry after C-1 A (a sixth item, Kalendarz Google, for `rep` sessions only), which the reservation predated (Reviewer R-02). Gate 1 accepted G-1..G-8 A, C-1 A, C-2 A and C-3 A (three more test files amended under Definition of done 15); the weakening check's finding on `eko405-k06-reminders.test.tsx` went back to the developer, who inlined the assertions instead of recording an exception. The criteria are held by `frontend/tests/eko142-k01-navigation.test.tsx`, `eko142-k02-where-am-i.test.tsx`, `eko142-k03-count-on-zadania.test.tsx`, `eko142-k04-find-customer.test.tsx`, `eko142-k05-profile.test.tsx`, `eko142-k06-no-new-requests.test.tsx`, `eko142-r01-abandoned-find-customer.test.tsx` and QA's `eko142-qa-k02-calendar-without-rep.test.tsx`, `eko142-qa-k05-placeholder-hidden.test.tsx` and `eko142-qa-r01-back-forward.test.tsx` (all under `frontend/tests/`). The Reviewer's R-01 (a "Znajdź klienta" request abandoned before the lazy customer list mounted focused the search on a later arrival) was fixed in fix round 1 by `useSearchFocusExpiry` in `frontend/src/features/customers/searchFocus.ts`. QA's mutations are M-EKO-1-42-01..39 in the mutation register, all killed by the final suite; M-EKO-1-42-32 (the placeholder avatar not hidden) survived the developer's suite and is killed only by QA's placeholder test, and the locale half of K-05 M5 is an equivalent mutation and was not run. At gate 2 the human accepted K-07 (visual fidelity to P2) by their own look at 1280px and at ≤700px, with no screenshots attached, and the developer's assumptions A-01..A-07, amended into the criteria on #344; A-02 (`/klienci/` lands on exactly `/klienci`) has no test. No exception was recorded. Follow-up packages: #345, #346, #347, #348.
 
-- [ ] **EKO-1-43** — Stop logout from sometimes starting the next login from the page the user left (#352).
+- [x] **EKO-1-43** — Stop logout from sometimes starting the next login from the page the user left (#352).
   *Done when:* cause named with evidence; a deterministic test fails before / passes after the
   fix; the K-03 logout test passes in a loop and both runtime jobs are green on the PR head and on
   `main` in consecutive runs; the K-03 assertion `return_to=%2F` after logout is not loosened.
@@ -607,6 +607,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   masking; other runtime flakes (EKO-1-33, EKO-1-34); changing the backend logout contract unless
   the cause requires it (then a gate-1 decision); return-path behavior of expired-session 401s.
   After EKO-2-01.
+  **Done 2026-12-09:** merged in [PR #363](https://github.com/TanerCRB/Eko_CRM/pull/363) as `f2f64bd163395d1ab41b1fad8d323973838bd6ec` by the human on 2026-12-09; verified at `a7a7a5a915f820200e52e9a631d94fe230ea7b14` (QA checkpoint of fix round 1; the PR head `80f1965f51b4ecd5c5f1d5026a486ef5ea4b6763` differs from it only by two cost-register rows), with every required check green at the head, including both runtime jobs. Cause (K-01, accepted by the human after the merge): a shell request in redirect mode that answers 401 after the backend has ended the session calls `redirectToLogin()` (`frontend/src/api/client.ts`), and its navigation cancels `useLogout`'s load of `/`; shown by a forced reproduction with initiator stacks that gives exactly CI's login list, in [`docs/evidence/EKO-1-43/README.md`](evidence/EKO-1-43/README.md) (0 of 20 natural local reproductions; no CI run was instrumented). Fix (gate-1 route A): an in-memory latch in `frontend/src/api/client.ts`, set by `logout()` in `frontend/src/api/auth.ts` before the POST and released only on a failed logout; while it is set a redirect-mode 401 starts no login, and a page restored from the back/forward cache with the latch set is loaded as `/` again (Reviewer R-01, fix round 1). Held by `frontend/tests/features/session/useLogout.eko143-k02-held-401.test.tsx`, `useLogout.eko143-k05-expired-session.test.tsx`, `useLogout.eko143-r01-page-restore.test.tsx` and QA's `useLogout.eko143-qa-latch-release.test.tsx`, `useLogout.eko143-qa-page-restore.test.tsx`, the composed-browser `backend/tests/runtime/test_eko143_k02_logout_held_401.py` (red on the pre-fix tree), and the guards `backend/tests/static/test_eko143_k06_k07_guards.py` and `test_eko143_qa_ci_retry.py`. QA's mutations M-EKO-1-43-01..23 are in the mutation table; M-05, M-08 and M-16 survived the developers' suites and are killed by QA's tests, M-22 is an equivalent mutation. At gate 2 (recorded after the merge): K-03 amended to not applicable (route A); K-04 amended — the planned CI probe loop was dropped, K-04 rests on both runtime jobs green at the PR head and two consecutive green runs on `main`; scope re-locked at `8f21436bd96551cb31ef56e518b7dee48f9a6618`. Developer assumptions A-01..A-06 (backend) and A-01..A-05 (frontend) are in the PR description. Exceptions EKO-1-43/weakening-1, EKO-1-43/weakening-2 and EKO-1-43/reviewer-1 (a cancelled load of `/` after a successful logout). Follow-up: #362 (customer-screen frontend tests time out at 5 s under host load).
 
 ## EKO-2 — Access
 
@@ -3082,3 +3083,47 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   restated with the D-16 clause, ADR-0003-C55) and ADR-0005 (`calendar_event.owner_subject` in the
   reference set, the column categories with `sending_starts_at` and `sending_ends_at` added per
   S-03, ADR-0005-C28).
+
+- [x] **EKO-5-07** — Retry visit jobs answered with a Google project-level 403 instead of ending them (#357).
+  *Done when:* tests against a Google test double prove: a create, update or deletion answered
+  `403 accessNotConfigured` stays Unsynchronised, is retried on the ADR-0006 cadence and, once the
+  double answers success, is sent with the same event identifier (one event, flag cleared) with no
+  further edit of the visit; the log names the reason; contrast: other 403 reasons and 400 still
+  end the job without holding back the visit's later jobs, and a rate limit is still retried.
+  **Out of scope (explicit):** re-queueing jobs already ended before the change (synthetic data
+  only); an operator screen or notice (P2 Google Calendar screen task); project-level reasons not
+  yet observed; #354 (adoption log identifier, claim-order fairness); changing the cadence.
+  Req: VIS-7. After: EKO-5-02.
+  **Done 2026-12-10:** merged in [PR #360](https://github.com/TanerCRB/Eko_CRM/pull/360) as
+  `08dec77471ebce22717e4f330a43c49b9cb04bc9` by the human on 2026-12-10; verified at
+  `9a143ce4b68923eb407ab4562313245dafd9e388` (the PR head
+  `291ae8f59dcebc940a710668df15b68df9c9dd5e` differs from it only by cost-register rows), with
+  every required check green at the head, both runtime jobs included (the composition job after one
+  rerun: its first attempt failed only
+  `test_eko201_k03_shell_browser.py::test_k03_anonymous_deep_links_login_without_google_reload_and_logout`,
+  the logout race fixed by EKO-1-43, while all 27 eko507 tests passed in both jobs). The Google
+  adapter maps a `403` whose reason is exactly `accessNotConfigured`, on event operations only, to
+  the existing unavailable-provider outcome, so the worker retries the job on the ADR-0006 cadence
+  with no bound while the link works, keeps the create's event identifier and records no removal as
+  not carried out; the reason joins the known list, so the log names it; no worker, interface,
+  schema or API change (clarifications C-1..C-4 A; gate 1 Q-A1 A, Q-A2 A, G-1 A, OOS-1 A; the
+  ADR-0006 addendum of 2026-12-09 with C19, C25, C36, C37 restated, C39 and A-24). The criteria are
+  held by `backend/tests/runtime/eko507/` (`test_eko507_k01_create_retried_on_cadence.py`,
+  `test_eko507_k02_retried_create_lands.py`, `test_eko507_k03_update_and_delete_retried.py`,
+  `test_eko507_k04_log_names_the_reason.py`, `test_eko507_k05_other_refusals_end_the_job.py`,
+  `test_eko507_k06_no_other_job_held_back.py` and QA's `test_eko507_k06_qa_other_owner_alone.py`)
+  and `backend/tests/static/test_eko507_k07_reason_code_only_in_the_adapter.py`; the EKO-5-02
+  carriers named as contrasts are unchanged. QA's mutations are M-EKO-5-07-01..23 in the mutation
+  register: 22 killed, M-EKO-5-07-17 equivalent. Verdicts: QA PROOF HOLDS at `9eedbfa`; Invariant
+  Guardian PASS, Reviewer PASS (R-01, Low) and Security Auditor PASS (B-01, Low) at `9a143ce`. R-01
+  and B-01 found that the gate-1 cost line understated the traffic of a stuck project; by the
+  human's gate-2 decision the ADR-0006 addendum states it as two Google requests (a token refresh
+  and the call) per stuck job every 15 minutes, linear in the number of stuck jobs, with no code
+  change. At gate 2 the human accepted the developer's assumptions A-01..A-04, amended into the
+  criteria on #357 (scope re-locked, fingerprint `99d5a4cb`); A-01 (revocation-pending and
+  access-lost of a job already retrying) and A-02 (a 403 body with no `errors` key or not JSON)
+  have no test of their own. No exception was recorded. Not proven: Google answering
+  `accessNotConfigured` to get, patch and delete (only an insert was observed); the propagation
+  time after enabling the API; a bound longer than 24 hours; the request volume with many owners;
+  jobs ended by this answer before the change are not re-queued (synthetic data only). Mutation
+  patches: [PR #360](https://github.com/TanerCRB/Eko_CRM/pull/360) description.

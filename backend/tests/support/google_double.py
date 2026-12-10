@@ -320,6 +320,27 @@ NOT_FOUND = "not_found"  # 404, reason `notFound`
 CONFLICT = "conflict"  # 409, reason `duplicate`
 CHANGED_BEFORE_WRITE = "changed_before_write"  # someone writes the event first: 412 on If-Match
 OPERATIONS = ("insert", "get", "patch", "delete")
+# EKO-5-07: a Google Cloud project without the Calendar API (observed 2026-12-09, F-1), and the
+# test-only refusals its contrasts need; the case twin, the unknown and the empty reason are not
+# Google answers anyone has observed.
+ACCESS_NOT_CONFIGURED = "access_not_configured"  # 403, reason `accessNotConfigured`
+ACCESS_NOT_CONFIGURED_CASE = "access_not_configured_case"  # 403, reason `AccessNotConfigured`
+ACCESS_NOT_CONFIGURED_400 = "access_not_configured_400"  # 400, reason `accessNotConfigured`
+FORBIDDEN_FOR_NON_ORGANIZER = "forbidden_for_non_organizer"  # 403 `forbiddenForNonOrganizer`
+INSUFFICIENT_PERMISSIONS = "insufficient_permissions"  # 403 `insufficientPermissions`
+UNKNOWN_REASON = "someOtherReason"
+UNKNOWN_REASON_403 = "unknown_reason_403"  # 403, reason `someOtherReason`
+NO_REASON_403 = "no_reason_403"  # 403 with an empty `errors` list
+# Mode -> (status, reason); a reason of None answers an empty `errors` list.
+EKO507_REFUSALS: dict[str, tuple[int, str | None]] = {
+    ACCESS_NOT_CONFIGURED: (403, "accessNotConfigured"),
+    ACCESS_NOT_CONFIGURED_CASE: (403, "AccessNotConfigured"),
+    ACCESS_NOT_CONFIGURED_400: (400, "accessNotConfigured"),
+    FORBIDDEN_FOR_NON_ORGANIZER: (403, "forbiddenForNonOrganizer"),
+    INSUFFICIENT_PERMISSIONS: (403, "insufficientPermissions"),
+    UNKNOWN_REASON_403: (403, UNKNOWN_REASON),
+    NO_REASON_403: (403, None),
+}
 
 
 @dataclass
@@ -457,9 +478,10 @@ def _event_answer(event_id: str, stored: StoredEvent) -> dict[str, Any]:
 
 
 def _calendar_error(
-    handler: BaseHTTPRequestHandler, status: int, reason: str, double: Double
+    handler: BaseHTTPRequestHandler, status: int, reason: str | None, double: Double
 ) -> None:
     message = f"{reason}: {double.error_description}"
+    errors = [] if reason is None else [{"domain": "global", "reason": reason, "message": message}]
     _json(
         handler,
         status,
@@ -467,7 +489,7 @@ def _calendar_error(
             "error": {
                 "code": status,
                 "message": message,
-                "errors": [{"domain": "global", "reason": reason, "message": message}],
+                "errors": errors,
             }
         },
         {"Retry-After": double.calendar.retry_after} if double.calendar.retry_after else None,
@@ -526,6 +548,10 @@ def _calendar(handler: BaseHTTPRequestHandler, double: Double, method: str) -> N
     if mode == HANG:
         calendar.holding.set()
         mode = ACCEPT if calendar.release.wait(calendar.hang_seconds) else DROP
+    if mode in EKO507_REFUSALS:
+        status, refused = EKO507_REFUSALS[mode]
+        _calendar_error(handler, status, refused, double)
+        return
     if mode in (
         DROP, SERVER_ERROR, RATE_LIMIT, BAD_REQUEST, FORBIDDEN, RATE_LIMIT_403,
         DAILY_LIMIT_403, USER_RATE_LIMIT_403, QUOTA_403, NOT_FOUND, CONFLICT,
