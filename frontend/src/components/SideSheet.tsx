@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "./icons";
 import { IconButton } from "./IconButton";
+import { layerTakesCloseRequest, SheetLayersContext, type SheetLayers } from "./sheetLayer";
 import "../styles/components.css";
 
 interface SideSheetProps {
@@ -9,9 +10,12 @@ interface SideSheetProps {
   closeLabel: string;
   // The close button.
   onClose: () => void;
-  // Escape, or the browser's close request, while no dialog nested in the sheet is open: the
-  // feature decides whether that closes an inner layer of its own or the sheet.
+  // A keyboard Escape while no dialog nested in the sheet is open: the feature decides whether that
+  // closes an inner layer of its own or the sheet.
   onEscape: () => void;
+  // The browser's close request that is not a keyboard Escape (Android's Back, a CloseWatcher):
+  // `forced` when the browser closes the dialog whatever the page does, so no inner layer can stay.
+  onCloseRequest: (forced: boolean) => void;
   children: ReactNode;
 }
 
@@ -67,8 +71,39 @@ function wrapTab(event: KeyboardEvent<HTMLDialogElement>, sheet: HTMLDialogEleme
 
 // P2's CustomerSheet frame: a modal native dialog flush right, with a close button. Children only;
 // what it shows and what Escape closes is the feature's.
-export function SideSheet({ label, closeLabel, onClose, onEscape, children }: SideSheetProps) {
+export function SideSheet({
+  label,
+  closeLabel,
+  onClose,
+  onEscape,
+  onCloseRequest,
+  children,
+}: SideSheetProps) {
   const sheetRef = useRef<HTMLDialogElement>(null);
+  // Set while an Escape keydown is being handled anywhere on the page, so a `cancel` the browser
+  // sends for it is told apart from a close request with no key (EKO-3-14 D-2).
+  const escapeKey = useRef(false);
+  const [layers] = useState<SheetLayers>(() => new Set());
+
+  useEffect(() => {
+    let reset: ReturnType<typeof setTimeout> | undefined;
+    const seen = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") {
+        return;
+      }
+      escapeKey.current = true;
+      clearTimeout(reset);
+      // The browser sends the key's close request within the keydown's own task.
+      reset = setTimeout(() => {
+        escapeKey.current = false;
+      }, 0);
+    };
+    window.addEventListener("keydown", seen, true);
+    return () => {
+      window.removeEventListener("keydown", seen, true);
+      clearTimeout(reset);
+    };
+  }, []);
 
   // A layout effect, so the dialog is open before any child's mount effect moves focus into it.
   useLayoutEffect(() => {
@@ -108,15 +143,33 @@ export function SideSheet({ label, closeLabel, onClose, onEscape, children }: Si
         if (event.target !== event.currentTarget) {
           return;
         }
+        const key = escapeKey.current;
+        escapeKey.current = false;
+        // An uncancellable close request closes the dialog whatever is prevented here, so the sheet
+        // closes too; an Escape still closes it as the close button does (C-8).
+        if (!event.cancelable) {
+          if (key) {
+            onClose();
+          } else {
+            onCloseRequest(true);
+          }
+          return;
+        }
         event.preventDefault();
-        onEscape();
+        if (key) {
+          onEscape();
+        } else if (!layerTakesCloseRequest(layers)) {
+          onCloseRequest(false);
+        }
       }}
       onKeyDown={keyDown}
     >
       <div className="side-sheet-header">
         <IconButton label={closeLabel} icon={<Icon name="close" />} onClick={onClose} />
       </div>
-      <div className="side-sheet-body">{children}</div>
+      <div className="side-sheet-body">
+        <SheetLayersContext value={layers}>{children}</SheetLayersContext>
+      </div>
     </dialog>
   );
 }

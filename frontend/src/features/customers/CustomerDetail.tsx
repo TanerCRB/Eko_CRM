@@ -34,6 +34,8 @@ interface CustomerDetailProps {
   createdDuplicates: LikelyDuplicate[] | null;
   // Closes the sheet: the close button, or Escape with no inner layer open.
   onClose: () => void;
+  // Closes the sheet on the browser's close request that is not an Escape (EKO-3-14 D-2).
+  onCloseRequest: () => void;
   // A successful edit, archive or restore, so the list behind is read again (EKO-3-14 C-6). Called
   // even when the answer arrives after the sheet closed (C-7).
   onChanged: () => void;
@@ -69,6 +71,7 @@ export function CustomerDetail({
   created,
   createdDuplicates,
   onClose,
+  onCloseRequest,
   onChanged,
 }: CustomerDetailProps) {
   const [state, setState] = useState<DetailState>(() =>
@@ -141,12 +144,22 @@ export function CustomerDetail({
     onClose();
   };
 
+  // A close request closes the same inner layer first, unless the browser closes the dialog anyway.
+  const closeRequest = (forced: boolean) => {
+    if (editing !== null && !forced) {
+      setEditing(null);
+      return;
+    }
+    onCloseRequest();
+  };
+
   return (
     <SideSheet
       label={state.kind === "found" ? state.customer.name : messages.customer.sheetTitle}
       closeLabel={messages.customer.closeSheet}
       onClose={onClose}
       onEscape={escape}
+      onCloseRequest={closeRequest}
     >
       {state.kind === "found" && editing !== null ? (
         <EditCustomer

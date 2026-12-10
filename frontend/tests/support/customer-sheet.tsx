@@ -1,7 +1,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import { App } from "../../src/App";
-import type { ActionReminders } from "../../src/api/actions";
+import type { ActionList, ActionReminders } from "../../src/api/actions";
 import type { Problem, SessionInfo } from "../../src/api/auth";
 import type { LinkState } from "../../src/api/calendarLink";
 import type {
@@ -33,7 +33,7 @@ export const OWNER = { subject: "synthetic-rep-0314", name: "Anna Arkuszowa" };
 // Bodies are typed by the contracts layer, so a contract change breaks these stubs at compile time.
 export type SheetReply =
   | { status: 200 | 201; body: CustomerRecord | CustomerSaved }
-  | { status: 200; body: CustomerList | NoteList | VoivodeshipList }
+  | { status: 200; body: CustomerList | NoteList | ActionList | VoivodeshipList }
   | { status: 422; body: ValidationProblem }
   | { status: 403 | 404 | 409 | 500; body: Problem };
 export type SheetSource = SheetReply | (() => Promise<SheetReply>);

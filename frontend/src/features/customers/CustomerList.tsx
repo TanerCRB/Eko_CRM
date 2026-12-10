@@ -56,6 +56,7 @@ interface CustomerLineProps {
   selectable: boolean;
   checked: boolean;
   onToggle: (id: string) => void;
+  onOpen: (id: string) => void;
 }
 
 // Memoised, so selecting one of up to 500 customers re-renders that row only.
@@ -64,6 +65,7 @@ const CustomerLine = memo(function CustomerLine({
   selectable,
   checked,
   onToggle,
+  onOpen,
 }: CustomerLineProps) {
   return (
     <tr>
@@ -85,6 +87,10 @@ const CustomerLine = memo(function CustomerLine({
           href={customerPath(customer.id)}
           onClick={(event) => {
             followLink(event, customerPath(customer.id));
+            // Prevented only when the click opened the sheet in this document.
+            if (event.defaultPrevented) {
+              onOpen(customer.id);
+            }
           }}
         >
           {customer.name}
@@ -107,6 +113,7 @@ const CustomerLine = memo(function CustomerLine({
 export function CustomerList({
   revision,
   focusAfterClose,
+  onOpen,
 }: {
   // A change of this number reads the list again with the same term, state and owner, and empties
   // the selection (EKO-3-14 C-6).
@@ -114,6 +121,8 @@ export function CustomerList({
   // The customer whose sheet just closed: focus goes to its row's link, or to the heading when it
   // is not a row (C-8). A new object for every close.
   focusAfterClose: { id: string } | null;
+  // A row's link opened that customer's sheet over the list.
+  onOpen: (id: string) => void;
 }) {
   const [state, setState] = useState<ListState>({ kind: "loading" });
   const [input, setInput] = useState("");
@@ -144,19 +153,29 @@ export function CustomerList({
     setRequest((current) => ({ ...current, attempt: current.attempt + 1 }));
   }
 
+  // The close whose focus waits for the list's answer when the list is loading (EKO-3-14 D-4).
+  const focusPending = useRef<{ id: string } | null>(null);
   useEffect(() => {
+    focusPending.current = focusAfterClose;
+  }, [focusAfterClose]);
+  useEffect(() => {
+    const target = focusPending.current;
+    if (target === null || state.kind === "loading") {
+      return;
+    }
+    focusPending.current = null;
     const active = document.activeElement;
     // Only focus lost with the sheet is put back; "Znajdź klienta" has already moved it (EKO-1-42).
     const kept = active !== null && active !== document.body && active.isConnected;
-    if (focusAfterClose === null || kept) {
+    if (kept) {
       return;
     }
     // Found by the id in its address, so of two customers with one name the right row is focused.
-    const href = customerPath(focusAfterClose.id);
+    const href = customerPath(target.id);
     const links = Array.from(regionRef.current?.querySelectorAll("a") ?? []);
     const row = links.find((link) => link.getAttribute("href") === href);
     (row ?? headingRef.current)?.focus();
-  }, [focusAfterClose]);
+  }, [focusAfterClose, state]);
 
   useEffect(() => {
     let current = true;
@@ -432,6 +451,7 @@ export function CustomerList({
                   selectable={manager}
                   checked={selected.has(customer.id)}
                   onToggle={toggle}
+                  onOpen={onOpen}
                 />
               ))}
             </tbody>

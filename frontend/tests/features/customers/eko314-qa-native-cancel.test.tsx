@@ -77,8 +77,24 @@ describe("K-04/K-05 (QA): the native cancel closes only the innermost layer", ()
     rep();
     mountAt("/klienci");
     const dialog = await openFromTable(user);
+    // EKO-3-14 D-2: on a sheet opened from the table this close goes back in history, which
+    // completes on the next popstate; bounded, so a close that never moves fails below.
+    const moved = new Promise<void>((done) => {
+      const timer = setTimeout(done, 1_000);
+      window.addEventListener(
+        "popstate",
+        () => {
+          clearTimeout(timer);
+          done();
+        },
+        { once: true },
+      );
+    });
 
     const prevented = closeRequest(dialog);
+    await act(async () => {
+      await moved;
+    });
 
     expect(prevented).toBe(true);
     expect(screen.queryByRole("dialog")).toBeNull();
