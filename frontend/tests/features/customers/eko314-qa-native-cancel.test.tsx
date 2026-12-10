@@ -64,8 +64,24 @@ describe("K-04/K-05 (QA): the native cancel closes only the innermost layer", ()
     const dialog = await openFromTable(user);
     await user.click(within(dialog).getByRole("button", { name: "Archiwizuj klienta" }));
     const inner = screen.getByRole("dialog", { name: CONFIRMATION });
+    // EKO-3-14 D-2: a sheet that wrongly took this cancel would close by going back in history,
+    // which lands only on the next popstate; so wait for one (bounded) before looking.
+    const moved = new Promise<void>((done) => {
+      const timer = setTimeout(done, 1_000);
+      window.addEventListener(
+        "popstate",
+        () => {
+          clearTimeout(timer);
+          done();
+        },
+        { once: true },
+      );
+    });
 
     closeRequest(inner);
+    await act(async () => {
+      await moved;
+    });
 
     expect(screen.queryByRole("dialog", { name: CONFIRMATION })).toBeNull();
     expect(sheet(NAME)).toBeInTheDocument();
