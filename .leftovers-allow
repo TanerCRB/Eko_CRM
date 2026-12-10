@@ -79,3 +79,6 @@ docs/architecture/decisions/EKO-5-02-visit-mirroring-adr0006-adr0003-adr0005-add
 # EKO-5-07: the ADR-0006 access-not-configured addendum keeps "draft" in its name deliberately -
 # the path is quoted in the gate-1 decision Q-A1 on #357 (human, 2026-12-09); same convention as EKO-5-02.
 docs/architecture/decisions/EKO-5-07-access-not-configured-adr0006-addendum-draft-2026-12-09.md
+# EKO-5-08: the ADR-0006 visit-job fairness addendum keeps "draft" in its name deliberately -
+# the path is quoted in the gate-1 decision Q-A1 on #354 (human, 2026-12-10); same convention as EKO-5-07.
+docs/architecture/decisions/EKO-5-08-visit-job-fairness-adr0006-addendum-draft-2026-12-10.md
