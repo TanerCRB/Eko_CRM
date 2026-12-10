@@ -328,8 +328,8 @@ describe("K-07: in the SPA a rep creates a customer with contacts and sees the s
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    const list = await screen.findByRole("list", { name: "Lista klientów" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    const list = await screen.findByRole("table", { name: "Lista klientów" });
+    expect(within(list).getAllByRole("row").slice(1)).toHaveLength(1);
     expect(screen.queryByText("Nie masz jeszcze klientów")).not.toBeInTheDocument();
 
     await user.click(within(list).getByRole("link", { name: NAME }));
@@ -348,7 +348,7 @@ describe("K-07: in the SPA a rep creates a customer with contacts and sees the s
     });
     render(<App />);
     expect(await screen.findByText("Nie masz jeszcze klientów")).toBeVisible();
-    expect(screen.queryByRole("list", { name: "Lista klientów" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Lista klientów" })).not.toBeInTheDocument();
   });
 
   it("contrast: a list that fails to load is shown as an error, not as an empty list", async () => {
@@ -379,7 +379,7 @@ describe("K-07: in the SPA a rep creates a customer with contacts and sees the s
     await user.click(screen.getByRole("button", { name: "Zapisz klienta" }));
     await screen.findByRole("heading", { level: 1, name: NAME });
     remember();
-    await user.click(screen.getByRole("link", { name: "Wróć do listy klientów" }));
+    await user.click(screen.getByRole("button", { name: "Zamknij kartę klienta" }));
     await user.click(await screen.findByRole("link", { name: NAME }));
     await screen.findByRole("heading", { level: 1, name: NAME });
     remember();
@@ -406,11 +406,12 @@ describe("K-07 assumptions: the customer view's other states", () => {
 
   it("A-03: a path segment that is not a customer id asks the API nothing", async () => {
     window.history.replaceState(null, "", "/klienci/not-an-id");
-    const { calls } = stubCustomerApi({});
+    // EKO-3-14: the sheet opens over the list, which is read once; nothing asks for the id.
+    const { calls } = stubCustomerApi({ [`GET ${CUSTOMERS_URL}`]: listOfOne });
     render(<App />);
     expect(await screen.findByText("Nie znaleziono klienta.")).toBeVisible();
     await waitFor(() => {
-      expect(calls).toEqual([]);
+      expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([`GET ${CUSTOMERS_URL}`]);
     });
   });
 

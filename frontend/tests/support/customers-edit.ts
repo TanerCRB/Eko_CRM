@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { createElement } from "react";
 import { App } from "../../src/App";
-import type { CustomerRecord } from "../../src/api/customers";
+import type { CustomerRecord, CustomerSummary } from "../../src/api/customers";
 import type { VoivodeshipList } from "../../src/api/reference";
 import {
   CUSTOMERS_URL,
@@ -19,6 +19,13 @@ export const CUSTOMER_ID = "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8";
 export const CUSTOMER_URL = `${CUSTOMERS_URL}/${CUSTOMER_ID}`;
 export const ARCHIVE_URL = `${CUSTOMER_URL}/archive`;
 export const RESTORE_URL = `${CUSTOMER_URL}/restore`;
+// The one row the list behind the sheet shows; never the customer the screen opens.
+export const LISTED: CustomerSummary = {
+  id: "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b9",
+  name: "Gospodarstwo z Listy",
+  country: "PL",
+  archived: false,
+};
 export const STORED_NIP = "0".repeat(3) + "5550101";
 export const OTHER_NIP = "0".repeat(3) + "5550202";
 
@@ -51,13 +58,16 @@ export function storedWith(overrides: Partial<CustomerRecord>): CustomerRecord {
   return { ...stored, ...overrides };
 }
 
-// The customer's own screen, read by id, with the register the edit form loads.
+// The customer's own screen, read by id, with the register the edit form loads. Since EKO-3-14 the
+// record opens in a sheet over the list, so the list read is answered too: with another customer,
+// so no row repeats the record's name and no empty-list probe (EKO-3-10) is sent.
 export async function openCustomer(
   record: CustomerRecord,
   routes: Record<string, ReplySource> = {},
 ) {
   window.history.replaceState(null, "", `/klienci/${record.id}`);
   const stub = stubCustomerApi({
+    [`GET ${CUSTOMERS_URL}`]: { status: 200, body: { items: [LISTED] } },
     [`GET ${CUSTOMERS_URL}/${record.id}`]: { status: 200, body: record },
     [`GET ${VOIVODESHIPS_URL}`]: { status: 200, body: register },
     ...routes,

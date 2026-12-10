@@ -11,13 +11,12 @@ import {
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { CustomerSheet, type SheetDetail } from "../../components/CustomerSheet";
+import { SideSheet } from "../../components/SideSheet";
 import { messages } from "../../i18n/pl";
-import { followLink } from "../../routing/location";
 import { CustomerNotes } from "../notes/CustomerNotes";
 import type { CustomerDraft } from "./CustomerForm";
 import { DuplicateWarning } from "./DuplicateWarning";
 import { draftOf, EditCustomer } from "./EditCustomer";
-import { CUSTOMERS_PATH } from "./paths";
 
 type DetailState = { kind: "loading" } | ReadResult;
 
@@ -33,6 +32,11 @@ interface CustomerDetailProps {
   created: CustomerRecord | null;
   // That create answer's warning (EKO-3-09 G-10 A); null when it carried none.
   createdDuplicates: LikelyDuplicate[] | null;
+  // Closes the sheet: the close button, or Escape with no inner layer open.
+  onClose: () => void;
+  // A successful edit, archive or restore, so the list behind is read again (EKO-3-14 C-6). Called
+  // even when the answer arrives after the sheet closed (C-7).
+  onChanged: () => void;
 }
 
 // The stored address and tax ID as the server returned them; voivodeship and county exist only
@@ -58,8 +62,15 @@ function addressDetails(customer: CustomerRecord): SheetDetail[] {
   return details;
 }
 
-// Mounted with `key={id}`, so another customer starts from a fresh state.
-export function CustomerDetail({ id, created, createdDuplicates }: CustomerDetailProps) {
+// The customer's record in the side sheet over the list (EKO-3-14). Mounted with `key={id}`, so
+// another customer starts from a fresh state.
+export function CustomerDetail({
+  id,
+  created,
+  createdDuplicates,
+  onClose,
+  onChanged,
+}: CustomerDetailProps) {
   const [state, setState] = useState<DetailState>(() =>
     created === null ? { kind: "loading" } : { kind: "found", customer: created },
   );
@@ -103,6 +114,7 @@ export function CustomerDetail({ id, created, createdDuplicates }: CustomerDetai
     changeInFlight.current = false;
     setPending(null);
     if (result.kind === "changed" && result.customer.archived === (which === "archive")) {
+      onChanged();
       setState({ kind: "found", customer: result.customer });
       if (which === "archive") {
         setActionsRevision((last) => last + 1);
@@ -119,41 +131,43 @@ export function CustomerDetail({ id, created, createdDuplicates }: CustomerDetai
 
   const draft = state.kind === "found" ? draftOf(state.customer) : null;
 
-  if (state.kind === "found" && editing !== null) {
-    return (
-      <EditCustomer
-        customer={state.customer}
-        draft={editing}
-        onSaved={(customer, likelyDuplicates) => {
-          setState({ kind: "found", customer });
-          setDuplicates(likelyDuplicates);
-          setEditing(null);
-          setNotice({ kind: "status", text: messages.customer.saved });
-        }}
-        onRestored={(customer) => {
-          setState({ kind: "found", customer });
-        }}
-        onCancel={() => {
-          setEditing(null);
-        }}
-      />
-    );
-  }
+  // Escape closes only the innermost layer: the open edit form acts as its "Anuluj" (C-7); the
+  // archive confirmation handles its own Escape before it reaches the sheet.
+  const escape = () => {
+    if (editing !== null) {
+      setEditing(null);
+      return;
+    }
+    onClose();
+  };
 
   return (
-    <>
-      <p>
-        <a
-          className="text-link"
-          href={CUSTOMERS_PATH}
-          onClick={(event) => {
-            followLink(event, CUSTOMERS_PATH);
+    <SideSheet
+      label={state.kind === "found" ? state.customer.name : messages.customer.sheetTitle}
+      closeLabel={messages.customer.closeSheet}
+      onClose={onClose}
+      onEscape={escape}
+    >
+      {state.kind === "found" && editing !== null ? (
+        <EditCustomer
+          customer={state.customer}
+          draft={editing}
+          onSaved={(customer, likelyDuplicates) => {
+            onChanged();
+            setState({ kind: "found", customer });
+            setDuplicates(likelyDuplicates);
+            setEditing(null);
+            setNotice({ kind: "status", text: messages.customer.saved });
           }}
-        >
-          {messages.customer.backToList}
-        </a>
-      </p>
-      {state.kind === "found" ? (
+          onRestored={(customer) => {
+            onChanged();
+            setState({ kind: "found", customer });
+          }}
+          onCancel={() => {
+            setEditing(null);
+          }}
+        />
+      ) : state.kind === "found" ? (
         <>
           <CustomerSheet
             customer={state.customer}
@@ -215,14 +229,10 @@ export function CustomerDetail({ id, created, createdDuplicates }: CustomerDetai
           ) : null}
           <CustomerNotes customerId={state.customer.id} actionsRevision={actionsRevision} />
         </>
-      ) : (
-        <div className="page-heading">
-          <h1>{messages.customers}</h1>
-        </div>
-      )}
+      ) : null}
       {state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
       {state.kind === "notFound" ? <p role="alert">{messages.customer.notFound}</p> : null}
       {state.kind === "failed" ? <p role="alert">{messages.customer.readFailed}</p> : null}
-    </>
+    </SideSheet>
   );
 }

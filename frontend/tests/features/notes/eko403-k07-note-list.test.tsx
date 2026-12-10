@@ -278,6 +278,8 @@ describe("K-07: the customer view lists visit notes and customer-level notes", (
     expect(within(customerCard as HTMLElement).getByText(MANAGER_MARK)).toBeVisible();
     // No visit is read to show a visit note: the identifier is all the note carries (Q-F A).
     expect(requested(calls)).toEqual([
+      // EKO-3-14: the list behind the sheet.
+      "GET /api/customers",
       `GET /api/customers/${CUSTOMER_ID}`,
       `GET ${customerNotesUrl(CUSTOMER_ID)}`,
     ]);

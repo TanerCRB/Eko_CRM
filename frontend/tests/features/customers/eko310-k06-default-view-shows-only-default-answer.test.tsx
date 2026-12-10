@@ -47,8 +47,8 @@ describe("K-06: the default view shows only what the default answer holds", () =
 
     expect(await screen.findByRole("link", { name: "Kowal Agro" })).toBeVisible();
     await settle();
-    const list = screen.getByRole("list", { name: "Lista klientów" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    const list = screen.getByRole("table", { name: "Lista klientów" });
+    expect(within(list).getAllByRole("row").slice(1)).toHaveLength(1);
     expect(screen.queryByText(ARCHIVED_NAME)).not.toBeInTheDocument();
     expect(lists[0]?.searchParams.has("state")).toBe(false);
     expect(lists.map((url) => url.search)).toEqual(["", ""]);
@@ -68,7 +68,7 @@ describe("K-06: the default view shows only what the default answer holds", () =
     }
     expect(main.textContent).not.toMatch(/\d/);
     expect(main.querySelector("b")).toBeNull();
-    expect(screen.queryByRole("list", { name: "Lista klientów" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Lista klientów" })).not.toBeInTheDocument();
     expect(lists[0]?.searchParams.has("state")).toBe(false);
 
     const href = decodeURIComponent(window.location.href);
@@ -94,7 +94,7 @@ describe("K-06: the default view shows only what the default answer holds", () =
 
     const link = await screen.findByRole("link", { name: ARCHIVED_NAME });
     await waitFor(() => {
-      expect(link.closest("li")).toHaveTextContent("Zarchiwizowany");
+      expect(link.closest("tr")).toHaveTextContent("Zarchiwizowany");
     });
   });
 });

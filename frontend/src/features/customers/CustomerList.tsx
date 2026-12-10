@@ -58,7 +58,7 @@ interface CustomerLineProps {
   onToggle: (id: string) => void;
 }
 
-// Memoised, so selecting one of up to 500 customers re-renders that line only.
+// Memoised, so selecting one of up to 500 customers re-renders that row only.
 const CustomerLine = memo(function CustomerLine({
   customer,
   selectable,
@@ -66,39 +66,55 @@ const CustomerLine = memo(function CustomerLine({
   onToggle,
 }: CustomerLineProps) {
   return (
-    <li className="customer-line">
+    <tr>
       {selectable ? (
-        <input
-          type="checkbox"
-          aria-label={messages.customer.select(customer.name)}
-          checked={checked}
-          onChange={() => {
-            onToggle(customer.id);
+        <td>
+          <input
+            type="checkbox"
+            aria-label={messages.customer.select(customer.name)}
+            checked={checked}
+            onChange={() => {
+              onToggle(customer.id);
+            }}
+          />
+        </td>
+      ) : null}
+      <td className="customer-name-cell">
+        <a
+          className="customer-link"
+          href={customerPath(customer.id)}
+          onClick={(event) => {
+            followLink(event, customerPath(customer.id));
           }}
-        />
-      ) : null}
-      <a
-        className="customer-link"
-        href={customerPath(customer.id)}
-        onClick={(event) => {
-          followLink(event, customerPath(customer.id));
-        }}
-      >
-        {customer.name}
-      </a>
-      <small>{countryName(customer.country)}</small>
-      {customer.archived ? (
-        <span className="customer-archived-mark">{messages.customer.archivedMark}</span>
-      ) : null}
-    </li>
+        >
+          {customer.name}
+        </a>
+      </td>
+      <td>{countryName(customer.country)}</td>
+      <td>
+        {customer.archived ? (
+          <span className="customer-archived-mark">{messages.customer.archivedMark}</span>
+        ) : null}
+      </td>
+    </tr>
   );
 });
 
-// The plain list (C-2 A), its search and a manager's owner selector (EKO-3-08): what the server
-// answered, in its order; the SPA filters nothing, and the term and owner stay in this component's
-// memory, never in the location (ADR-0005-C13). The selector is a convenience: the server decides
-// whose customers a caller sees.
-export function CustomerList() {
+// The customers table (EKO-3-14), its search and a manager's owner selector (EKO-3-08): what the
+// server answered, in its order; the SPA filters nothing, and the term and owner stay in this
+// component's memory, never in the location (ADR-0005-C13). The selector is a convenience: the
+// server decides whose customers a caller sees.
+export function CustomerList({
+  revision,
+  focusAfterClose,
+}: {
+  // A change of this number reads the list again with the same term, state and owner, and empties
+  // the selection (EKO-3-14 C-6).
+  revision: number;
+  // The customer whose sheet just closed: focus goes to its row's link, or to the heading when it
+  // is not a row (C-8). A new object for every close.
+  focusAfterClose: { id: string } | null;
+}) {
   const [state, setState] = useState<ListState>({ kind: "loading" });
   const [input, setInput] = useState("");
   const [request, setRequest] = useState<ListRequest>({
@@ -118,6 +134,29 @@ export function CustomerList() {
   const requested = useRef("");
   const searchField = useRef<HTMLInputElement>(null);
   useSearchFocusRequest(searchField);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const regionRef = useRef<HTMLDivElement>(null);
+  const [seenRevision, setSeenRevision] = useState(revision);
+  if (revision !== seenRevision) {
+    setSeenRevision(revision);
+    setState({ kind: "loading" });
+    setSelected(new Set());
+    setRequest((current) => ({ ...current, attempt: current.attempt + 1 }));
+  }
+
+  useEffect(() => {
+    const active = document.activeElement;
+    // Only focus lost with the sheet is put back; "Znajdź klienta" has already moved it (EKO-1-42).
+    const kept = active !== null && active !== document.body && active.isConnected;
+    if (focusAfterClose === null || kept) {
+      return;
+    }
+    // Found by the id in its address, so of two customers with one name the right row is focused.
+    const href = customerPath(focusAfterClose.id);
+    const links = Array.from(regionRef.current?.querySelectorAll("a") ?? []);
+    const row = links.find((link) => link.getAttribute("href") === href);
+    (row ?? headingRef.current)?.focus();
+  }, [focusAfterClose]);
 
   useEffect(() => {
     let current = true;
@@ -214,7 +253,9 @@ export function CustomerList() {
   return (
     <>
       <div className="page-heading">
-        <h1>{messages.customers}</h1>
+        <h1 ref={headingRef} tabIndex={-1}>
+          {messages.customers}
+        </h1>
         <p>{messages.customer.listIntro}</p>
       </div>
       <p>
@@ -363,17 +404,39 @@ export function CustomerList() {
         </label>
       ) : null}
       {state.kind === "listed" && state.customers.length > 0 ? (
-        <ul className="customer-list" aria-label={messages.customer.list}>
-          {state.customers.map((customer) => (
-            <CustomerLine
-              key={customer.id}
-              customer={customer}
-              selectable={manager}
-              checked={selected.has(customer.id)}
-              onToggle={toggle}
-            />
-          ))}
-        </ul>
+        <div
+          ref={regionRef}
+          className="table-wrap"
+          role="region"
+          aria-label={messages.customer.list}
+          tabIndex={0}
+        >
+          <table className="customer-table" aria-label={messages.customer.list}>
+            <thead>
+              <tr>
+                {manager ? (
+                  <th scope="col">
+                    <span className="sr-only">{messages.customer.selectColumn}</span>
+                  </th>
+                ) : null}
+                <th scope="col">{messages.customer.nameColumn}</th>
+                <th scope="col">{messages.customer.country}</th>
+                <th scope="col">{messages.customer.stateColumn}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {state.customers.map((customer) => (
+                <CustomerLine
+                  key={customer.id}
+                  customer={customer}
+                  selectable={manager}
+                  checked={selected.has(customer.id)}
+                  onToggle={toggle}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : null}
     </>
   );
