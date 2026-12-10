@@ -1049,3 +1049,65 @@ It shows, for that account and that client only, and nothing about production:
 The run also found that a Cloud project without the Calendar API enabled answers
 `403 accessNotConfigured`, which ends a visit job for good (finding F-1, follow-up #357). No
 assumption was found false, so this record changes no rule.
+
+### 2026-12-09 — A project without the Calendar API: the answer is retried, not ended
+
+**Status:** Accepted 2026-12-09 (gate 1 of EKO-5-07, Issue #357).
+
+**What it changes.** From this date:
+
+- **Project-level answer.** A refusal saying the application's Google Cloud project cannot use
+  the Calendar API is a project-level answer. The only one is `403` with the reason
+  `accessNotConfigured`. A further reason is added only by an addendum, on its first real-account
+  observation.
+- **Retried, not ended (declared narrowing of *Answers that end a job*).** An event operation
+  answered with a project-level answer is retried on the cadence of *Retry*, with no bound while
+  the owner's link works. The visit stays flagged, the job keeps its place in its visit's order,
+  a retried create keeps its event identifier, and a deletion is not recorded as not carried out.
+  The sentence "Any other refusal of the request itself (Google rejecting a value, or refusing
+  that one event) ends the job" reads "Any other refusal of the request itself (Google rejecting
+  a value, or refusing that one event), a project-level answer excluded, ends the job".
+- **Where it is classified.** The Google adapter maps a project-level answer of an event
+  operation to the neutral outcome of an unavailable provider. The reason string appears nowhere
+  outside the adapter. No neutral outcome is added and no interface signature changes. "Rejected"
+  (addendum of 2026-12-07) reads "a refusal that cannot succeed on retry, a rate limit and a
+  project-level answer excluded". Link, refresh and revocation keep their mapping.
+- **Logging.** The adapter logs `accessNotConfigured` by name. Nothing else logged changes.
+- **Assumption A-24** is added to *Assumptions about Google* (below).
+
+**Restated controls ADR-0006-C19, C25, C36, C37; new control ADR-0006-C39** (table below). This
+narrows one accepted rule and restates four controls, so it is a declared deviation. Every other
+rule and control is unchanged.
+
+**Why.** The EKO-5-02 real-account run of 2026-12-09 found that a project without the Calendar
+API answers `403 accessNotConfigured`, which ended a visit's job for good (F-1). That is an
+operator's configuration error, which a retry fixes once the API is enabled. The human chose
+C-1 A, C-2 A, C-3 A and C-4 A on 2026-12-09 (Issue #357). Approved by the human at gate 1 of
+EKO-5-07 on 2026-12-09; the text is that of
+[`EKO-5-07-access-not-configured-adr0006-addendum-draft-2026-12-09.md`](EKO-5-07-access-not-configured-adr0006-addendum-draft-2026-12-09.md).
+
+**Assumption A-24**, added to *Assumptions about Google*:
+
+| # | Assumption | Rests on | Rule that depends on it |
+|---|---|---|---|
+| A-24 | A Google Cloud project that has not enabled the Calendar API answers every Calendar API request `403` with the reason `accessNotConfigured`, told apart from other refusals by that reason code, and the same request, the same client-chosen identifier included, succeeds once the API is enabled | the real-account record of 2026-12-09 (U-1 steps 3 and 5), one project in testing mode; Google's Calendar API error reference | *Answers that end a job* as narrowed by this addendum |
+
+**Cost, corrected before acceptance into the text.** The draft's Q-A1 option counted one
+request and one token refresh per stuck job every 15 minutes as within the A-14 and A-22
+budget. The Reviewer's R-01 and the Security Auditor's B-01 (EKO-5-07, at `9a143ce`) showed
+that this is not a per-grant budget: every attempt sends two Google requests, a token refresh
+and the call, so while a project stays misconfigured the traffic of one grant is linear in its
+number of stuck jobs (for example about 3,840 of each a day for a rep with 40 open visits, where
+A-22 assumes about 720 refreshes a day per grant), with no bound and no signal but the log
+line. The human accepted that cost at gate 2 of EKO-5-07 on 2026-12-09, with no code change; a
+per-grant limit is not decided here.
+
+**Restated controls ADR-0006-C19, C25, C36, C37 and new control ADR-0006-C39.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0006-C19 (restated) | Against the test double: an update answered "not found" or "gone" is not retried, the event is read directly and the deletion counts under VIS-11, and a later create of that visit runs; an update answered with another refusal that is neither a rate limit nor a project-level answer ends, the visit stays Unsynchronised, and the next job of that visit runs. |
+| ADR-0006-C25 (restated) | Against the test double: a deletion for an erasure, a cancellation, an archiving and a reassignment, each answered with a refusal that is neither a rate limit nor a project-level answer, is recorded as not carried out, shown to the calendar's owner and the manager with no customer value, taken up again at the next relink and after 24 hours, and no longer shown once the double accepts it. |
+| ADR-0006-C36 (restated) | Event operations answered conflict, precondition failed, not found or gone, and a refusal that is neither a rate limit nor a project-level answer raise the four neutral outcomes; an event operation answered `403 accessNotConfigured` raises the outcome of an unavailable provider; a refresh and a revocation given the same answers raise what they raised at `3f9cead`; the signatures of `CalendarProvider` and its existing types equal those recorded from `3f9cead`. |
+| ADR-0006-C37 (restated) | A deletion for a cancellation and for an archiving refused with an answer that is neither a rate limit nor a project-level answer is recorded as not carried out, queued again every 24 hours while the link works, and cleared once the double accepts it or answers absent; the visit stays flagged until then. |
+| ADR-0006-C39 | Against the test double: a create, an update (answered so at its read and at its write) and a deletion answered `403 accessNotConfigured` are not ended, are retried after 30 seconds doubling to 15 minutes and then every 15 minutes, keep the visit flagged, keep the create's event identifier, and record no removal as not carried out; once the double answers success, the job's next retry step sends it with the same event identifier, exactly one event exists, the record is confirmed and the flag cleared, with no change to the visit; the log line names `accessNotConfigured` and holds no response body, error message or customer value; a `403` with `forbidden`, `forbiddenForNonOrganizer` or `insufficientPermissions` and a `400` still end the job (a deletion recorded as not carried out) and the visit's later jobs run; a rate limit is still retried as asked; a job so retried holds back no other visit's and no other owner's jobs; the adapter's set of project-level reasons is exactly `{accessNotConfigured}`; the string `accessNotConfigured` appears in no module under `backend/app/` outside the Google adapter's package. |
