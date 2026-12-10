@@ -609,6 +609,17 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   After EKO-2-01.
   **Done 2026-12-09:** merged in [PR #363](https://github.com/TanerCRB/Eko_CRM/pull/363) as `f2f64bd163395d1ab41b1fad8d323973838bd6ec` by the human on 2026-12-09; verified at `a7a7a5a915f820200e52e9a631d94fe230ea7b14` (QA checkpoint of fix round 1; the PR head `80f1965f51b4ecd5c5f1d5026a486ef5ea4b6763` differs from it only by two cost-register rows), with every required check green at the head, including both runtime jobs. Cause (K-01, accepted by the human after the merge): a shell request in redirect mode that answers 401 after the backend has ended the session calls `redirectToLogin()` (`frontend/src/api/client.ts`), and its navigation cancels `useLogout`'s load of `/`; shown by a forced reproduction with initiator stacks that gives exactly CI's login list, in [`docs/evidence/EKO-1-43/README.md`](evidence/EKO-1-43/README.md) (0 of 20 natural local reproductions; no CI run was instrumented). Fix (gate-1 route A): an in-memory latch in `frontend/src/api/client.ts`, set by `logout()` in `frontend/src/api/auth.ts` before the POST and released only on a failed logout; while it is set a redirect-mode 401 starts no login, and a page restored from the back/forward cache with the latch set is loaded as `/` again (Reviewer R-01, fix round 1). Held by `frontend/tests/features/session/useLogout.eko143-k02-held-401.test.tsx`, `useLogout.eko143-k05-expired-session.test.tsx`, `useLogout.eko143-r01-page-restore.test.tsx` and QA's `useLogout.eko143-qa-latch-release.test.tsx`, `useLogout.eko143-qa-page-restore.test.tsx`, the composed-browser `backend/tests/runtime/test_eko143_k02_logout_held_401.py` (red on the pre-fix tree), and the guards `backend/tests/static/test_eko143_k06_k07_guards.py` and `test_eko143_qa_ci_retry.py`. QA's mutations M-EKO-1-43-01..23 are in the mutation table; M-05, M-08 and M-16 survived the developers' suites and are killed by QA's tests, M-22 is an equivalent mutation. At gate 2 (recorded after the merge): K-03 amended to not applicable (route A); K-04 amended — the planned CI probe loop was dropped, K-04 rests on both runtime jobs green at the PR head and two consecutive green runs on `main`; scope re-locked at `8f21436bd96551cb31ef56e518b7dee48f9a6618`. Developer assumptions A-01..A-06 (backend) and A-01..A-05 (frontend) are in the PR description. Exceptions EKO-1-43/weakening-1, EKO-1-43/weakening-2 and EKO-1-43/reviewer-1 (a cancelled load of `/` after a successful logout). Follow-up: #362 (customer-screen frontend tests time out at 5 s under host load).
 
+- [ ] **EKO-1-44** — Stop customer screen frontend tests timing out at 5 s when the host is busy (#362).
+  *Done when:* the cause is named with timing evidence; under a stated controlled load the full
+  frontend suite is red on the pre-fix tree and green on the fixed tree in the same number of
+  consecutive runs; no retry, skip, weakened assertion or blanket timeout raise; `pnpm test` is
+  green in CI.
+  **Out of scope (explicit):** the EKO-1-43 logout latch; runtime (Docker) flakes; retry, skip or
+  a global timeout raise; tests outside `frontend/tests/features/customers/` unless the evidence
+  shows the same cause; host tuning; application behavior changes unless the evidence shows the
+  application is slow (then a gate-1 decision).
+  After EKO-1-43.
+
 ## EKO-2 — Access
 
 - [x] **EKO-2-01** — Require login for the whole application.
