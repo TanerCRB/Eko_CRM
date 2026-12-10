@@ -71,6 +71,9 @@ _FIRST_ATTEMPT = BackgroundJobRow.attempts == 0
 # A taken job stays out of other claims this long if its worker dies before it reports back:
 # longer than any one job's calls together.
 VISIT_LEASE = timedelta(minutes=5)
+# A job due this long is taken before any newer change; with the 60-second bound B it leaves room
+# for the poll and the slots (ADR-0006-C40, Q-A3 A).
+AGED_AFTER = timedelta(seconds=30)
 # Records a new update or deletion is queued for; one in "deleted" has nothing left to do.
 _LIVE = (EventState.PENDING.value, EventState.CONFIRMED.value)
 _REMOVABLE = (*_LIVE, EventState.REMOVAL_NOT_CARRIED_OUT.value)
@@ -396,11 +399,15 @@ class CalendarEventStore:
 
     def claim(self, now: datetime, busy: Sequence[uuid.UUID] = ()) -> ClaimedJob | None:
         """A due visit job whose record's owner has a working link and whose record has no earlier
-        job left, taken with `SKIP LOCKED` and leased; `busy` jobs are never taken. First attempts
+        job left, taken with `SKIP LOCKED` and leased; `busy` jobs are never taken. A job due for
+        `AGED_AFTER` or more comes first, the earliest due first, so neither a retry nor the
+        oldest of a burst waits past bound B (ADR-0006-C40). Among the others, first attempts
         come first, the newest commit first, so a backlog never holds a new change past its
-        bound (ADR-0006-C33, R-02); then retries, the earliest due first. A visit's later job
-        still never overtakes an earlier one. None, with nothing leased, when the owner's link
-        stopped working between the two statements (R-05)."""
+        bound (ADR-0006-C33, R-02); then retries, the earliest due first. The order only sorts
+        the claimable jobs: a visit's later job still never overtakes an earlier one. None, with
+        nothing leased, when the owner's link stopped working between the two statements
+        (R-05)."""
+        aged = BackgroundJobRow.due_at <= now - AGED_AFTER
         earlier = aliased(BackgroundJobRow)
         due = (
             select(BackgroundJobRow.id)
@@ -417,6 +424,8 @@ class CalendarEventStore:
                 ),
             )
             .order_by(
+                case((aged, 0), else_=1),
+                case((aged, BackgroundJobRow.due_at), else_=None).nulls_last(),
                 case((_FIRST_ATTEMPT, 0), else_=1),
                 case((_FIRST_ATTEMPT, BackgroundJobRow.created_at), else_=None).desc().nulls_last(),
                 BackgroundJobRow.due_at,
@@ -543,7 +552,7 @@ class CalendarEventStore:
                     sending_ends_at=None,
                 )
             )
-            _done(connection, job)
+            _done(connection, job, now)
             connection.commit()
 
     def taken_as_created(
@@ -572,7 +581,7 @@ class CalendarEventStore:
             )
             connection.commit()
 
-    def deleted(self, job: ClaimedJob) -> None:
+    def deleted(self, job: ClaimedJob, now: datetime) -> None:
         """The event is gone from the calendar: the record "deleted", the job done."""
         with self._connection() as connection:
             connection.execute(
@@ -580,20 +589,20 @@ class CalendarEventStore:
                 .where(CalendarEventRow.id == job.record_id)
                 .values(state=EventState.DELETED.value)
             )
-            _done(connection, job)
+            _done(connection, job, now)
             connection.commit()
 
-    def done(self, job: ClaimedJob) -> None:
+    def done(self, job: ClaimedJob, now: datetime) -> None:
         """A job with nothing left to do: the visit's latest state already holds."""
         with self._connection() as connection:
-            _done(connection, job)
+            _done(connection, job, now)
             connection.commit()
 
-    def ended(self, job: ClaimedJob) -> None:
+    def ended(self, job: ClaimedJob, now: datetime) -> None:
         """A job ended unconfirmed: nothing more is sent for it, the visit stays flagged, and its
         later jobs are not held back."""
         with self._connection() as connection:
-            connection.execute(delete(BackgroundJobRow).where(BackgroundJobRow.id == job.id))
+            _end_job(connection, job, now)
             _set_flag(connection, [job.visit_id], True)
             connection.commit()
 
@@ -622,15 +631,15 @@ class CalendarEventStore:
                 .where(CalendarEventRow.id == job.record_id)
                 .values(state=EventState.REMOVAL_NOT_CARRIED_OUT.value)
             )
-            connection.execute(delete(BackgroundJobRow).where(BackgroundJobRow.id == job.id))
+            _end_job(connection, job, now)
             _append(connection, [job.record_id], JobKind.DELETE, retry_at, now)
             _set_flag(connection, [job.visit_id], True)
             connection.commit()
 
 
-def _done(connection: Connection, job: ClaimedJob) -> None:
+def _done(connection: Connection, job: ClaimedJob, now: datetime) -> None:
     """The job confirmed; the flag cleared only when no later job of its visit is left."""
-    connection.execute(delete(BackgroundJobRow).where(BackgroundJobRow.id == job.id))
+    _end_job(connection, job, now)
     left = connection.execute(
         select(
             exists().where(
@@ -642,6 +651,31 @@ def _done(connection: Connection, job: ClaimedJob) -> None:
     ).scalar_one()
     if not left:
         _set_flag(connection, [job.visit_id], False)
+
+
+def _end_job(connection: Connection, job: ClaimedJob, now: datetime) -> None:
+    """The job removed, and its record's next job, held behind it, due no earlier than `now`
+    (ADR-0006-C40, G-B A), so it is not taken ahead of newer changes as overdue; its place in the
+    queue and whether it is due are unchanged. The record's jobs are locked in identifier order
+    first, as `resume_owner_jobs` locks an owner's, so the two never wait on each other in a
+    cycle."""
+    connection.execute(
+        select(BackgroundJobRow.id)
+        .where(BackgroundJobRow.record_id == job.record_id)
+        .order_by(BackgroundJobRow.id)
+        .with_for_update()
+    )
+    connection.execute(delete(BackgroundJobRow).where(BackgroundJobRow.id == job.id))
+    next_job = connection.execute(
+        select(BackgroundJobRow.id, BackgroundJobRow.due_at)
+        .where(BackgroundJobRow.record_id == job.record_id, BackgroundJobRow.kind.in_(VISIT_JOBS))
+        .order_by(BackgroundJobRow.position)
+        .limit(1)
+    ).one_or_none()
+    if next_job is not None and next_job[1] < now:
+        connection.execute(
+            update(BackgroundJobRow).where(BackgroundJobRow.id == next_job[0]).values(due_at=now)
+        )
 
 
 def _set_flag(
@@ -667,21 +701,26 @@ def _set_flag(
 
 def resume_owner_jobs(connection: Connection, owner: str, now: datetime) -> None:
     """At a first link of `owner`'s calendar (C-3 A): their suspended visit jobs are due at once and
-    run in order. A deletion waiting as a removal not carried out keeps its 24-hour instant
-    (D-7 on #329). Never commits."""
+    run in order, each due from the link, not from its commit, so a long-suspended backlog is not
+    taken ahead of newer changes as overdue (ADR-0006-C40, G-B A). A deletion waiting as a removal
+    not carried out keeps its 24-hour instant (D-7 on #329). Never commits."""
     records = select(CalendarEventRow.id).where(
         CalendarEventRow.owner_subject == owner,
         CalendarEventRow.state != EventState.REMOVAL_NOT_CARRIED_OUT.value,
     )
-    connection.execute(
-        update(BackgroundJobRow)
-        .where(
-            BackgroundJobRow.kind.in_(VISIT_JOBS),
-            BackgroundJobRow.record_id.in_(records),
-            BackgroundJobRow.due_at > now,
-        )
-        .values(due_at=now)
+    # Locked in identifier order, as a job's end locks its record's (`_end_job`).
+    suspended = list(
+        connection.execute(
+            select(BackgroundJobRow.id)
+            .where(BackgroundJobRow.kind.in_(VISIT_JOBS), BackgroundJobRow.record_id.in_(records))
+            .order_by(BackgroundJobRow.id)
+            .with_for_update()
+        ).scalars()
     )
+    if suspended:
+        connection.execute(
+            update(BackgroundJobRow).where(BackgroundJobRow.id.in_(suspended)).values(due_at=now)
+        )
 
 
 def has_confirmed_event(owner: SQLColumnExpression[str] | str) -> Exists:
