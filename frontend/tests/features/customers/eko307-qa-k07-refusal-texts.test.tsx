@@ -8,6 +8,7 @@ import type { RepList } from "../../../src/api/reps";
 import { mount } from "../../../src/mount";
 import { CUSTOMERS_URL } from "../../support/customers-http";
 import { SESSION_URL } from "../../support/http";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // EKO-3-07 K-07, QA contrasts (A-07 of the developer report): the 403, 404, 5xx and a 409 with
 // another detail each show their own text. Every case is the same screen, the same selection and
@@ -91,9 +92,7 @@ function stubScreen(reply: Reply) {
 
 let unmount: (() => void) | undefined;
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

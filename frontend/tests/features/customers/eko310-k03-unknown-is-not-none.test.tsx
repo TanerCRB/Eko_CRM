@@ -19,15 +19,14 @@ import {
   stubListScreen,
   unmountListScreen,
 } from "../../support/customer-list-screen";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // EKO-3-10 K-03: the first-customer text needs the server's answer that no archived customer
 // exists; held, failed or unreadable is not that answer, and a late one never wins (G-3 A).
 
 const LIST_FAILED = "Nie udało się wczytać listy klientów.";
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

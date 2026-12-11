@@ -10,6 +10,12 @@ import {
   VOIVODESHIPS_URL,
   type CustomerReply,
 } from "../../support/customers-http";
+import { warmCustomerScreens } from "../../support/customers-warm";
+
+// The form renders a short country list (EKO-1-44, support/customers-countries.ts).
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // K-07 (EKO-3-02): the customer view shows the stored address and tax ID. Synthetic values only
 // (ADR-0005); the NIP is assembled at run time, so no NIP-shaped literal sits here (G-7 A).
@@ -33,9 +39,7 @@ const polish: CustomerRecord = {
   archived: false,
 };
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

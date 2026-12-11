@@ -13,6 +13,7 @@ import type { RepEntry, RepList } from "../../../src/api/reps";
 import { mount } from "../../../src/mount";
 import { CUSTOMERS_URL, deferred } from "../../support/customers-http";
 import { SESSION_URL } from "../../support/http";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // EKO-3-07 K-07: the manager's reassignment on the Customers screen. Presentation only: who may
 // reassign is K-01 (the server refuses every non-manager), and what moves is K-02..K-05. Staff
@@ -165,9 +166,7 @@ async function choose(user: ReturnType<typeof userEvent.setup>, names: string[],
   await user.selectOptions(select, target);
 }
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

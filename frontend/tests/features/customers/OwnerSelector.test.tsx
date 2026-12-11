@@ -8,6 +8,7 @@ import type { RepEntry, RepList } from "../../../src/api/reps";
 import { mount } from "../../../src/mount";
 import { CUSTOMERS_URL, deferred } from "../../support/customers-http";
 import { type OlderSessionInfo, SESSION_URL } from "../../support/http";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // EKO-3-08 K-07: the manager's owner selector on the Customers screen. Its visibility is a
 // convenience; the server's K-03 refusal and EKO-3-04 scope are the boundary. Staff and customer
@@ -134,9 +135,7 @@ async function settle() {
   });
 }
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

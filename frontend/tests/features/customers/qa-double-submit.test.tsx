@@ -11,6 +11,12 @@ import {
   type CustomerReply,
   type RecordedCall,
 } from "../../support/customers-http";
+import { warmCustomerScreens } from "../../support/customers-warm";
+
+// The form renders a short country list (EKO-1-44, support/customers-countries.ts).
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // QA, K-07 double-click edge (EKO-3-01): the save is guarded twice, by an in-flight flag and by
 // disabling the button while the create is in flight. The K-07 double-click test passes with
@@ -30,9 +36,7 @@ const saved: CustomerRecord = {
   archived: false,
 };
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

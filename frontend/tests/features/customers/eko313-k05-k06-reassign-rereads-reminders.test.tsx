@@ -11,6 +11,7 @@ import { SessionContext } from "../../../src/features/session/sessionContext";
 import { messages } from "../../../src/i18n/pl";
 import { action } from "../../support/actions-http";
 import { REMINDERS_URL, deferredReply, reminders, type AppReply } from "../../support/reminders-http";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // EKO-3-13 K-05 and K-06 (G-2 B): every reassignment the server accepted (204) reads the reminders
 // again, whatever the caller's roles and whoever the customers and the target are; one the server
@@ -41,9 +42,7 @@ type Reply = { status: 204 } | { status: 403 | 404 | 409 | 422 | 500; body: unkn
 // (frontend/src/api/customers.ts, TARGET_REFUSED_DETAIL); any other 409 reads as "failed".
 const TARGET_REFUSED: Reply = { status: 409, body: { detail: "target not accepted" } };
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

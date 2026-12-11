@@ -12,6 +12,7 @@ import {
   stubListScreen,
   unmountListScreen,
 } from "../../support/customer-list-screen";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // EKO-3-10 K-06: the Aktywni view shows exactly the default answer's items; the archived answer
 // adds no item, name or count to the screen, the location or browser storage.
@@ -19,9 +20,7 @@ import {
 const ARCHIVED_NAME = "Nowak Farma";
 const MARKUP_NAME = "<b>Żółta Łąka</b>";
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

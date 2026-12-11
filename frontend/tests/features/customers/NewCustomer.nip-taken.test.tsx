@@ -14,6 +14,14 @@ import {
   type CustomerReply,
   type RecordedCall,
 } from "../../support/customers-http";
+import { inForm } from "../../support/customers-edit";
+import { enter } from "../../support/customers-fields";
+import { warmCustomerScreens } from "../../support/customers-warm";
+
+// The form renders a short country list (EKO-1-44, support/customers-countries.ts).
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // K-07 (EKO-3-03): the create form's answer to a NIP another customer already holds. The server
 // decides the refusal and whether a reference comes with it (K-01..K-03); the SPA only shows it.
@@ -112,9 +120,7 @@ function stub(creates: readonly Source[]) {
   return { calls };
 }
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);
@@ -138,11 +144,6 @@ async function openForm(signedIn: SessionInfo) {
   return user;
 }
 
-async function enter(user: UserEvent, field: HTMLElement, value: string) {
-  await user.click(field);
-  await user.paste(value);
-}
-
 const label = {
   name: /^Nazwa klienta/,
   street: /^Ulica i numer/,
@@ -158,7 +159,7 @@ function contactGroups() {
 }
 
 async function addContact(user: UserEvent, kind: "phone" | "email", value: string, note: string) {
-  await user.click(screen.getByRole("button", { name: "Dodaj kontakt" }));
+  await user.click(inForm().getByRole("button", { name: "Dodaj kontakt" }));
   const group = contactGroups().at(-1);
   if (group === undefined) {
     throw new Error("no contact row appeared");
@@ -176,17 +177,17 @@ interface Typed {
 }
 
 async function fillForm(user: UserEvent, typed: Typed = { name: NAME, phoneNote: PHONE_NOTE }) {
-  await enter(user, screen.getByLabelText(label.name), typed.name);
-  await enter(user, screen.getByLabelText(label.street), STREET);
-  await enter(user, screen.getByLabelText(label.postalCode), POSTAL_CODE);
-  await enter(user, screen.getByLabelText(label.town), TOWN);
-  const voivodeship = screen.getByLabelText(label.voivodeship);
+  await enter(user, inForm().getByLabelText(label.name), typed.name);
+  await enter(user, inForm().getByLabelText(label.street), STREET);
+  await enter(user, inForm().getByLabelText(label.postalCode), POSTAL_CODE);
+  await enter(user, inForm().getByLabelText(label.town), TOWN);
+  const voivodeship = inForm().getByLabelText(label.voivodeship);
   await waitFor(() => {
     expect(voivodeship).toBeEnabled();
   });
   await user.selectOptions(voivodeship, "małopolskie");
-  await user.selectOptions(screen.getByLabelText(label.county), "krakowski");
-  await enter(user, screen.getByLabelText(label.nip), ENTERED_NIP);
+  await user.selectOptions(inForm().getByLabelText(label.county), "krakowski");
+  await enter(user, inForm().getByLabelText(label.nip), ENTERED_NIP);
   await addContact(user, "phone", PHONE, typed.phoneNote);
   const second = await addContact(user, "email", EMAIL, EMAIL_NOTE);
   await user.click(within(second).getByRole("radio", { name: "Kontakt główny" }));
@@ -194,13 +195,13 @@ async function fillForm(user: UserEvent, typed: Typed = { name: NAME, phoneNote:
 
 function expectEverythingKept(typed: Typed = { name: NAME, phoneNote: PHONE_NOTE }) {
   expect(screen.getByRole("heading", { level: 1, name: "Nowy klient" })).toBeVisible();
-  expect(screen.getByLabelText(label.name)).toHaveValue(typed.name);
-  expect(screen.getByLabelText(label.street)).toHaveValue(STREET);
-  expect(screen.getByLabelText(label.postalCode)).toHaveValue(POSTAL_CODE);
-  expect(screen.getByLabelText(label.town)).toHaveValue(TOWN);
-  expect(screen.getByLabelText(label.voivodeship)).toHaveValue("małopolskie");
-  expect(screen.getByLabelText(label.county)).toHaveValue("krakowski");
-  expect(screen.getByLabelText(label.nip)).toHaveValue(ENTERED_NIP);
+  expect(inForm().getByLabelText(label.name)).toHaveValue(typed.name);
+  expect(inForm().getByLabelText(label.street)).toHaveValue(STREET);
+  expect(inForm().getByLabelText(label.postalCode)).toHaveValue(POSTAL_CODE);
+  expect(inForm().getByLabelText(label.town)).toHaveValue(TOWN);
+  expect(inForm().getByLabelText(label.voivodeship)).toHaveValue("małopolskie");
+  expect(inForm().getByLabelText(label.county)).toHaveValue("krakowski");
+  expect(inForm().getByLabelText(label.nip)).toHaveValue(ENTERED_NIP);
   const groups = contactGroups();
   expect(groups).toHaveLength(2);
   const [phone, email] = groups.map((group) => within(group));
@@ -219,12 +220,12 @@ function posts(calls: readonly RecordedCall[]) {
 }
 
 async function save(user: UserEvent) {
-  await user.click(screen.getByRole("button", { name: "Zapisz klienta" }));
+  await user.click(inForm().getByRole("button", { name: "Zapisz klienta" }));
 }
 
 // The NIP field's own error: marked invalid and described by the sentence, not a form alert.
 async function expectNipError(sentence: string) {
-  const nip = screen.getByLabelText(label.nip);
+  const nip = inForm().getByLabelText(label.nip);
   await waitFor(() => {
     expect(nip).toHaveAttribute("aria-invalid", "true");
   });
@@ -364,7 +365,7 @@ describe("K-07 (EKO-3-03) edges", () => {
     const user = await openForm(repSession);
     await fillForm(user);
 
-    await user.dblClick(screen.getByRole("button", { name: "Zapisz klienta" }));
+    await user.dblClick(inForm().getByRole("button", { name: "Zapisz klienta" }));
     await save(user);
     held.resolve({ status: 409, body: repRefusal });
 
@@ -415,7 +416,7 @@ describe("K-07 (EKO-3-03) edges", () => {
     await save(user);
 
     expect(await screen.findByText("Nie udało się zapisać klienta. Spróbuj ponownie.")).toBeVisible();
-    expect(screen.getByLabelText(label.nip)).not.toHaveAttribute("aria-invalid");
+    expect(inForm().getByLabelText(label.nip)).not.toHaveAttribute("aria-invalid");
     expect(screen.queryByText(REP_SENTENCE)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: OPEN_EXISTING })).not.toBeInTheDocument();
     expectEverythingKept();
@@ -442,7 +443,7 @@ describe("K-07 assumptions (EKO-3-03)", () => {
     await save(user);
 
     expect(await screen.findByText("Nie udało się zapisać klienta. Spróbuj ponownie.")).toBeVisible();
-    expect(screen.getByLabelText(label.nip)).not.toHaveAttribute("aria-invalid");
+    expect(inForm().getByLabelText(label.nip)).not.toHaveAttribute("aria-invalid");
     expect(screen.queryByRole("link", { name: OPEN_EXISTING })).not.toBeInTheDocument();
     expectEverythingKept();
   });

@@ -10,6 +10,7 @@ import {
   openEditForm,
   requests,
   storedWith,
+  inForm,
 } from "../../support/customers-edit";
 import {
   ENTERED,
@@ -25,6 +26,12 @@ import {
   type RecordedCall,
   type ReplySource,
 } from "../../support/customers-http";
+import { warmCustomerScreens } from "../../support/customers-warm";
+
+// The form renders a short country list (EKO-1-44, support/customers-countries.ts).
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // EKO-3-05 K-07, D-3 F-1 A: an edit answered 409 {"detail":"restore it first"} keeps the form and
 // every entered value, says the customer must be restored first and offers restore; a later save
@@ -45,9 +52,7 @@ const savedAnswer = storedWith({
   archived: false,
 });
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);
@@ -70,12 +75,17 @@ function restoreButton() {
   return screen.queryByRole("button", { name: "Przywróć klienta" });
 }
 
+// The restore the refusal offers, looked up inside the form it is offered in, to be pressed.
+function offeredRestore() {
+  return inForm().getByRole("button", { name: "Przywróć klienta" });
+}
+
 async function refusedEdit(put: ReplySource, routes: Record<string, ReplySource> = {}) {
   const user = userEvent.setup({ delay: null });
   const { calls } = await openCustomer(foreign, { [`PUT ${CUSTOMER_URL}`]: put, ...routes });
   await openEditForm(user);
   await changeEveryField(user);
-  await user.click(screen.getByRole("button", { name: "Zapisz zmiany" }));
+  await user.click(inForm().getByRole("button", { name: "Zapisz zmiany" }));
   return { calls, user };
 }
 
@@ -121,11 +131,11 @@ describe("K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form a
       { [`POST ${RESTORE_URL}`]: restoredAnswer },
     );
     await screen.findByText(RESTORE_FIRST);
-    await user.click(restoreButton() as HTMLElement);
+    await user.click(offeredRestore());
     await screen.findByText(RESTORED);
     expect(puts(calls)).toHaveLength(1);
 
-    await user.click(screen.getByRole("button", { name: "Zapisz zmiany" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz zmiany" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: savedAnswer.name })).toBeVisible();
     expect(puts(calls)).toHaveLength(2);
@@ -144,7 +154,7 @@ describe("K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form a
     });
     await screen.findByText(RESTORE_FIRST);
 
-    await user.dblClick(restoreButton() as HTMLElement);
+    await user.dblClick(offeredRestore());
     held.resolve(restoredAnswer);
 
     await screen.findByText(RESTORED);
@@ -207,7 +217,7 @@ describe("K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form a
       await screen.findByText(RESTORE_FIRST);
       const before = calls.length;
 
-      await user.click(restoreButton() as HTMLElement);
+      await user.click(offeredRestore());
 
       expect(await screen.findByText(RESTORE_FAILED)).toBeVisible();
       expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
@@ -222,7 +232,7 @@ describe("K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form a
     });
     await screen.findByText(RESTORE_FIRST);
 
-    await user.click(restoreButton() as HTMLElement);
+    await user.click(offeredRestore());
 
     expect(await screen.findByText(RESTORE_FAILED)).toBeVisible();
     expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
@@ -233,7 +243,7 @@ describe("K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form a
     const { user } = await refusedEdit(restoreFirst, { [`POST ${RESTORE_URL}`]: restoredAnswer });
     const shown: string[] = [];
     shown.push((await screen.findByText(RESTORE_FIRST)).textContent);
-    await user.click(restoreButton() as HTMLElement);
+    await user.click(offeredRestore());
     shown.push((await screen.findByText(RESTORED)).textContent);
 
     for (const text of shown) {

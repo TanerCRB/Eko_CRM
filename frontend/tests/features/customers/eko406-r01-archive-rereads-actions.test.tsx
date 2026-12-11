@@ -19,6 +19,7 @@ import {
   type RecordedCall,
 } from "../../support/actions-http";
 import { inDeviceZone } from "../../support/zone";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // EKO-4-06 Reviewer R-01: an archive the server confirms (200, `archived: true`) has cancelled the
 // customer's open actions, so every note action list already shown on the customer screen is read
@@ -53,9 +54,7 @@ const customer: CustomerRecord = {
 };
 const archivedCustomer: CustomerRecord = { ...customer, archived: true };
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

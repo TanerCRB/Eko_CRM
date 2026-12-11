@@ -8,6 +8,7 @@ import type { RepList } from "../../../src/api/reps";
 import { mount } from "../../../src/mount";
 import { CUSTOMERS_URL, deferred, type OlderCustomerList } from "../../support/customers-http";
 import { SESSION_URL } from "../../support/http";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // EKO-3-05 K-07, the list: the state filter sends `state` beside `q` and `owner`, an answer for
 // an earlier state never replaces a newer one, and each item's marker comes from its own
@@ -99,9 +100,7 @@ function line(name: string): HTMLElement {
   return item;
 }
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

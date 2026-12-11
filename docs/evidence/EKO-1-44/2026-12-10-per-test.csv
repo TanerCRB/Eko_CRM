@@ -1,0 +1,318 @@
+file_no,test_no,name,unloaded_ms,L22_ms,L22_state,L22_at_least_4000_ms
+1,1,"K-07 (EKO-3-02): the customer view shows the stored address and tax ID > shows each stored",964,1872,failed,
+1,2,"K-07 (EKO-3-02): the customer view shows the stored address and tax ID > contrast: after a",864,2256,passed,
+1,3,"K-07 (EKO-3-02): the customer view shows the stored address and tax ID > a foreign custome",141,530,passed,
+1,4,"K-07 (EKO-3-02): the customer view shows the stored address and tax ID > edge: markup in t",61,497,passed,
+1,5,"K-07 (EKO-3-02): the customer view shows the stored address and tax ID > edge: diacritics ",76,352,passed,
+1,6,"K-07 assumptions (EKO-3-02): the customer view's address states > A-07: a part that was no",179,642,passed,
+1,7,"K-07 assumptions (EKO-3-02): the customer view's address states > A-08: an answer from a b",68,429,passed,
+1,8,"K-07 assumptions (EKO-3-02): the customer view's address states > A-08: an address part of",76,229,passed,
+2,1,"K-07: the Customers screen sends the search to the server and shows what it answers > typi",1027,2292,failed,
+2,2,"K-07: the Customers screen sends the search to the server and shows what it answers > show",184,1366,passed,
+2,3,"K-07: the Customers screen sends the search to the server and shows what it answers > an e",259,1581,passed,
+2,4,"K-07: the Customers screen sends the search to the server and shows what it answers > the ",233,683,passed,
+2,5,"K-07: the Customers screen sends the search to the server and shows what it answers > a la",354,1648,passed,
+2,6,"K-07: the Customers screen sends the search to the server and shows what it answers > cont",346,975,passed,
+2,7,"K-07: the Customers screen sends the search to the server and shows what it answers > a te",279,1315,passed,
+2,8,"K-07: the Customers screen sends the search to the server and shows what it answers > no s",324,1057,passed,
+2,9,"K-07 edges > a second Enter on the same term sends no second request",287,623,passed,
+2,10,"K-07 edges > a failed search shows the list alert, and its retry sends the same term again",262,1217,passed,
+2,11,"K-07 edges > A-05: a whitespace-only term is the unfiltered list and sends no query",170,467,passed,
+2,12,"K-07 edges > A-06: a rejected term is named at the search field, not as a failed list",139,851,passed,
+2,13,"K-07 edges > A-06: the field takes at most 254 characters, so a pasted longer term is cut ",137,936,passed,
+3,1,"K-07: a manager selects customers and a target and confirms one reassignment > the Custome",1162,2396,failed,
+3,2,"K-07: a manager selects customers and a target and confirms one reassignment > the confirm",3758,3281,passed,
+3,3,"K-07: a manager selects customers and a target and confirms one reassignment > confirming ",3479,3548,passed,
+3,4,"K-07: a manager selects customers and a target and confirms one reassignment > a 409 is sh",2258,2708,passed,
+3,5,"K-07: a manager selects customers and a target and confirms one reassignment > a 422 is sh",1870,2223,passed,
+3,6,"K-07: a manager selects customers and a target and confirms one reassignment > edge: a dou",431,1736,passed,
+3,7,"K-07 edges > a customer name with markup is rendered as text in the dialog",1269,1886,passed,
+3,8,"K-07 edges > an empty rep list disables confirm",898,1195,passed,
+3,9,"K-07 edges > exactly one customer can be selected and is sent alone",1960,1660,passed,
+3,10,"K-07 edges > 500 selected customers can be confirmed; selecting more than 500 disables con",2957,5141,failed,yes
+3,11,"K-07 edges > A-04: 'select all' selects every listed customer and, once all are selected, ",328,857,passed,
+3,12,"K-07 edges > archived customers can be selected and reassigned (C-1 A)",510,2506,passed,
+3,13,"K-07 edges > a session holding `rep` and `manager` sees the control",428,946,passed,
+3,14,"K-07 contrast: a session holding only `rep` > shows no selection control and no dialog, an",155,937,passed,
+4,1,"K-07 QA: each refusal answer shows its own text and nothing as moved > a 403 shows its tex",1442,1496,failed,
+4,2,"K-07 QA: each refusal answer shows its own text and nothing as moved > a 404 shows its tex",739,4545,passed,yes
+4,3,"K-07 QA: each refusal answer shows its own text and nothing as moved > a 409 target not ac",593,2748,passed,
+4,4,"K-07 QA: each refusal answer shows its own text and nothing as moved > a 409 with another ",732,2779,passed,
+4,5,"K-07 QA: each refusal answer shows its own text and nothing as moved > a 500 shows its tex",687,2244,passed,
+4,6,"K-07 QA: each refusal answer shows its own text and nothing as moved > a 502 shows its tex",693,2097,passed,
+4,7,"K-07 QA: each refusal answer shows its own text and nothing as moved > a 409 with another ",570,2562,passed,
+4,8,"K-07 QA: each refusal answer shows its own text and nothing as moved > a 500 never claims ",508,2273,passed,
+4,9,"K-07 QA: each refusal answer shows its own text and nothing as moved > a 502 never claims ",539,2272,passed,
+5,1,"R-01 contrasts: the create answer is used on the screen the create opens > contrast: stayi",1321,4254,passed,yes
+5,2,"R-01 contrasts: the create answer is used on the screen the create opens > a second create",1499,4879,passed,yes
+6,1,"R-01: a reopened customer is read by id, never shown from its create answer > create, edit",1538,2689,failed,
+6,2,"R-01: a reopened customer is read by id, never shown from its create answer > an edit star",1217,5668,failed,yes
+6,3,"R-01: a reopened customer is read by id, never shown from its create answer > following th",736,4859,passed,yes
+7,1,"K-01: only archived customers in scope gives the no-active pointer, not the first-customer",493,2016,failed,
+7,2,"K-01: only archived customers in scope gives the no-active pointer, not the first-customer",232,1023,passed,
+7,3,"K-01: only archived customers in scope gives the no-active pointer, not the first-customer",121,992,passed,
+7,4,"K-01: only archived customers in scope gives the no-active pointer, not the first-customer",90,782,passed,
+7,5,"K-01: only archived customers in scope gives the no-active pointer, not the first-customer",131,786,passed,
+7,6,"K-01: only archived customers in scope gives the no-active pointer, not the first-customer",475,1666,passed,
+7,7,"K-01: only archived customers in scope gives the no-active pointer, not the first-customer",718,1607,passed,
+8,1,"K-02: no customers at all keeps the first-customer text > a rep session whose default and ",701,1718,failed,
+8,2,"K-02: no customers at all keeps the first-customer text > a manager session whose default ",221,1868,passed,
+8,3,"K-02: no customers at all keeps the first-customer text > contrast: one archived customer ",113,558,passed,
+9,1,"K-03 held: while the archived answer is pending, neither empty text is shown > shows the l",625,1765,passed,
+9,2,"K-03 held: while the archived answer is pending, neither empty text is shown > edge: a dou",723,2231,passed,
+9,3,"K-03 failed: a failed or unreadable archived answer shows the list-failed alert > a 5xx an",156,972,passed,
+9,4,"K-03 failed: a failed or unreadable archived answer shows the list-failed alert > a networ",169,1110,passed,
+9,5,"K-03 failed: a failed or unreadable archived answer shows the list-failed alert > an unrea",91,955,passed,
+9,6,"K-03 failed: a failed or unreadable archived answer shows the list-failed alert > an item ",132,813,passed,
+9,7,"K-03 failed: a failed or unreadable archived answer shows the list-failed alert > the retr",115,554,passed,
+9,8,"K-03 late: an archived answer for a default list since left never replaces the newer scree",297,1209,passed,
+9,9,"K-03 late: an archived answer for a default list since left never replaces the newer scree",419,1168,passed,
+9,10,"K-03 late: an archived answer for a default list since left never replaces the newer scree",344,966,passed,
+10,1,"K-04: other empty states are unchanged when archived customers exist > a search for ""kowal",1155,2032,failed,
+10,2,"K-04: other empty states are unchanged when archived customers exist > a search for ""  kow",569,3016,passed,
+10,3,"K-04: other empty states are unchanged when archived customers exist > a manager's owner w",324,2070,passed,
+10,4,"K-04: other empty states are unchanged when archived customers exist > Archiwum answering ",289,1509,passed,
+10,5,"K-04: other empty states are unchanged when archived customers exist > Wszyscy answering e",295,1644,passed,
+10,6,"K-04: other empty states are unchanged when archived customers exist > edge: a term plus A",415,1477,passed,
+10,7,"K-04: other empty states are unchanged when archived customers exist > contrast: the term ",349,1193,passed,
+11,1,"K-06: the default view shows only what the default answer holds > a non-empty default answ",952,2474,failed,
+11,2,"K-06: the default view shows only what the default answer holds > an empty default answer ",382,1022,passed,
+11,3,"K-06: the default view shows only what the default answer holds > contrast: picking Wszysc",502,1919,passed,
+12,1,"K-01 an archive answered 200 with archived: false is the archive failure > shows the archi",1043,2263,failed,
+12,2,"K-01 an archive answered 200 with archived: false is the archive failure > contrast: the s",418,2612,passed,
+12,3,"K-02 a restore answered 200 with archived: true is the restore failure > shows the restore",123,1394,passed,
+12,4,"K-02 a restore answered 200 with archived: true is the restore failure > contrast: the sam",152,822,passed,
+13,1,"K-03 the settled default list: clicking the pressed Aktywni sends nothing > sends no list ",1221,2371,failed,
+13,2,"K-03 the settled default list: clicking the pressed Aktywni sends nothing > contrast: clic",414,3029,passed,
+13,3,"K-03 the settled default list: clicking the pressed Aktywni sends nothing > edge: on the n",427,1204,passed,
+13,4,"K-04 a state picked earlier: clicking that pressed value again sends nothing > Archiwum pi",475,1944,passed,
+13,5,"K-04 a state picked earlier: clicking that pressed value again sends nothing > contrast: W",570,1978,passed,
+13,6,"K-04 a state picked earlier: clicking that pressed value again sends nothing > edge: Archi",888,2816,passed,
+13,7,"K-04 a state picked earlier: clicking that pressed value again sends nothing > edge: with ",516,2188,passed,
+14,1,"K-05/K-06: an accepted reassignment re-reads the reminders — rep and manager (K-05) > to t",1160,5203,failed,yes
+14,2,"K-05/K-06: an accepted reassignment re-reads the reminders — rep and manager (K-05) > away",579,2423,passed,
+14,3,"K-05/K-06: an accepted reassignment re-reads the reminders — rep and manager (K-05) > betw",597,2232,passed,
+14,4,"K-05/K-06: an accepted reassignment re-reads the reminders — rep and manager (K-05) > answ",411,2138,passed,
+14,5,"K-05/K-06: an accepted reassignment re-reads the reminders — rep and manager (K-05) > answ",812,2000,passed,
+14,6,"K-05/K-06: an accepted reassignment re-reads the reminders — rep and manager (K-05) > answ",518,1974,passed,
+14,7,"K-05/K-06: an accepted reassignment re-reads the reminders — rep and manager (K-05) > answ",408,1694,passed,
+14,8,"K-05/K-06: an accepted reassignment re-reads the reminders — rep and manager (K-05) > answ",284,1909,passed,
+14,9,"K-05/K-06: an accepted reassignment re-reads the reminders — rep and manager (K-05) > answ",326,1775,passed,
+14,10,"K-05/K-06: an accepted reassignment re-reads the reminders — rep and manager (K-05) > answ",463,2175,passed,
+14,11,"K-05/K-06: an accepted reassignment re-reads the reminders — manager alone (K-06) > to the",450,1975,passed,
+14,12,"K-05/K-06: an accepted reassignment re-reads the reminders — manager alone (K-06) > away f",590,1964,passed,
+14,13,"K-05/K-06: an accepted reassignment re-reads the reminders — manager alone (K-06) > betwee",607,1862,passed,
+14,14,"K-05/K-06: an accepted reassignment re-reads the reminders — manager alone (K-06) > answer",451,1850,passed,
+14,15,"K-05/K-06: an accepted reassignment re-reads the reminders — manager alone (K-06) > answer",332,1711,passed,
+14,16,"K-05/K-06: an accepted reassignment re-reads the reminders — manager alone (K-06) > answer",337,1811,passed,
+14,17,"K-05/K-06: an accepted reassignment re-reads the reminders — manager alone (K-06) > answer",355,1915,passed,
+14,18,"K-05/K-06: an accepted reassignment re-reads the reminders — manager alone (K-06) > answer",290,1704,passed,
+14,19,"K-05/K-06: an accepted reassignment re-reads the reminders — manager alone (K-06) > answer",448,1738,passed,
+14,20,"K-05/K-06: an accepted reassignment re-reads the reminders — manager alone (K-06) > answer",394,1988,passed,
+14,21,"K-05 edges > a second confirm while the first is in flight sends one reassignment and one ",872,2911,passed,
+14,22,"K-05 edges > a reminders read still in flight when the reassignment is accepted does not o",556,2032,passed,
+14,23,"K-05 edge (QA): the in-flight ref holds against two confirms dispatched in one task — rep ",612,2516,passed,
+14,24,"K-05 edge (QA): the in-flight ref holds against two confirms dispatched in one task — mana",518,2030,passed,
+14,25,"K-07 (QA): a reassignment requests nothing but its own and the reads — rep and manager (K-",550,2729,passed,
+14,26,"K-07 (QA): a reassignment requests nothing but its own and the reads — rep and manager (K-",623,1833,passed,
+14,27,"K-07 (QA): a reassignment requests nothing but its own and the reads — rep and manager (K-",519,2445,passed,
+14,28,"K-07 (QA): a reassignment requests nothing but its own and the reads — rep and manager (K-",341,1927,passed,
+14,29,"K-07 (QA): a reassignment requests nothing but its own and the reads — rep and manager (K-",330,2271,passed,
+14,30,"K-07 (QA): a reassignment requests nothing but its own and the reads — manager alone (K-06",424,2399,passed,
+14,31,"K-07 (QA): a reassignment requests nothing but its own and the reads — manager alone (K-06",457,1984,passed,
+14,32,"K-07 (QA): a reassignment requests nothing but its own and the reads — manager alone (K-06",401,1252,passed,
+14,33,"K-07 (QA): a reassignment requests nothing but its own and the reads — manager alone (K-06",286,1327,passed,
+14,34,"K-07 (QA): a reassignment requests nothing but its own and the reads — manager alone (K-06",301,1607,passed,
+15,1,"K-07 at no other time: the archive's re-read of the note actions reads no reminders > a co",1357,1982,failed,
+15,2,"K-07 at no other time: the archive's re-read of the note actions reads no reminders > cont",674,3600,passed,
+16,1,"K-07 the archive confirmation states the true effects > renders the new consequence text, ",984,1976,failed,
+16,2,"K-07 the archive confirmation states the true effects > makes no claim about Google or the",162,1500,passed,
+16,3,"K-07 the restore notice states that nothing is resumed > shows the new notice after a 200 ",222,717,passed,
+16,4,"K-07 the restore notice states that nothing is resumed > contrast: a 200 answer with the o",469,671,passed,
+17,1,"R-01: a confirmed archive has the expanded note actions read again > after 200 archived: t",1257,2322,failed,
+17,2,"R-01 contrast: an archive that did not happen, and a restore, send no further read > an ar",460,3297,passed,
+17,3,"R-01 contrast: an archive that did not happen, and a restore, send no further read > an ar",384,2037,passed,
+17,4,"R-01 contrast: an archive that did not happen, and a restore, send no further read > a con",380,2303,passed,
+17,5,"R-01 while the second read is pending: no stale open status stays on screen > between a co",511,2012,passed,
+18,1,"K-07: in the SPA a rep creates a customer with contacts and sees the server's record > sen",2654,2327,failed,
+18,2,"K-07: in the SPA a rep creates a customer with contacts and sees the server's record > con",1508,5522,failed,yes
+18,3,"K-07: in the SPA a rep creates a customer with contacts and sees the server's record > con",1331,5298,failed,yes
+18,4,"K-07: in the SPA a rep creates a customer with contacts and sees the server's record > con",372,2238,passed,
+18,5,"K-07: in the SPA a rep creates a customer with contacts and sees the server's record > mar",941,5055,failed,yes
+18,6,"K-07: in the SPA a rep creates a customer with contacts and sees the server's record > edg",1070,5225,failed,yes
+18,7,"K-07: in the SPA a rep creates a customer with contacts and sees the server's record > edg",883,3448,passed,
+18,8,"K-07: in the SPA a rep creates a customer with contacts and sees the server's record > edg",67,390,passed,
+18,9,"K-07: in the SPA a rep creates a customer with contacts and sees the server's record > edg",121,692,passed,
+18,10,"K-07: in the SPA a rep creates a customer with contacts and sees the server's record > edg",74,264,passed,
+18,11,"K-07: in the SPA a rep creates a customer with contacts and sees the server's record > con",62,162,passed,
+18,12,"K-07: in the SPA a rep creates a customer with contacts and sees the server's record > edg",1939,5137,failed,yes
+18,13,"K-07 assumptions: the customer view's other states > A-03: an id that exists nowhere, or o",44,654,passed,
+18,14,"K-07 assumptions: the customer view's other states > A-03: a path segment that is not a cu",94,464,passed,
+18,15,"K-07 assumptions: the customer view's other states > A-04: an answer of an unexpected shap",53,136,passed,
+18,16,"K-07 assumptions: the customer view's other states > A-01: an empty name is refused in the",440,1604,passed,
+19,1,"K-07 archive: nothing is sent until the user confirms > opening the confirmation sends not",1074,3122,passed,
+19,2,"K-07 archive: nothing is sent until the user confirms > contrast: cancelling the same conf",307,1539,passed,
+19,3,"K-07 archive: nothing is sent until the user confirms > the confirmation says the customer",188,856,passed,
+19,4,"K-07 archive: nothing is sent until the user confirms > edge: a double click on confirm se",392,1253,passed,
+19,5,"K-07 archive: nothing is sent until the user confirms > edge: a failed archive is shown as",313,897,passed,
+19,6,"K-07 restore: an answer with archived: true offers restore > an archived customer offers r",164,888,passed,
+19,7,"K-07 restore: an answer with archived: true offers restore > contrast: the same customer w",112,516,passed,
+19,8,"K-07 restore: an answer with archived: true offers restore > edge: an answer without archi",93,386,passed,
+19,9,"K-07 restore: an answer with archived: true offers restore > edge: a double click on resto",107,430,passed,
+19,10,"K-07 restore: an answer with archived: true offers restore > edge: a failed restore is sho",155,433,passed,
+19,11,"K-07 floor (G-1 A, extended by EKO-4-06 K-07): only the archived notice still names no vis",269,932,passed,
+20,1,"K-07 edit: the form opens with the stored values and saves the whole customer > the edit f",1367,2265,failed,
+20,2,"K-07 edit: the form opens with the stored values and saves the whole customer > an unchang",401,3087,passed,
+20,3,"K-07 edit: the form opens with the stored values and saves the whole customer > edge: a cu",301,1281,passed,
+20,4,"K-07 edit: the form opens with the stored values and saves the whole customer > a cleared ",764,3512,passed,
+20,5,"K-07 edit: the form opens with the stored values and saves the whole customer > edge: diac",542,2471,passed,
+20,6,"K-07 edit: the form opens with the stored values and saves the whole customer > edge: a do",385,2248,passed,
+20,7,"K-07 edit: the form opens with the stored values and saves the whole customer > edge: no e",575,3136,passed,
+20,8,"K-07 edit: the form opens with the stored values and saves the whole customer > A-02: a re",471,2633,passed,
+20,9,"K-07 edit: the form opens with the stored values and saves the whole customer > A-03: a st",85,234,passed,
+20,10,"K-07 edit: the form opens with the stored values and saves the whole customer > cancelling",390,2547,passed,
+20,11,"K-07 edit: a 422 marks the field it names with create's message > a 422 at body.name marks",655,3720,passed,
+20,12,"K-07 edit: a 422 marks the field it names with create's message > a 422 at body.country ma",667,3819,passed,
+20,13,"K-07 edit: a 422 marks the field it names with create's message > a 422 at body.postal_cod",651,3198,passed,
+20,14,"K-07 edit: a 422 marks the field it names with create's message > a 422 at body.town marks",751,3752,passed,
+20,15,"K-07 edit: a 422 marks the field it names with create's message > a 422 at body.tax_id mar",727,4028,passed,yes
+20,16,"K-07 edit: a 422 marks the field it names with create's message > a 422 at body.contacts.1",851,3883,passed,
+20,17,"K-07 edit: a 422 marks the field it names with create's message > contrast: the same 422 l",3044,5656,failed,yes
+21,1,"K-07 filter: the state control sends `state` and keeps `q` and `owner` > Archiwum sends st",1273,2981,failed,
+21,2,"K-07 filter: the state control sends `state` and keeps `q` and `owner` > D-4 S-F2 A: befor",490,1795,passed,
+21,3,"K-07 filter: the state control sends `state` and keeps `q` and `owner` > D-4 S-F2 A: picki",267,1756,passed,
+21,4,"K-07 filter: the state control sends `state` and keeps `q` and `owner` > a search term and",581,3787,passed,
+21,5,"K-07 filter: the state control sends `state` and keeps `q` and `owner` > edge: a late answ",320,1697,passed,
+21,6,"K-07 filter: the state control sends `state` and keeps `q` and `owner` > edge: an empty ar",221,1406,passed,
+21,7,"K-07 markers: each item's state comes from its own `archived` > an item with archived: tru",132,1082,passed,
+21,8,"K-07 markers: each item's state comes from its own `archived` > contrast: under state=arch",186,1386,passed,
+21,9,"K-07 markers: each item's state comes from its own `archived` > edge: an answer without `a",202,1207,passed,
+21,10,"K-07 markers: each item's state comes from its own `archived` > edge: markup in an archive",126,939,passed,
+21,11,"K-07 storage: no field value and no `state` enters the location or browser storage > picki",425,1756,passed,
+22,1,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > marks only ",3287,2436,failed,
+22,2,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > with a refe",2792,5158,failed,yes
+22,3,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > following t",2752,5334,failed,yes
+22,4,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > a further s",2602,5166,failed,yes
+22,5,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > edge: a dou",2135,5169,failed,yes
+22,6,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > contrast: t",2081,5031,failed,yes
+22,7,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > edge: a 409",2466,5146,failed,yes
+22,8,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > edge: a 409",2498,5231,failed,yes
+22,9,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > edge: a 409",1997,5525,failed,yes
+22,10,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > edge: a 409",1940,5018,failed,yes
+22,11,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > edge: a ref",1943,5311,failed,yes
+22,12,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > edge: a ref",2768,5402,failed,yes
+22,13,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > edge: a ref",2362,5062,failed,yes
+22,14,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > edge: a ref",2928,5334,failed,yes
+22,15,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > edge: a 404",2601,5162,failed,yes
+22,16,"K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID field > edge: a 503",2233,5409,failed,yes
+22,17,"K-07 M-z8: the link comes from the answer, never from the session's roles > a manager's se",399,2978,passed,
+22,18,"K-07 M-z8: the link comes from the answer, never from the session's roles > contrast: a re",419,2398,passed,
+23,1,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",3214,3285,failed,
+23,2,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",2796,5241,failed,yes
+23,3,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",2781,5130,failed,yes
+23,4,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",2720,5345,failed,yes
+23,5,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",2143,5470,failed,yes
+23,6,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",2335,5497,failed,yes
+23,7,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",2573,5370,failed,yes
+23,8,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",2326,5292,failed,yes
+23,9,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",1958,5158,failed,yes
+23,10,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",1770,5080,failed,yes
+23,11,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",2085,5032,failed,yes
+23,12,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",2734,5280,failed,yes
+23,13,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",3056,5142,failed,yes
+23,14,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",2706,5013,failed,yes
+23,15,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",2673,5298,failed,yes
+23,16,"K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form and offers restore > ",2441,5243,failed,yes
+24,1,"K-07 G-10 A: a warned create completes on the new customer's screen > a rep's warned creat",1084,2944,failed,
+24,2,"K-07 G-10 A: a warned create completes on the new customer's screen > a manager and rep se",543,4502,passed,yes
+24,3,"K-07 G-10 A: a warned create completes on the new customer's screen > a manager only sessi",424,2885,passed,
+24,4,"K-07 G-10 A: a warned create completes on the new customer's screen > contrast: an answer ",428,2950,passed,
+24,5,"K-07 G-10 A: a warned create completes on the new customer's screen > edge: a warning fiel",485,2682,passed,
+24,6,"K-07 G-10 A: a warned create completes on the new customer's screen > edge: entries the SP",530,2989,passed,
+24,7,"K-07 G-10 A: a warned create completes on the new customer's screen > edge: a double click",490,3041,passed,
+24,8,"K-07 G-10 A: a warned create completes on the new customer's screen > the warning stays in",438,2819,passed,
+24,9,"K-07 G-10 A: a warned create completes on the new customer's screen > following a link ope",606,3059,passed,
+24,10,"K-07 G-10 A: a warned create completes on the new customer's screen > edge: a reload of th",796,3315,passed,
+24,11,"K-07 G-10 A: a warned create completes on the new customer's screen > edge: markup in the ",536,2729,passed,
+24,12,"K-07 G-10 A: a warned edit completes on the customer's view > a rep's warned edit returns ",492,2452,passed,
+24,13,"K-07 G-10 A: a warned edit completes on the customer's view > a manager's warned edit show",405,1836,passed,
+24,14,"K-07 G-10 A: a warned edit completes on the customer's view > contrast: an edit answered w",450,2138,passed,
+24,15,"K-07 G-10 A: a warned edit completes on the customer's view > edge: an edit whose warning ",392,2243,passed,
+24,16,"K-07 G-10 A: a warned edit completes on the customer's view > edge: a double click on save",387,2544,passed,
+24,17,"K-07 G-10 A: a warned edit completes on the customer's view > edge: the next edit answered",627,4175,passed,yes
+24,18,"K-07: the links come from the answer, never from the session's roles > a manager session g",913,3050,passed,
+24,19,"K-07: the links come from the answer, never from the session's roles > contrast: a rep ses",593,2221,passed,
+25,1,"K-07 (EKO-3-02): the create form carries the address and tax ID, per country > for Poland ",1283,1814,failed,
+25,2,"K-07 (EKO-3-02): the create form carries the address and tax ID, per country > contrast: s",444,4644,passed,yes
+25,3,"K-07 (EKO-3-02): the create form carries the address and tax ID, per country > sends every",1152,4320,passed,yes
+25,4,"K-07 (EKO-3-02): the create form carries the address and tax ID, per country > contrast: a",866,5290,failed,yes
+25,5,"K-07 (EKO-3-02): a server field error marks its own field and keeps every value > a 422 at",1098,4855,passed,yes
+25,6,"K-07 (EKO-3-02): a server field error marks its own field and keeps every value > a 422 at",867,5274,failed,yes
+25,7,"K-07 (EKO-3-02): a server field error marks its own field and keeps every value > a 422 at",771,4819,passed,yes
+25,8,"K-07 (EKO-3-02): a server field error marks its own field and keeps every value > a 422 at",781,4469,passed,yes
+25,9,"K-07 (EKO-3-02): a server field error marks its own field and keeps every value > a 422 at",775,4549,passed,yes
+25,10,"K-07 (EKO-3-02): a server field error marks its own field and keeps every value > a 422 at",746,5072,failed,yes
+25,11,"K-07 (EKO-3-02): a server field error marks its own field and keeps every value > a foreig",484,3177,passed,
+25,12,"K-07 (EKO-3-02): a server field error marks its own field and keeps every value > edge: an",748,5110,failed,yes
+25,13,"K-07 (EKO-3-02): a server field error marks its own field and keeps every value > edge: a ",1023,4673,passed,yes
+25,14,"K-07 assumptions (EKO-3-02): the address part of the form > A-01: a field left empty is no",314,2033,passed,
+25,15,"K-07 assumptions (EKO-3-02): the address part of the form > A-02: the county list is the c",1345,6644,failed,yes
+25,16,"K-07 assumptions (EKO-3-02): the address part of the form > A-03: a voivodeship picked bef",1308,4940,passed,yes
+25,17,"K-07 assumptions (EKO-3-02): the address part of the form > A-04: the tax-ID field keeps i",314,1396,passed,
+25,18,"K-07 assumptions (EKO-3-02): the address part of the form > A-05: while the list loads the",161,1172,passed,
+25,19,"K-07 assumptions (EKO-3-02): the address part of the form > A-06: a list that fails to loa",588,2545,passed,
+25,20,"K-07 assumptions (EKO-3-02): the address part of the form > A-06: a list of an unexpected ",181,773,passed,
+25,21,"K-07 invariants (EKO-3-02): the impact map's frontend rules on the new fields > no address",1320,4143,passed,yes
+26,1,"K-07 (EKO-3-03): a rep's create refused for a taken NIP > shows the rep sentence at the NI",2620,5553,failed,yes
+26,2,"K-07 (EKO-3-03): a rep's create refused for a taken NIP > a second submit after the refusa",2568,5445,failed,yes
+26,3,"K-07 (EKO-3-03): a manager's create refused for a taken NIP > shows the manager sentence a",2093,5021,failed,yes
+26,4,"K-07 (EKO-3-03): a manager's create refused for a taken NIP > contrast: the same refusal w",1710,5038,failed,yes
+26,5,"K-07 (EKO-3-03): a manager's create refused for a taken NIP > contrast: the answer decides",2048,5170,failed,yes
+26,6,"K-07 (EKO-3-03): contrast, an accepted create > a 201 for the same form navigates to the n",1605,5266,failed,yes
+26,7,"K-07 (EKO-3-03) edges > a reference that is not a UUID gives the rep sentence and no link",1423,5508,failed,yes
+26,8,"K-07 (EKO-3-03) edges > a reference that is a UUID followed by a path gives the rep senten",1672,5086,failed,yes
+26,9,"K-07 (EKO-3-03) edges > a reference that is null gives the rep sentence and no link",1690,5224,failed,yes
+26,10,"K-07 (EKO-3-03) edges > a reference that is a number gives the rep sentence and no link",2123,5269,failed,yes
+26,11,"K-07 (EKO-3-03) edges > a double click sends one create, and the refusal is shown once it ",1569,5310,failed,yes
+26,12,"K-07 (EKO-3-03) edges > markup in typed values stays text after the refusal",1541,5136,failed,yes
+26,13,"K-07 (EKO-3-03) edges > the location holds only /klienci/ and the reference's UUID, never ",1532,5114,failed,yes
+26,14,"K-07 (EKO-3-03) edges > a 503 from an older backend shows as the existing save failure and",1295,5191,failed,yes
+26,15,"K-07 assumptions (EKO-3-03) > A-01: the refusal is told at the NIP field only, with no for",1535,5233,failed,yes
+26,16,"K-07 assumptions (EKO-3-03) > A-02: a 409 whose body is not the refusal's shape is the exi",2087,5676,failed,yes
+27,1,"EKO-3-08 K-07: the owner selector is shown to a manager and sends `owner` > a manager sees",540,2161,failed,
+27,2,"EKO-3-08 K-07: the owner selector is shown to a manager and sends `owner` > choosing a rep",541,3084,passed,
+27,3,"EKO-3-08 K-07: the owner selector is shown to a manager and sends `owner` > with a search ",551,1951,passed,
+27,4,"EKO-3-08 K-07: the owner selector is shown to a manager and sends `owner` > G-7 A: an empt",253,1157,passed,
+27,5,"EKO-3-08 K-07: the owner selector is shown to a manager and sends `owner` > a term typed a",450,1414,passed,
+27,6,"EKO-3-08 K-07 contrast: no selector without `manager` > a rep session sees no selector, ma",431,1179,passed,
+27,7,"EKO-3-08 K-07 contrast: no selector without `manager` > a administrator session sees no se",318,1636,passed,
+27,8,"EKO-3-08 K-07 contrast: no selector without `manager` > a no roles session sees no selecto",316,1249,passed,
+27,9,"EKO-3-08 K-07 contrast: no selector without `manager` > edge: a session answer without `ro",221,938,passed,
+27,10,"EKO-3-08 K-07 edges > A-17: an empty reps list still shows the selector, holding only 'Wsz",121,275,passed,
+27,11,"EKO-3-08 K-07 edges > one rep gives one option besides 'Wszyscy handlowcy'",115,574,passed,
+27,12,"EKO-3-08 K-07 edges > G-6 A: options by display name in Polish order, ties by subject, unn",155,738,passed,
+27,13,"EKO-3-08 K-07 edges > a rep with a null or blank name shows the unnamed text, and choosing",143,774,passed,
+27,14,"EKO-3-08 K-07 edges > markup in a name renders as text, and diacritics show as stored",106,806,passed,
+27,15,"EKO-3-08 K-07 edges > a subject holding +&=%# arrives byte-equal in `owner`",110,757,passed,
+27,16,"EKO-3-08 K-07 edges > a late answer for an earlier owner never replaces the answer for the",255,1280,passed,
+27,17,"EKO-3-08 K-07 edges > contrast: the same late answer is shown when no later owner was chos",221,999,passed,
+27,18,"EKO-3-08 K-07 edges > the chosen owner never enters the location or the history",204,813,passed,
+27,19,"EKO-3-08 K-07 edges > G-8 A: when the reps list fails (a refusal) the list loads unfiltere",210,861,passed,
+27,20,"EKO-3-08 K-07 edges > G-8 A: when the reps list fails (a server failure) the list loads un",236,1203,passed,
+27,21,"EKO-3-08 K-07 edges > G-8 A: when the reps list fails (an unreadable answer) the list load",191,940,passed,
+27,22,"EKO-3-08 K-07 edges > G-8 A contrast: the same manager with a reps list that answers sees ",79,432,passed,
+28,1,"QA A-08 (EKO-3-02): each address part missing from an older answer reads as not given > A-",792,2646,passed,
+28,2,"QA A-08 (EKO-3-02): each address part missing from an older answer reads as not given > A-",92,450,passed,
+28,3,"QA A-08 (EKO-3-02): each address part missing from an older answer reads as not given > A-",119,335,passed,
+28,4,"QA A-08 (EKO-3-02): each address part missing from an older answer reads as not given > A-",83,343,passed,
+28,5,"QA A-08 (EKO-3-02): each address part missing from an older answer reads as not given > A-",98,522,passed,
+28,6,"QA A-08 (EKO-3-02): each address part missing from an older answer reads as not given > A-",344,851,passed,
+28,7,"QA A-08 (EKO-3-02): each address part missing from an older answer reads as not given > co",202,356,passed,
+28,8,"QA A-08 (EKO-3-02): each address part missing from an older answer reads as not given > co",174,379,passed,
+28,9,"QA A-08 (EKO-3-02): each address part missing from an older answer reads as not given > co",115,579,passed,
+28,10,"QA A-08 (EKO-3-02): each address part missing from an older answer reads as not given > co",180,363,passed,
+28,11,"QA A-08 (EKO-3-02): each address part missing from an older answer reads as not given > co",113,375,passed,
+28,12,"QA A-08 (EKO-3-02): each address part missing from an older answer reads as not given > co",68,274,passed,
+29,1,"QA: each double-submit guard of the customer form holds on its own > while the create is i",1283,1602,failed,
+29,2,"QA: each double-submit guard of the customer form holds on its own > a second submit of th",659,3945,passed,
+29,3,"QA: each double-submit guard of the customer form holds on its own > contrast: after a ref",620,1817,passed,

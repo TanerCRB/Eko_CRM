@@ -8,6 +8,7 @@ import { pageNavigation } from "../../../src/api/navigation";
 import { mount } from "../../../src/mount";
 import { CUSTOMERS_URL, deferred } from "../../support/customers-http";
 import { type OlderSessionInfo, SESSION_URL } from "../../support/http";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // K-07 (EKO-3-04): the search field is a convenience; the server decides what matches (K-01..K-04).
 // Synthetic values throughout (ADR-0005).
@@ -93,9 +94,7 @@ async function settle() {
   });
 }
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

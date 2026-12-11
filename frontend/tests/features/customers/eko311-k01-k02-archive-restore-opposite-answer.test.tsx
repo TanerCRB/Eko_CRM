@@ -11,6 +11,7 @@ import {
   stored,
   storedWith,
 } from "../../support/customers-edit";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // EKO-3-11 K-01/K-02 (EKO-3-05 frontend A-07): a 200 answer to an archive or restore counts as
 // success only when its `archived` is the state asked for; the opposite answer is the action's
@@ -32,9 +33,7 @@ function answered(isArchived: boolean): CustomerRecord {
   return storedWith({ name: ANSWERED_NAME, archived: isArchived });
 }
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

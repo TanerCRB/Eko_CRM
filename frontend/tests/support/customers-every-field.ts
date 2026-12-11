@@ -5,6 +5,7 @@ import {
   OTHER_NIP,
   contact,
   contactGroup,
+  contactGroups,
   form,
   replace,
   storedWith,
@@ -61,18 +62,21 @@ export const enteredBody = {
 export async function changeEveryField(user: UserEvent) {
   await replace(user, form.name(), ENTERED.name);
   await user.selectOptions(form.country(), "PL");
-  await within(form.voivodeship()).findByRole("option", { name: ENTERED.voivodeship });
+  // The select stays mounted while the rest of the form is filled in, so it is looked up once.
+  const voivodeship = form.voivodeship();
+  await within(voivodeship).findByRole("option", { name: ENTERED.voivodeship });
   await replace(user, form.nip(), OTHER_NIP);
   await replace(user, form.street(), ENTERED.street);
   await replace(user, form.postalCode(), ENTERED.postalCode);
   await replace(user, form.town(), ENTERED.town);
-  await user.selectOptions(form.voivodeship(), ENTERED.voivodeship);
+  await user.selectOptions(voivodeship, ENTERED.voivodeship);
   await user.selectOptions(form.county(), ENTERED.county);
-  const first = contactGroup(0);
+  const groups = contactGroups();
+  const first = contactGroup(0, groups);
   await user.selectOptions(contact.kind(first), "email");
   await replace(user, contact.value(first), ENTERED.firstValue);
   await replace(user, contact.note(first), ENTERED.firstNote);
-  const second = contactGroup(1);
+  const second = contactGroup(1, groups);
   await user.selectOptions(contact.kind(second), "phone");
   await replace(user, contact.value(second), ENTERED.secondValue);
   await replace(user, contact.note(second), "");
@@ -89,12 +93,13 @@ export function expectEnteredValuesKept() {
   expect(form.town()).toHaveValue(ENTERED.town);
   expect(form.voivodeship()).toHaveValue(ENTERED.voivodeship);
   expect(form.county()).toHaveValue(ENTERED.county);
-  const first = contactGroup(0);
+  const groups = contactGroups();
+  const first = contactGroup(0, groups);
   expect(contact.kind(first)).toHaveValue("email");
   expect(contact.value(first)).toHaveValue(ENTERED.firstValue);
   expect(contact.note(first)).toHaveValue(ENTERED.firstNote);
   expect(contact.primary(first)).not.toBeChecked();
-  const second = contactGroup(1);
+  const second = contactGroup(1, groups);
   expect(contact.kind(second)).toHaveValue("phone");
   expect(contact.value(second)).toHaveValue(ENTERED.secondValue);
   expect(contact.note(second)).toHaveValue("");

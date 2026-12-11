@@ -71,32 +71,44 @@ export async function openEditForm(user: UserEvent) {
   await user.click(screen.getByRole("button", { name: "Edytuj dane" }));
   await screen.findByRole("heading", { level: 1, name: "Edytuj klienta" });
   // The region selects hold the stored values only once their options are there.
-  if (screen.queryByLabelText(/^Województwo/) !== null) {
-    await within(screen.getByLabelText(/^Województwo/)).findByRole("option", {
-      name: "mazowieckie",
-    });
+  const voivodeship = inForm().queryByLabelText(/^Województwo/);
+  if (voivodeship !== null) {
+    await within(voivodeship).findByRole("option", { name: "mazowieckie" });
   }
+}
+
+// EKO-1-44: the label and role queries below look only inside the customer form, and the form is
+// looked up once per mounted form, not once per query: a whole-document label query costs jsdom
+// about half again as much, which is a large share of what stretches form tests past 5 s.
+let formElement: HTMLElement | undefined;
+
+export function inForm() {
+  if (formElement === undefined || !formElement.isConnected) {
+    formElement = screen.getByRole("form");
+  }
+  return within(formElement);
 }
 
 // Each field by its label; a field showing an error continues its label with the message.
 export const form = {
-  name: () => screen.getByLabelText(/^Nazwa klienta/),
-  country: () => screen.getByLabelText(/^Kraj/),
-  nip: () => screen.getByLabelText(/^NIP/),
-  foreignTaxId: () => screen.getByLabelText(/^Numer podatkowy/),
-  street: () => screen.getByLabelText(/^Ulica i numer/),
-  postalCode: () => screen.getByLabelText(/^Kod pocztowy/),
-  town: () => screen.getByLabelText(/^Miejscowość/),
-  voivodeship: () => screen.getByLabelText(/^Województwo/),
-  county: () => screen.getByLabelText(/^Powiat/),
+  name: () => inForm().getByLabelText(/^Nazwa klienta/),
+  country: () => inForm().getByLabelText(/^Kraj/),
+  nip: () => inForm().getByLabelText(/^NIP/),
+  foreignTaxId: () => inForm().getByLabelText(/^Numer podatkowy/),
+  street: () => inForm().getByLabelText(/^Ulica i numer/),
+  postalCode: () => inForm().getByLabelText(/^Kod pocztowy/),
+  town: () => inForm().getByLabelText(/^Miejscowość/),
+  voivodeship: () => inForm().getByLabelText(/^Województwo/),
+  county: () => inForm().getByLabelText(/^Powiat/),
 };
 
 export function contactGroups() {
   return screen.queryAllByRole("group", { name: /^Kontakt \d+$/ });
 }
 
-export function contactGroup(position: number): HTMLElement {
-  const group = contactGroups()[position];
+// `groups` lets a caller that reads several rows with no change in between query them once.
+export function contactGroup(position: number, groups = contactGroups()): HTMLElement {
+  const group = groups[position];
   if (group === undefined) {
     throw new Error(`no contact row ${String(position + 1)}`);
   }
@@ -110,14 +122,8 @@ export const contact = {
   primary: (group: HTMLElement) => within(group).getByRole("radio", { name: "Kontakt główny" }),
 };
 
-// Replaces a field's whole value the way a user does: select it all, then type over it.
-export async function replace(user: UserEvent, field: HTMLElement, value: string) {
-  await user.clear(field);
-  if (value !== "") {
-    await user.click(field);
-    await user.paste(value);
-  }
-}
+// Replaces a field's whole value the way a user does (see customers-fields.ts).
+export { replace } from "./customers-fields";
 
 export function requests(calls: readonly RecordedCall[], method: string, url: string) {
   return calls.filter((call) => call.method === method && call.url === url);
