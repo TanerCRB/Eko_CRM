@@ -141,7 +141,7 @@ describe("R-01 contrasts: the create answer is used on the screen the create ope
     await screen.findByText(REP_WARNING, {}, { timeout: 3000 });
 
     // Leaving the first customer's screen drops its answer (R-01).
-    await user.click(screen.getByRole("link", { name: "Wróć do listy klientów" }));
+    await user.click(screen.getByRole("button", { name: "Zamknij kartę klienta" }));
     await user.click(await screen.findByRole("link", { name: "Dodaj klienta" }));
     await createNamed(user, SECOND_NAME);
     await screen.findByRole("heading", { level: 1, name: SECOND_NAME }, { timeout: 3000 });

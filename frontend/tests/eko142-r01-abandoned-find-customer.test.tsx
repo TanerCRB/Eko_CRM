@@ -66,7 +66,7 @@ describe("R-01: a request abandoned before the list mounts is dropped", () => {
     fireEvent.click(within(navigation()).getByRole("link", { name: "Klienci" }));
 
     const searchbox = await screen.findByRole("searchbox", { name: SEARCH });
-    await screen.findByRole("list", { name: "Lista klientów" });
+    await screen.findByRole("table", { name: "Lista klientów" });
     expect(window.location.pathname).toBe("/klienci");
     expect(searchbox).not.toHaveFocus();
   });

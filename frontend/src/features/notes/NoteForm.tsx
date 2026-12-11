@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import type { editNote, NoteInput } from "../../api/notes";
 import { Button } from "../../components/Button";
+import { useSheetLayer } from "../../components/sheetLayer";
 import { messages } from "../../i18n/pl";
 
 type WriteResult = Awaited<ReturnType<typeof editNote>>;
@@ -55,6 +56,7 @@ export function NoteForm({
   const inFlight = useRef(false);
   const fieldId = useId();
   const errorId = `${fieldId}-error`;
+  const [layerRef, layerKeyDown] = useSheetLayer({ cancel: onCancel, holdsInput: text !== "" });
 
   async function submit() {
     // `busy` stops a submit from a form mounted again while a held draft's request is pending.
@@ -78,6 +80,8 @@ export function NoteForm({
     <form
       className="note-form"
       noValidate
+      ref={layerRef}
+      onKeyDown={layerKeyDown}
       onSubmit={(event) => {
         event.preventDefault();
         void submit();

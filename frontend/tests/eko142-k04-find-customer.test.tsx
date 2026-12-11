@@ -117,7 +117,7 @@ describe("K-04: the trigger lands on /klienci with focus in the search", () => {
     await user.click(within(navigation).getByRole("link", { name: "Klienci" }));
 
     const searchbox = await screen.findByRole("searchbox", { name: SEARCH });
-    await screen.findByRole("list", { name: "Lista klientów" });
+    await screen.findByRole("table", { name: "Lista klientów" });
     landedOnCustomers();
     expect(searchbox).not.toHaveFocus();
   });
@@ -133,7 +133,7 @@ describe("K-04: the trigger lands on /klienci with focus in the search", () => {
     await user.click(within(navigation).getByRole("link", { name: "Klienci" }));
 
     const searchbox = await screen.findByRole("searchbox", { name: SEARCH });
-    await screen.findByRole("list", { name: "Lista klientów" });
+    await screen.findByRole("table", { name: "Lista klientów" });
     expect(searchbox).not.toHaveFocus();
   });
 
@@ -176,7 +176,7 @@ describe("K-04: on /klienci the trigger only moves focus", () => {
     await vi.waitFor(() => {
       expect(calls.some((call) => call.url.includes(`q=${TERM}`))).toBe(true);
     });
-    await screen.findByRole("list", { name: "Lista klientów" });
+    await screen.findByRole("table", { name: "Lista klientów" });
     const pushState = vi.spyOn(window.history, "pushState");
     const replaceState = vi.spyOn(window.history, "replaceState");
     const reads = customerListReads(calls);

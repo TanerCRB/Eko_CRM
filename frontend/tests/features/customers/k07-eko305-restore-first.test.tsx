@@ -19,6 +19,7 @@ import {
   foreign,
 } from "../../support/customers-every-field";
 import {
+  CUSTOMERS_URL,
   deferred,
   inOrder,
   type CustomerReply,
@@ -111,7 +112,11 @@ describe("K-07 D-3 F-1 A: an edit refused with restore-it-first keeps the form a
 
     expect(await screen.findByText(RESTORED)).toBeVisible();
     const sent = calls.slice(before);
-    expect(sent).toEqual([{ method: "POST", url: RESTORE_URL, body: undefined }]);
+    // EKO-3-14 C-6: a successful restore in the sheet reads the list behind it once.
+    expect(sent).toEqual([
+      { method: "POST", url: RESTORE_URL, body: undefined },
+      { method: "GET", url: CUSTOMERS_URL, body: undefined },
+    ]);
     expectEnteredValuesKept();
   });
 

@@ -115,7 +115,7 @@ describe("R-01: a reopened customer is read by id, never shown from its create a
     await editOnce(user);
     expect(screen.getByText(LATER_PHONE)).toBeVisible();
 
-    await user.click(screen.getByRole("link", { name: "Wróć do listy klientów" }));
+    await user.click(screen.getByRole("button", { name: "Zamknij kartę klienta" }));
     await user.click(await screen.findByRole("link", { name: NAME }));
 
     expect(await screen.findByText(LATER_PHONE)).toBeVisible();
@@ -134,7 +134,7 @@ describe("R-01: a reopened customer is read by id, never shown from its create a
       [`GET ${SAVED_URL}`]: { status: 200, body: asEdited },
     });
     await editOnce(user);
-    await user.click(screen.getByRole("link", { name: "Wróć do listy klientów" }));
+    await user.click(screen.getByRole("button", { name: "Zamknij kartę klienta" }));
     await user.click(await screen.findByRole("link", { name: NAME }));
     await screen.findByText(LATER_PHONE);
 
