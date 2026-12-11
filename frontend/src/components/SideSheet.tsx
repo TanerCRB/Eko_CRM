@@ -10,8 +10,8 @@ interface SideSheetProps {
   closeLabel: string;
   // The close button.
   onClose: () => void;
-  // A keyboard Escape while no dialog nested in the sheet is open: the feature decides whether that
-  // closes an inner layer of its own or the sheet.
+  // A keyboard Escape while no dialog nested in the sheet is open and no form in it holds typed
+  // input: the feature decides whether that closes an inner layer of its own or the sheet.
   onEscape: () => void;
   // The browser's close request that is not a keyboard Escape (Android's Back, a CloseWatcher):
   // `forced` when the browser closes the dialog whatever the page does, so no inner layer can stay.
@@ -117,6 +117,14 @@ export function SideSheet({
     }
   }, []);
 
+  // An Escape no form handled asks the sheet's layers as a close request with no key does, so text
+  // typed in a form the focus has left is never discarded (EKO-3-14 D-6).
+  const escapeOutsideLayers = () => {
+    if (!layerTakesCloseRequest(layers)) {
+      onEscape();
+    }
+  };
+
   const keyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
     const sheet = event.currentTarget;
     const own = event.target instanceof Element && event.target.closest("dialog") === sheet;
@@ -126,7 +134,7 @@ export function SideSheet({
     if (event.key === "Escape") {
       // Handled here, so the browser sends no close request of its own.
       event.preventDefault();
-      onEscape();
+      escapeOutsideLayers();
     } else if (event.key === "Tab") {
       wrapTab(event, sheet);
     }
@@ -157,7 +165,7 @@ export function SideSheet({
         }
         event.preventDefault();
         if (key) {
-          onEscape();
+          escapeOutsideLayers();
         } else if (!layerTakesCloseRequest(layers)) {
           onCloseRequest(false);
         }

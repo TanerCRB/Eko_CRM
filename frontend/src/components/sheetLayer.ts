@@ -17,7 +17,8 @@ export const SheetLayersContext = createContext<SheetLayers | null>(null);
 
 // The browser's cancellable close request with no key acts as Escape in the sheet's layers
 // (EKO-3-14 D-5): the focused layer's "Anuluj" if it has one, else the sheet stays while any layer
-// holds typed input. True when a layer took the request, so the sheet stays.
+// holds typed input; so does a keyboard Escape no form handled (D-6). True when a layer took the
+// request, so the sheet stays.
 export function layerTakesCloseRequest(layers: SheetLayers): boolean {
   const all = Array.from(layers, (entry) => entry.current);
   const active = document.activeElement;
