@@ -28,8 +28,10 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import Enum
 
 from sqlalchemy import (
+    ColumnElement,
     Connection,
     Exists,
     SQLColumnExpression,
@@ -330,13 +332,23 @@ class CalendarEventStore:
             )
         )
         with self._connection() as connection:
-            ended = (
+            # Locked in identifier order first, as `_end_job` and `resume_owner_jobs` lock, so a
+            # job's end or a link never waits on this sweep in a cycle (R-02).
+            taken = list(
                 connection.execute(
-                    delete(BackgroundJobRow)
+                    select(BackgroundJobRow.id)
                     .where(
                         BackgroundJobRow.kind.in_(VISIT_JOBS),
                         BackgroundJobRow.record_id.in_(stopped),
                     )
+                    .order_by(BackgroundJobRow.id)
+                    .with_for_update()
+                ).scalars()
+            )
+            ended = (
+                connection.execute(
+                    delete(BackgroundJobRow)
+                    .where(BackgroundJobRow.id.in_(taken))
                     .returning(BackgroundJobRow.record_id)
                 )
                 .scalars()
@@ -699,20 +711,43 @@ def _set_flag(
     connection.execute(statement)
 
 
-def resume_owner_jobs(connection: Connection, owner: str, now: datetime) -> None:
-    """At a first link of `owner`'s calendar (C-3 A): their suspended visit jobs are due at once and
-    run in order, each due from the link, not from its commit, so a long-suspended backlog is not
-    taken ahead of newer changes as overdue (ADR-0006-C40, G-B A). A deletion waiting as a removal
-    not carried out keeps its 24-hour instant (D-7 on #329). Never commits."""
+class Resumed(Enum):
+    """Which of an owner's visit jobs a link makes due at its instant (ADR-0006-C40, G-B A)."""
+
+    # A first link, or a relink of a link that did not work: every suspended job.
+    ALL = "all"
+    # A lost link restored by the worker: a job that fell due while it was lost; a later one keeps
+    # its scheduled instant (R-01).
+    OVERDUE = "overdue"
+    # A relink of a working link: nothing was suspended, so only a job due later is due at once,
+    # as before EKO-5-08 (R-01).
+    LATER = "later"
+
+
+def resume_owner_jobs(
+    connection: Connection, owner: str, now: datetime, which: Resumed = Resumed.ALL
+) -> None:
+    """At a link of `owner`'s calendar (C-3 A): `which` of their visit jobs are due at once and run
+    in order, each due from the link, not from its commit, so a long-suspended backlog is not taken
+    ahead of newer changes as overdue (ADR-0006-C40, G-B A). A deletion waiting as a removal not
+    carried out keeps its 24-hour instant (D-7 on #329). Never commits."""
     records = select(CalendarEventRow.id).where(
         CalendarEventRow.owner_subject == owner,
         CalendarEventRow.state != EventState.REMOVAL_NOT_CARRIED_OUT.value,
     )
+    chosen: list[ColumnElement[bool]] = [
+        BackgroundJobRow.kind.in_(VISIT_JOBS),
+        BackgroundJobRow.record_id.in_(records),
+    ]
+    if which is Resumed.OVERDUE:
+        chosen.append(BackgroundJobRow.due_at < now)
+    elif which is Resumed.LATER:
+        chosen.append(BackgroundJobRow.due_at > now)
     # Locked in identifier order, as a job's end locks its record's (`_end_job`).
     suspended = list(
         connection.execute(
             select(BackgroundJobRow.id)
-            .where(BackgroundJobRow.kind.in_(VISIT_JOBS), BackgroundJobRow.record_id.in_(records))
+            .where(*chosen)
             .order_by(BackgroundJobRow.id)
             .with_for_update()
         ).scalars()

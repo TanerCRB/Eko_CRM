@@ -20,6 +20,7 @@ The result is pure data, kept per process, so the criteria that share one run (K
 K-06) read the same run in any order. Every value is synthetic.
 """
 
+import logging
 import threading
 import time
 import urllib.parse
@@ -160,10 +161,39 @@ def _event_id(mirror: Mirror, visit_id: str) -> str:
     return found
 
 
+# While the real worker runs: what a missed deadline reports besides its own text (R-03).
+_DIAGNOSES: list[Callable[[], str]] = []
+# The outstanding jobs and worker lines a missed deadline names, at most.
+DIAGNOSIS_LINES = 200
+
+
+class _Lines(logging.Handler):
+    """The application's log lines while the worker runs; only identifiers and counts (ADR-0005)."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.INFO)
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append(
+            f"{record.created:.3f} {record.levelname} {record.name}: {record.getMessage()}"
+        )
+
+
+def _outstanding(mirror: Mirror) -> str:
+    rows = mirror.pg.rows(
+        "SELECT id::text, kind, attempts, due_at::text FROM background_job "
+        "ORDER BY due_at, id LIMIT %s",
+        (DIAGNOSIS_LINES,),
+    )
+    return "\n".join(f"{i} {kind} attempts={n} due_at={due}" for i, kind, n, due in rows)
+
+
 def _wait_for(condition: Callable[[], bool], seconds: float, what: str) -> None:
     deadline = time.monotonic() + seconds
     while not condition():
-        assert time.monotonic() < deadline, what
+        if time.monotonic() >= deadline:
+            raise AssertionError("\n".join([what, *(diagnose() for diagnose in _DIAGNOSES)]))
         time.sleep(0.05)
 
 
@@ -188,12 +218,30 @@ def running_worker(mirror: Mirror, monkeypatch: pytest.MonkeyPatch) -> Iterator[
             calendar=mirror.double.calendar_endpoint,
         ),
     )
+    lines = _Lines()
+    app_logger = logging.getLogger("app")
+    level = app_logger.level
+    app_logger.addHandler(lines)
+    app_logger.setLevel(logging.INFO)
+
+    def diagnose() -> str:
+        jobs = _outstanding(mirror)
+        log = "\n".join(lines.lines[-DIAGNOSIS_LINES:])
+        return (
+            f"outstanding jobs (at most {DIAGNOSIS_LINES}):\n{jobs}\n"
+            f"worker log (last {DIAGNOSIS_LINES} lines):\n{log}"
+        )
+
+    _DIAGNOSES.append(diagnose)
     stop = threading.Event()
     thread = threading.Thread(target=worker.run, args=(stop, None, provider), daemon=True)
     thread.start()
     try:
         yield
     finally:
+        _DIAGNOSES.remove(diagnose)
+        app_logger.removeHandler(lines)
+        app_logger.setLevel(level)
         stop.set()
         mirror.calendar.release.set()
         thread.join(60)
