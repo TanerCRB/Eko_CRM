@@ -206,3 +206,7 @@ Recorded for EKO-1-43 in [PR #363](https://github.com/TanerCRB/Eko_CRM/pull/363)
 - Exception EKO-1-43/weakening-1 — owner: @TanerCRB — reason: the xfail marker at test_eko143_k06_k07_guards.py:230 is test data of the K-06 masking check and marks no test — blocks again: 2027-06-30
 - Exception EKO-1-43/weakening-2 — owner: @TanerCRB — reason: the pytest.skip call at test_eko143_k06_k07_guards.py:232 is test data of the K-06 masking check and skips no test — blocks again: 2027-06-30
 - Exception EKO-1-43/reviewer-1 — owner: @TanerCRB — reason: after a successful logout whose load of / the user cancels before it commits, the page keeps the latch and later 401s start no login until a manual reload; no browser event reports the cancelled navigation and the server refuses every request — blocks again: 2027-06-30
+
+Accepted at gate 2 of EKO-3-14 in [PR #370](https://github.com/TanerCRB/Eko_CRM/pull/370) (decided by the human on 2026-12-12, recorded on #346):
+
+- Exception EKO-3-14/M03 — owner: @TanerCRB — reason: the surviving mutation removes the sheet's keydown nested-dialog guard, which is redundant with today's children: ConfirmDialog, the only nested dialog, prevents and stops Escape itself and its buttons are filtered out of the Tab stops; the guard is kept as a defence for future nested dialogs (decided by the human at gate 2 on 2026-12-12) — blocks again: 2027-03-12
