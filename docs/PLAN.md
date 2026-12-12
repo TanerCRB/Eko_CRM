@@ -3105,3 +3105,16 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   time after enabling the API; a bound longer than 24 hours; the request volume with many owners;
   jobs ended by this answer before the change are not re-queued (synthetic data only). Mutation
   patches: [PR #360](https://github.com/TanerCRB/Eko_CRM/pull/360) description.
+
+- [ ] **EKO-5-08** — Bound the wait of retried and old first-attempt visit jobs, and name the job in the adoption log line (#354).
+  *Done when:* tests against a Google test double with a fixed clock prove: under sustained
+  first-attempt inflow, a retry that has become due and the oldest first attempt of a burst are
+  sent no later than 1 minute after they became due or were committed; contrast: a job committed
+  just after a pass is still first attempted within 15 seconds (ADR-0006-C33), a visit's later job
+  never overtakes an earlier one, and a job of an owner without a working link is still not
+  claimed; the adoption log line carries the job identifier, not the event record's, while the
+  job's other lines are unchanged.
+  **Out of scope (explicit):** the ordering or ageing mechanism (Architect); changing the retry
+  cadence; raising worker throughput; reading changes from Google (EKO-5-03); an operator screen or
+  notice (P2 Google Calendar screen task); other log lines.
+  Req: VIS-7. After: EKO-5-02.

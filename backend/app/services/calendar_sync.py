@@ -180,12 +180,12 @@ class VisitJobs:
     def _run(self, job: ClaimedJob, now: datetime) -> None:
         found = self._store.read_sync_visit(job.record_id)
         if found is None:
-            self._store.done(job)
+            self._store.done(job, now)
             return
         record, visit = found
         if visit.transfer_marked or record.owner_subject != visit.owner_subject:
             logger.info("visit job %s ended unsent: the visit moved to another owner", job.id)
-            self._store.ended(job)
+            self._store.ended(job, now)
             return
         try:
             credential = open_credential(self._sealer, job.owner_subject, job.credential)
@@ -216,7 +216,7 @@ class VisitJobs:
                             job.id, outcome)  # fmt: skip
             else:
                 logger.info("visit job %s: %s; ended", job.id, outcome)
-                self._store.ended(job)
+                self._store.ended(job, now)
 
     def _retry(self, job: ClaimedJob, now: datetime, asked: float | None) -> None:
         attempts = job.attempts + 1
@@ -228,11 +228,11 @@ class VisitJobs:
         self, job: ClaimedJob, record: EventRecord, visit: SyncVisit, credential: str, now: datetime
     ) -> None:
         if record.state is not EventState.PENDING:
-            self._store.done(job)
+            self._store.done(job, now)
             return
         if visit.cancelled:
             # Nothing to create any more; the visit's deletion job follows this one.
-            self._store.done(job)
+            self._store.done(job, now)
             return
         self._create(job, record, visit, credential, now)
 
@@ -248,7 +248,7 @@ class VisitJobs:
             return
         except EventRejected:
             logger.info("visit job %s: the create was rejected; ended", job.id)
-            self._store.ended(job)
+            self._store.ended(job, now)
             return
         self._store.written(job, content.starts_at, content.ends_at, version.updated_at, now)
         logger.info("visit job %s: event created", job.id)
@@ -262,7 +262,7 @@ class VisitJobs:
             raise ProviderUnavailable
         if found.cancelled or found.marker != self._record_marker(record):
             logger.info("visit job %s: the identifier is held by an event not taken; ended", job.id)
-            self._store.ended(job)
+            self._store.ended(job, now)
             return
         self._store.taken_as_created(job, found.starts_at, found.ends_at, found.updated_at, now)
         logger.info("visit job %s: an earlier create was found; its event is updated", job.id)
@@ -274,17 +274,17 @@ class VisitJobs:
             EventState.DELETED,
             EventState.REMOVAL_NOT_CARRIED_OUT,
         ):
-            self._store.done(job)
+            self._store.done(job, now)
             return
         if record.state is EventState.PENDING:
             # The create was never confirmed: this is a retry of the same create.
             self._create(job, record, visit, credential, now)
             return
         found = self._provider.read_event(credential, record.event_id)
-        record = self._adopted(record, found)
+        record = self._adopted(job, record, found)
         if self._stops(record, found):
             logger.info("visit job %s: the event changed or is gone in the calendar; ended", job.id)
-            self._store.ended(job)
+            self._store.ended(job, now)
             return
         if found is None:
             raise ProviderUnavailable
@@ -297,12 +297,14 @@ class VisitJobs:
         except (VersionRefused, EventGone, EventRejected) as refused:
             logger.info("visit job %s: the update was not taken (%s); ended", job.id,
                         type(refused).__name__)  # fmt: skip
-            self._store.ended(job)
+            self._store.ended(job, now)
             return
         self._store.written(job, content.starts_at, content.ends_at, version.updated_at, now)
         logger.info("visit job %s: event updated", job.id)
 
-    def _adopted(self, record: EventRecord, found: ProviderEvent | None) -> EventRecord:
+    def _adopted(
+        self, job: ClaimedJob, record: EventRecord, found: ProviderEvent | None
+    ) -> EventRecord:
         """The record, its in-flight update taken as the last synchronised write when the read
         shows that update's times under an `updated` the application never recorded: the
         provider applied it and the answer was lost, or its outcome not recorded (R-01). Times
@@ -318,7 +320,7 @@ class VisitJobs:
         ):
             return record
         self._store.adopt_in_flight(record.id, found.updated_at)
-        logger.info("visit job %s: an earlier update reached the calendar unanswered", record.id)
+        logger.info("visit job %s: an earlier update reached the calendar unanswered", job.id)
         return replace(
             record,
             synced_starts_at=record.sending_starts_at,
@@ -344,11 +346,11 @@ class VisitJobs:
         self, job: ClaimedJob, record: EventRecord, credential: str, now: datetime
     ) -> None:
         if record.state is EventState.DELETED:
-            self._store.done(job)
+            self._store.done(job, now)
             return
         if record.state is EventState.PENDING and record.create_sent_at is None:
             # Never sent: there is nothing to delete.
-            self._store.deleted(job)
+            self._store.deleted(job, now)
             return
         # A create sent and never answered may still land: an absent answer is read again at
         # the next retry step (the addendum draft, section 3; ADR-0006 *Answers that end a job*).
@@ -356,7 +358,7 @@ class VisitJobs:
         if unanswered and job.attempts > 0:
             found = self._provider.read_event(credential, record.event_id)
             if found is None or found.cancelled:
-                self._store.deleted(job)
+                self._store.deleted(job, now)
                 logger.info("visit job %s: the event is absent; deletion done", job.id)
                 return
         try:
@@ -365,7 +367,7 @@ class VisitJobs:
             if unanswered and job.attempts == 0:
                 self._retry(job, now, None)
                 return
-            self._store.deleted(job)
+            self._store.deleted(job, now)
             logger.info("visit job %s: the event was already gone; deletion done", job.id)
             return
         except EventRejected:
@@ -374,7 +376,7 @@ class VisitJobs:
                 "visit job %s: the deletion was refused; recorded, retried in 24 hours", job.id
             )
             return
-        self._store.deleted(job)
+        self._store.deleted(job, now)
         logger.info("visit job %s: event deleted", job.id)
 
     def _record_marker(self, record: EventRecord) -> str:

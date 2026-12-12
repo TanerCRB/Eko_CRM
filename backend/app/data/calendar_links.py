@@ -21,7 +21,7 @@ from sqlalchemy import Connection, Delete, delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.data.calendar_events import has_confirmed_event, resume_owner_jobs
+from app.data.calendar_events import Resumed, has_confirmed_event, resume_owner_jobs
 from app.data.database import Database
 from app.data.models import BackgroundJobRow, CalendarLinkRow, CalendarLinkTransactionRow
 from app.data.sessions import StorageUnavailable
@@ -183,6 +183,12 @@ class CalendarLinkStore:
         with self._connection() as connection:
             held = connection.execute(select(has_confirmed_event(owner_subject))).scalar_one()
             state = LinkState.HELD_UNUSED if held else LinkState.LINKED
+            before = connection.execute(
+                select(CalendarLinkRow.state, CalendarLinkRow.token.is_not(None))
+                .where(CalendarLinkRow.owner_subject == owner_subject)
+                .with_for_update()
+            ).one_or_none()
+            working = before is not None and tuple(before) == (LinkState.LINKED.value, True)
             items = {
                 "token": credential,
                 "granted_scope": granted_scope,
@@ -202,7 +208,8 @@ class CalendarLinkStore:
                 .returning(CalendarLinkRow.id)
             ).one_or_none()
             if written is not None and state is LinkState.LINKED:
-                resume_owner_jobs(connection, owner_subject, now)
+                which = Resumed.LATER if working else Resumed.ALL
+                resume_owner_jobs(connection, owner_subject, now, which)
             connection.commit()
         return None if written is None else state
 
@@ -357,10 +364,24 @@ class CalendarLinkStore:
             values["token"] = None
         self._change_if_unchanged(link_id, LinkState.LINKED, seen, **values)
 
-    def mark_restored(self, link_id: uuid.UUID, seen: bytes) -> None:
-        self._change_if_unchanged(
-            link_id, LinkState.ACCESS_LOST, seen, state=LinkState.LINKED.value, lost_at=None
-        )
+    def mark_restored(self, link_id: uuid.UUID, seen: bytes, now: datetime) -> None:
+        """The lost link working again, only if it still holds what the check read; its owner's
+        jobs that fell due while it was lost are due at the restore, in the same transaction
+        (ADR-0006-C40, G-B A; R-01)."""
+        with self._connection() as connection:
+            owner = connection.execute(
+                update(CalendarLinkRow)
+                .where(
+                    CalendarLinkRow.id == link_id,
+                    CalendarLinkRow.state == LinkState.ACCESS_LOST.value,
+                    CalendarLinkRow.token == seen,
+                )
+                .values(state=LinkState.LINKED.value, lost_at=None)
+                .returning(CalendarLinkRow.owner_subject)
+            ).scalar_one_or_none()
+            if owner is not None:
+                resume_owner_jobs(connection, owner, now, Resumed.OVERDUE)
+            connection.commit()
 
     def claim_revocation(self, now: datetime) -> ClaimedRevocation | None:
         """The earliest due revocation job, taken with `SKIP LOCKED` and leased: its due instant
