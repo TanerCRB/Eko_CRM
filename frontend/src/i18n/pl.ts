@@ -339,7 +339,6 @@ export const messages = {
     notGiven: "Nie podano",
     contactsTitle: "Kontakty",
     noContacts: "Nie dodano danych kontaktowych.",
-    backToList: "Wróć do listy klientów",
     notFound: "Nie znaleziono klienta.",
     readFailed: "Nie udało się wczytać klienta.",
     edit: "Edytuj dane",
@@ -368,6 +367,12 @@ export const messages = {
     archivedFilter: "Archiwum",
     bothFilter: "Wszyscy",
     archivedMark: "Zarchiwizowany",
+    // EKO-3-14: the customers table's column headers and the side sheet.
+    selectColumn: "Zaznacz",
+    nameColumn: "Klient",
+    stateColumn: "Status",
+    sheetTitle: "Karta klienta",
+    closeSheet: "Zamknij kartę klienta",
     noMatchStateExplanation: "Zmień filtr statusu lub wyszukiwanie.",
     // EKO-3-10 G-2 A: no count and no name of an archived customer.
     noActiveTitle: "Brak aktywnych klientów",

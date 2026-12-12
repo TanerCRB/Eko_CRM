@@ -53,7 +53,7 @@ class LinkJobs:
         """One pass; the seconds to wait before the next."""
         try:
             self._purge(now)
-            self._restore()
+            self._restore(now)
             links = self._check(now)
             self._revocations(now)
             return self._wait(now, links)
@@ -65,13 +65,13 @@ class LinkJobs:
         if purged:
             logger.info("purged %d expired link transactions", purged)
 
-    def _restore(self) -> None:
+    def _restore(self, now: datetime) -> None:
         for link in self._store.lost_with_credential():
             try:
                 open_credential(self._sealer, link.owner_subject, link.credential)
             except SealBroken:
                 continue
-            self._store.mark_restored(link.id, link.credential)
+            self._store.mark_restored(link.id, link.credential, now)
             logger.info("a link whose token opens again is restored")
 
     def _due(self, link: WorkingLink) -> datetime:
