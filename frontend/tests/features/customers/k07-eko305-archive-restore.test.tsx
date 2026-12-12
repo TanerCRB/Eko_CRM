@@ -87,7 +87,7 @@ describe("K-07 archive: nothing is sent until the user confirms", () => {
     const dialog = await screen.findByRole("dialog", { name: ARCHIVE_TITLE });
     await user.click(within(dialog).getByRole("button", { name: "Wróć" }));
 
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: ARCHIVE_TITLE })).not.toBeInTheDocument();
     expect(writes(calls)).toEqual([]);
     expect(screen.getByText(ACTIVE_STATE)).toBeVisible();
     expect(archiveAction()).toBeVisible();

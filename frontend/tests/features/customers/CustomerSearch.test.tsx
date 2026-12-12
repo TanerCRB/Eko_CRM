@@ -137,7 +137,7 @@ describe("K-07: the Customers screen sends the search to the server and shows wh
 
     await user.type(searchBox(), "kowal{Enter}");
 
-    const list = await screen.findByRole("list", { name: "Lista klientów" });
+    const list = await screen.findByRole("table", { name: "Lista klientów" });
     expect(within(list).getAllByRole("link").map((link) => link.textContent)).toEqual([
       "Zupełnie Inny",
       "Kowal Agro",

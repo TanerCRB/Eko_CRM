@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { createAction, type ActionInput } from "../../api/actions";
 import { Button } from "../../components/Button";
 import { Field } from "../../components/Field";
+import { useSheetLayer } from "../../components/sheetLayer";
 import { messages } from "../../i18n/pl";
 
 type CreateResult = Awaited<ReturnType<typeof createAction>>;
@@ -36,6 +37,7 @@ export function ActionForm({ noteId, onCreated }: ActionFormProps) {
   const inFlight = useRef(false);
   const fieldId = useId();
   const errorId = `${fieldId}-error`;
+  const [layerRef, layerKeyDown] = useSheetLayer({ holdsInput: description !== "" || dueDate !== "" });
 
   async function submit() {
     if (inFlight.current) {
@@ -71,6 +73,8 @@ export function ActionForm({ noteId, onCreated }: ActionFormProps) {
     <form
       className="action-form"
       noValidate
+      ref={layerRef}
+      onKeyDown={layerKeyDown}
       onSubmit={(event) => {
         event.preventDefault();
         void submit();

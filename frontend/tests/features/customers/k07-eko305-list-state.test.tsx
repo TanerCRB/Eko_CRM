@@ -92,9 +92,9 @@ function states(lists: readonly URL[]) {
 
 function line(name: string): HTMLElement {
   const link = screen.getByRole("link", { name });
-  const item = link.closest("li");
+  const item = link.closest("tr");
   if (item === null) {
-    throw new Error(`no list item for ${name}`);
+    throw new Error(`no table row for ${name}`);
   }
   return item;
 }

@@ -1338,6 +1338,28 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   application path reaches today), a running uvicorn, worker or seed process, a production sink, and
   other libraries' DEBUG records (a clean capture is an observation, not a claim).
 
+- [ ] **EKO-3-14** — Open a customer in a side sheet over a customers table, as P2 designs (#346).
+  *Done when:* frontend tests prove: `/klienci` shows the customers as a table in a labelled,
+  focusable scroll region (one row per customer the list read returns, in its order; name, country
+  and archived mark only); activating a name opens the record in a sheet over the unchanged list at
+  `/klienci/<id>`; opening that location directly shows the list with the sheet open, an unreadable
+  id and a nonexistent id look the same; the record, edit, archive and restore, notes and follow-ups
+  work inside the sheet with the same requests plus one list re-read after each successful change;
+  Escape closes only the innermost layer; the sheet is a named modal dialog, closes by button and
+  Escape, pushes `/klienci` and puts focus on the opening link (or the "Klienci" heading); create
+  still opens `/klienci/nowy` and lands on the new record in the sheet from the create answer;
+  search, filter, owner selector and reassignment behave as before; no API change. One real-browser
+  runtime test proves focus containment, the nested Escape, close and focus return, and the sheet
+  and table geometry at 1280, 700 and 390px; the sheet's look against P2 is judged by the human at
+  gate 2.
+  **Out of scope (explicit):** list columns the read does not carry (town, next visit, open actions,
+  owner) and a manager-specific table, until a backend Story extends the list read; new customer in a
+  sheet; closing by backdrop click (until a later design package); column sorting, sticky header and
+  virtualised rows, and P2's "/" shortcut (separate Stories); P2's record tabs and plan-visit and
+  reassign buttons; any API change; the app shell (EKO-1-42), My day (EKO-4-10), follow-ups board (#347), shared
+  controls styling (#348); P2 demo material; accessibility audit.
+  After EKO-1-42 (P2 design review, package 3).
+
 ## EKO-4 — Visits, notes and actions
 
 - [x] **EKO-4-01** — Let a rep plan visits and see their agenda (#268).
