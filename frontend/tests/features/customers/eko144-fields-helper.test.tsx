@@ -68,3 +68,67 @@ describe("EKO-1-44: customer test field helpers", () => {
     expect(screen.getByTestId("state")).toHaveTextContent(/^druga$/);
   });
 });
+
+// R-02 (review round 1): a disabled fieldset makes focus() a no-op, so without a check the paste
+// would land in whatever field had focus before and the test would fail later at the wrong field.
+function DisabledAfterOther() {
+  const [other, setOther] = useState("poprzednie");
+  return (
+    <>
+      <label>
+        Inne
+        <input value={other} onChange={(event) => {
+            setOther(event.target.value);
+          }} />
+      </label>
+      <fieldset disabled>
+        <label>
+          Miejscowość
+          <input name="town" defaultValue="Kraków" />
+        </label>
+      </fieldset>
+      <label>
+        Tylko odczyt
+        <input readOnly name="code" value="X1" />
+      </label>
+    </>
+  );
+}
+
+describe("EKO-1-44 R-02: helpers refuse a field that cannot take the value", () => {
+  it("replace into a field of a disabled fieldset throws naming that field and leaves the focused field unchanged", async () => {
+    const user = userEvent.setup({ delay: null });
+    render(<DisabledAfterOther />);
+    screen.getByLabelText("Inne").focus();
+
+    await expect(replace(user, screen.getByLabelText("Miejscowość"), "Lublin")).rejects.toThrow(
+      /Miejscowość/,
+    );
+
+    expect(screen.getByLabelText("Inne")).toHaveValue("poprzednie");
+    expect(screen.getByLabelText("Miejscowość")).toHaveValue("Kraków");
+  });
+
+  it("enter into a field of a disabled fieldset throws naming that field and leaves the focused field unchanged", async () => {
+    const user = userEvent.setup({ delay: null });
+    render(<DisabledAfterOther />);
+    screen.getByLabelText("Inne").focus();
+
+    await expect(enter(user, screen.getByLabelText("Miejscowość"), "Lublin")).rejects.toThrow(
+      /Miejscowość/,
+    );
+
+    expect(screen.getByLabelText("Inne")).toHaveValue("poprzednie");
+  });
+
+  it("replace into a read-only field throws naming that field", async () => {
+    const user = userEvent.setup({ delay: null });
+    render(<DisabledAfterOther />);
+
+    await expect(replace(user, screen.getByLabelText("Tylko odczyt"), "Y2")).rejects.toThrow(
+      /Tylko odczyt/,
+    );
+
+    expect(screen.getByLabelText("Tylko odczyt")).toHaveValue("X1");
+  });
+});

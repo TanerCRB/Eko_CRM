@@ -9,7 +9,21 @@ export async function enter(user: UserEvent, field: HTMLElement, value: string) 
   act(() => {
     field.focus();
   });
+  assertEditable(field);
   await user.paste(value);
+}
+
+// focus() is a no-op on a disabled control, and paste writes to whatever holds focus; without this
+// a form left disabled by a regression would fail later, at an unrelated field (R-02).
+function assertEditable(field: HTMLElement) {
+  const text = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement;
+  if (document.activeElement === field && !(text && field.readOnly)) {
+    return;
+  }
+  const label =
+    text || field instanceof HTMLSelectElement ? field.labels?.[0]?.textContent : undefined;
+  const name = field.getAttribute("aria-label") ?? label ?? field.getAttribute("name") ?? field.tagName;
+  throw new Error(`Field "${name.trim()}" is not editable (disabled, read-only or not focusable)`);
 }
 
 // Replaces a field's whole value the way a user does: select it all, then paste over it.
@@ -24,5 +38,6 @@ export async function replace(user: UserEvent, field: HTMLElement, value: string
       field.select();
     }
   });
+  assertEditable(field);
   await user.paste(value);
 }

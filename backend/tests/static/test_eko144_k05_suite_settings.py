@@ -1,17 +1,24 @@
 """EKO-1-44 K-05: nothing that controls the whole frontend suite masks a slow test.
 
-A permanent guard on the current tree (not a change-set check). It reads as data the `test` block of
+A permanent guard on the current tree (not a change-set check). It reads as data
 `frontend/vite.config.ts`, `frontend/tests/setup.ts`, `scripts.test` in `frontend/package.json` and
 the frontend "Unit tests" step of `.github/workflows/ci.yml`, and is red when:
 
-- the `test` block holds `testTimeout`, `hookTimeout`, `retry`, `bail`, `passWithNoTests`,
-  `sequence`, or a parallelism key (`maxWorkers`, `minWorkers`, `fileParallelism`, `pool`,
-  `poolOptions`) not named in `ALLOWED_PARALLELISM_KEYS`;
-- the block would let the guard be switched off from the config it guards: `include` or `setupFiles`
-  changed from the pinned values, `exclude`, `projects`, `workspace`, `mergeConfig`, a spread or a
-  computed key in the block, a second `vitest.config.*` / `vitest.workspace.*` file, or no `test`
-  block at all;
-- setup.ts mentions `setConfig` (the way `vi.setConfig({ testTimeout })` raises a timeout);
+- anywhere in vite.config.ts (not only inside the `test` block) the text names `testTimeout`,
+  `hookTimeout`, `retry`, `bail`, `passWithNoTests`, `sequence`, or a parallelism key
+  (`maxWorkers`, `minWorkers`, `fileParallelism`, `pool`, `poolOptions`) not named in
+  `ALLOWED_PARALLELISM_KEYS`;
+- vite.config.ts would let the guard be switched off from the file it guards: `exclude`,
+  `projects`, `workspace` or `mergeConfig` named anywhere in it, a spread anywhere in it, a computed
+  key in the `test` block, `test` named other than exactly once (so neither a second `test` object
+  nor a later `config.test...` assignment or `Object.assign(config.test, ...)`), `include` or
+  `setupFiles` changed from the pinned values, no `test` block at all, an import outside
+  `ALLOWED_VITE_IMPORTS` or a dynamic `import(...)` / `import.meta` / `require(...)` (a local
+  module or plugin could carry the settings), or a second `vitest.config.*` /
+  `vitest.workspace.*` file;
+- setup.ts mentions `setConfig` (the way `vi.setConfig({ testTimeout })` raises a timeout), or
+  imports anything outside `ALLOWED_SETUP_IMPORTS` or loads a module dynamically, so a local
+  module that calls `vi.setConfig` cannot be pulled in;
 - `scripts.test` is anything other than `vitest run`, or a `pretest`/`posttest` script exists;
 - the CI step "Unit tests" is not exactly `pnpm test` in `frontend`, carries `continue-on-error`, an
   `if`/`env`/`uses`/`with` key, or sits in a job with `continue-on-error` or a retry action, or the
@@ -22,13 +29,14 @@ A per-test timeout (`it(..., { timeout })`) is K-04's and is not looked at here.
 If the fix legitimately needs a parallelism key (gate-1 G-A2 A: only when K-01 names worker
 over-subscription), name it in `ALLOWED_PARALLELISM_KEYS` below, a one-line change.
 
-Stated limits (text, not meaning): TypeScript is not parsed. A key written through a spread, a
-computed key or a merged config is caught by those shapes, not by value; a setting that reaches
-Vitest by a route not listed (an env variable set in the shell of a runner, a `vitest.config` in
-another directory, a `--config` flag outside `scripts.test`) is not
-seen; `include`/`setupFiles` are read as
-string-literal arrays only; comments are ignored, so a forbidden word only in a comment is not a
-finding; the CI step is found by its name "Unit tests".
+Stated limits (text, not meaning): TypeScript is not parsed. A spread, a computed key, a merged
+config, a second reference to `test` or an import is caught by its shape, not by what it sets; a
+key name assembled at run time from string pieces (e.g. `"test" + "Timeout"` outside the `test`
+block) is not seen; what an allowed package does (a package plugin's `config()` hook) is not
+read; a setting that reaches Vitest by a route not listed (an env variable set in the shell of a
+runner, a `vitest.config` in another directory, a `--config` flag outside `scripts.test`) is not
+seen; `include`/`setupFiles` are read as string-literal arrays only; comments are ignored, so a
+forbidden word only in a comment is not a finding; the CI step is found by its name "Unit tests".
 """
 
 import json
@@ -48,6 +56,12 @@ CI = ".github/workflows/ci.yml"
 
 # One-line change when the frontend fix legitimately needs one (G-A2 A); empty means none allowed.
 ALLOWED_PARALLELISM_KEYS: frozenset[str] = frozenset()
+
+# Every module the two files may import; a new package import is a one-line, reviewed change here.
+ALLOWED_VITE_IMPORTS = frozenset({"@vitejs/plugin-react", "vitest/config"})
+ALLOWED_SETUP_IMPORTS = frozenset(
+    {"@testing-library/jest-dom/vitest", "@testing-library/react", "vitest"}
+)
 
 PINNED_INCLUDE = ["tests/**/*.test.{ts,tsx}"]
 PINNED_SETUP_FILES = ["tests/setup.ts"]
@@ -81,6 +95,41 @@ def strip_comments(text: str) -> str:
             out.append(c)
             i += 1
     return "".join(out)
+
+
+def blank_strings(code: str) -> str:
+    """Empty every string and template literal, so words inside them are not read as code."""
+    out: list[str] = []
+    i, n = 0, len(code)
+    while i < n:
+        c = code[i]
+        if c in "\"'`":
+            j = i + 1
+            while j < n and code[j] != c:
+                j += 2 if code[j] == "\\" else 1
+            out.append(c + c)
+            i = j + 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+STATIC_IMPORT = re.compile(
+    r"\b(?:import\s*(?:[\w$*{}\s,]+?\bfrom\s*)?|export\s*[\w$*{}\s,]+?\bfrom\s*)[\"']([^\"']*)[\"']"
+)
+
+
+def import_findings(path: str, code: str, allowed: Collection[str]) -> list[str]:
+    """Imports outside the allowlist, and any dynamic load; `code` has its comments stripped."""
+    found = [
+        f"{path}: imports {spec!r}, which is not an allowed module"
+        for spec in STATIC_IMPORT.findall(code)
+        if spec not in allowed
+    ]
+    if re.search(r"\bimport\s*[(.]|\brequire\s*\(", blank_strings(code)):
+        found.append(f"{path}: a dynamic import or require loads a module the guard cannot read")
+    return found
 
 
 def extract_test_block(code: str) -> str | None:
@@ -117,19 +166,25 @@ def string_array(block: str, key: str) -> list[str] | None:
 def vite_findings(text: str | None, allowed: Collection[str]) -> list[str]:
     if text is None:
         return [f"{VITE_CONFIG}: missing"]
-    block = extract_test_block(strip_comments(text))
+    code = strip_comments(text)
+    found = import_findings(VITE_CONFIG, code, ALLOWED_VITE_IMPORTS)
+    block = extract_test_block(code)
     if block is None:
-        return [f"{VITE_CONFIG}: no `test` block"]
-    found = []
+        return [*found, f"{VITE_CONFIG}: no `test` block"]
     for key in (
         *MASKING_KEYS,
         *(k for k in PARALLELISM_KEYS if k not in allowed),
         *SWITCH_OFF_KEYS,
     ):
-        if re.search(rf"\b{key}\b", block):
-            found.append(f"{VITE_CONFIG}: `{key}` in the test block")
-    if "..." in block:
-        found.append(f"{VITE_CONFIG}: a spread in the test block hides keys")
+        if re.search(rf"\b{key}\b", code):
+            found.append(f"{VITE_CONFIG}: `{key}` in the config file")
+    bare = blank_strings(code)
+    # A quoted key (`"test": {`) is blanked in `bare`, so quoted references are counted from `code`.
+    tests = len(re.findall(r"\btest\b", bare)) + len(re.findall(r"([\"'`])test\1", code))
+    if tests != 1:
+        found.append(f"{VITE_CONFIG}: `test` is named {tests} times, not once as the test block")
+    if "..." in bare:
+        found.append(f"{VITE_CONFIG}: a spread in the config file hides keys")
     if re.search(r"(^|[,{])\s*\[", block):
         found.append(f"{VITE_CONFIG}: a computed key in the test block hides keys")
     for key, pinned in (("include", PINNED_INCLUDE), ("setupFiles", PINNED_SETUP_FILES)):
@@ -141,9 +196,11 @@ def vite_findings(text: str | None, allowed: Collection[str]) -> list[str]:
 def setup_findings(text: str | None) -> list[str]:
     if text is None:
         return [f"{SETUP}: missing"]
-    if re.search(r"\bsetConfig\b", strip_comments(text)):
-        return [f"{SETUP}: setConfig changes the suite's settings"]
-    return []
+    code = strip_comments(text)
+    found = import_findings(SETUP, code, ALLOWED_SETUP_IMPORTS)
+    if re.search(r"\bsetConfig\b", code):
+        found.append(f"{SETUP}: setConfig changes the suite's settings")
+    return found
 
 
 def package_findings(text: str | None) -> list[str]:
@@ -285,6 +342,43 @@ PLANTS: dict[str, tuple[str, str, str, str]] = {
     ),
     "projects-added": ("vite", "css: true,", "css: true,\n    projects: [],", "projects"),
     "test-block-removed": ("vite", "test: {", "other: {", "test"),
+    # R-01 shapes outside the `test` block; their further edits are in MORE_EDITS.
+    "merge-config-outside-block": (
+        "vite",
+        "export default defineConfig({",
+        "export default mergeConfig(\n  defineConfig({",
+        "mergeConfig",
+    ),
+    "timeout-assigned-after-block": (
+        "vite",
+        "export default defineConfig({",
+        "const config = defineConfig({",
+        "testTimeout",
+    ),
+    "test-object-assigned-after-block": (
+        "vite",
+        "export default defineConfig({",
+        "const config = defineConfig({",
+        "`test` is named",
+    ),
+    "vite-imports-local-module": (
+        "vite",
+        'import { defineConfig } from "vitest/config";',
+        'import { defineConfig } from "vitest/config";\nimport limits from "./suite-limits";',
+        "./suite-limits",
+    ),
+    "setup-imports-local-module": (
+        "setup",
+        'import { afterEach } from "vitest";',
+        'import { afterEach } from "vitest";\nimport "./support/suite-timeouts";',
+        "./support/suite-timeouts",
+    ),
+    "setup-imports-local-module-dynamically": (
+        "setup",
+        'import { afterEach } from "vitest";',
+        'import { afterEach } from "vitest";\nawait import("./support/suite-timeouts");',
+        "dynamic",
+    ),
     "set-config": (
         "setup",
         'import { afterEach } from "vitest";',
@@ -351,11 +445,32 @@ PLANTS: dict[str, tuple[str, str, str, str]] = {
 }
 
 
+# Further (anchor, replacement) edits a plant needs to stay a whole, plausible file.
+MORE_EDITS: dict[str, tuple[tuple[str, str], ...]] = {
+    "merge-config-outside-block": (
+        ("import { defineConfig }", "import { defineConfig, mergeConfig }"),
+        ("\n});", "\n  }),\n  { test: { testTimeout: 15000, retry: 2 } },\n);"),
+    ),
+    "timeout-assigned-after-block": (
+        ("\n});", "\n});\nconfig.test!.testTimeout = 15000;\nexport default config;"),
+    ),
+    "test-object-assigned-after-block": (
+        (
+            "\n});",
+            '\n});\nObject.assign(config.test!, JSON.parse(process.env.SUITE_LIMITS ?? "{}"));'
+            "\nexport default config;",
+        ),
+    ),
+}
+
+
 @pytest.mark.parametrize("name", sorted(PLANTS))
 def test_k05_each_planted_setting_turns_the_guard_red(name: str) -> None:
     key, anchor, replacement, word = PLANTS[name]
     state = live()
     state[key] = edited(state[key], anchor, replacement)
+    for old, new in MORE_EDITS.get(name, ()):
+        state[key] = edited(state[key], old, new)
     findings = all_findings(**state)
     assert findings != [], name
     assert any(word in f for f in findings), (name, findings)
@@ -412,7 +527,7 @@ def test_k05_comments_and_the_glob_in_a_string_are_read_correctly() -> None:
     assert (
         vite_findings(edited(vite, "css: true,", "css: true, /* testTimeout */"), frozenset()) == []
     )
-    assert setup_findings("// vi.setConfig is not used\nimport 'x';") == []
+    assert setup_findings("// vi.setConfig is not used\nimport 'vitest';") == []
 
 
 def test_k05_the_guard_reads_the_real_repository_files() -> None:
