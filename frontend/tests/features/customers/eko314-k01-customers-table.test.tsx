@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { declared, rulesFor } from "../../support/cssom";
 import {
   bodyRows,
@@ -15,6 +15,7 @@ import {
   table,
   unmountApp,
 } from "../../support/customer-sheet";
+import { warmSheetScreens } from "../../support/customers-warm";
 
 // EKO-3-14 K-01: /klienci shows the list read's answer as a table in a labelled, focusable region
 // that scrolls sideways, in the server's order, with nothing filtered, capped or re-sorted. The
@@ -24,6 +25,8 @@ const ZENON = summary(idOf(1), "Zenon");
 const ADAM = summary(idOf(2), "Adam", true);
 const MARTA = summary(idOf(3), "Marta");
 const DEFAULT = "||";
+
+beforeAll(warmSheetScreens);
 
 afterEach(() => {
   unmountApp();
@@ -80,7 +83,7 @@ describe("K-01: the customers table answers the list read, nothing else", () => 
   });
 
   it("(b) the table sits in a focusable region named 'Lista klientów' that Tab reaches", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     stubSheetApp(["rep"], { [DEFAULT]: listOf(ZENON, ADAM, MARTA) });
     mountAt("/klienci");
     await screen.findByRole("table", { name: "Lista klientów" });

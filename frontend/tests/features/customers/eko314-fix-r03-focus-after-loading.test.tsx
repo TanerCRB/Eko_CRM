@@ -1,6 +1,6 @@
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { deferred } from "../../support/customers-http";
 import {
   CUSTOMERS_URL,
@@ -19,6 +19,7 @@ import {
   type SheetReply,
   type SheetSource,
 } from "../../support/customer-sheet";
+import { warmSheetScreens } from "../../support/customers-warm";
 
 // EKO-3-14 fix round 1, R-03 / human decision D-4: when the sheet closes while the list read or
 // re-read is still loading, the focus target is held until the list answers; then focus goes to
@@ -31,6 +32,8 @@ const RECORD = `${CUSTOMERS_URL}/${ID}`;
 const CLOSE = "Zamknij kartę klienta";
 // The lazy customers screen can take longer than the default second on a loaded machine.
 const LOAD_MS = 5_000;
+
+beforeAll(warmSheetScreens);
 
 afterEach(() => {
   unmountApp();
@@ -50,7 +53,7 @@ function heading(): HTMLElement {
 
 describe("R-03 / D-4: a close while the list is loading holds focus for the list's answer", () => {
   it("direct visit, closed before the list answers: once it answers with the customer, focus goes to the customer's table link", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const held = deferred<SheetReply>();
     rep({ "||": () => held.promise });
     mountAt(`/klienci/${ID}`);
@@ -66,7 +69,7 @@ describe("R-03 / D-4: a close while the list is loading holds focus for the list
   });
 
   it("direct visit, closed before the list answers: once it answers without the customer, focus goes to the 'Klienci' heading", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const held = deferred<SheetReply>();
     rep({ "||": () => held.promise });
     mountAt(`/klienci/${ID}`);
@@ -83,7 +86,7 @@ describe("R-03 / D-4: a close while the list is loading holds focus for the list
   });
 
   it("re-read after an archive, closed before it answers: once it answers with the customer, focus goes to its table link", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const reread = deferred<SheetReply>();
     let reads = 0;
     rep(
@@ -114,7 +117,7 @@ describe("R-03 / D-4: a close while the list is loading holds focus for the list
   });
 
   it("focus the rep moved while the list was loading is not taken back when the list answers", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const held = deferred<SheetReply>();
     rep({ "||": () => held.promise });
     mountAt(`/klienci/${ID}`);

@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { navigateTo } from "../../../src/routing/location";
 import {
   CUSTOMERS_URL,
@@ -17,6 +17,11 @@ import {
   unmountApp,
   VOIVODESHIPS_URL,
 } from "../../support/customer-sheet";
+import { warmSheetScreens } from "../../support/customers-warm";
+
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // EKO-3-14 fix round 1, R-01 / human decision D-2: a close request that is not a keyboard Escape
 // (Android's system Back, a CloseWatcher close) reaches the sheet as a bare `cancel` event. When the
@@ -30,6 +35,8 @@ const OTHER = "Sad Boczny";
 const CLOSE = "Zamknij kartę klienta";
 // The lazy customers screen can take longer than the default second on a loaded machine.
 const LOAD_MS = 5_000;
+
+beforeAll(warmSheetScreens);
 
 afterEach(() => {
   unmountApp();
@@ -80,7 +87,7 @@ function expectFocusOnLink(id: string) {
 
 describe("R-01 / D-2: a close request that is not Escape goes back to the list it came from", () => {
   it("on a sheet opened from the table, it goes back in history: the list shows, no entry is added, and Forward reopens the sheet", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openFromTable(user);
@@ -101,7 +108,7 @@ describe("R-01 / D-2: a close request that is not Escape goes back to the list i
   });
 
   it("holds when the browser does not let the close request be cancelled (a sheet reopened without user activation)", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openFromTable(user);
@@ -119,7 +126,7 @@ describe("R-01 / D-2: a close request that is not Escape goes back to the list i
   });
 
   it("an uncancellable close request with the edit form open closes the sheet back to the list, since the browser closes the dialog anyway", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openFromTable(user);
@@ -139,7 +146,7 @@ describe("R-01 / D-2: a close request that is not Escape goes back to the list i
   });
 
   it("contrast: Escape and the close button still push /klienci (C-8), so history grows by one each", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openFromTable(user);
@@ -156,7 +163,7 @@ describe("R-01 / D-2: a close request that is not Escape goes back to the list i
   });
 
   it("a keyboard Escape the sheet's own keydown never saw (focus on the page body) still pushes /klienci", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openFromTable(user);
@@ -176,7 +183,7 @@ describe("R-01 / D-2: a close request that is not Escape goes back to the list i
   });
 
   it("an uncancellable cancel the browser sends for a keyboard Escape still pushes /klienci, as the close button does", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openFromTable(user);
@@ -205,7 +212,7 @@ describe("R-01 / D-2: a close request that is not Escape goes back to the list i
   });
 
   it("a sheet reached from another customer's sheet pushes /klienci on a close request, never going back into the other sheet", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     await openFromTable(user);
@@ -223,7 +230,7 @@ describe("R-01 / D-2: a close request that is not Escape goes back to the list i
     expect(window.history.length).toBe(entries + 1);
   });
   it("the directly visited entry of a customer later opened from the table: Back onto it, a close request pushes /klienci, never stepping back past it", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     window.history.replaceState(null, "", "/");
     window.history.pushState(null, "", `/klienci/${ID}`);
@@ -245,7 +252,7 @@ describe("R-01 / D-2: a close request that is not Escape goes back to the list i
   });
 
   it("the entry of a customer reached by an in-sheet link, later opened from the table: Back onto it, a close request pushes /klienci, never going back into the other sheet", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     await openFromTable(user, OTHER);

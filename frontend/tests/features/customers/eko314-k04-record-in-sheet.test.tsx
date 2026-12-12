@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CustomerRecord } from "../../../src/api/customers";
 import { deferred } from "../../support/customers-http";
 import {
@@ -29,6 +29,12 @@ import {
   type SheetReply,
   type SheetSource,
 } from "../../support/customer-sheet";
+import { replace } from "../../support/customers-fields";
+import { warmSheetScreens } from "../../support/customers-warm";
+
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // EKO-3-14 K-04: inside the sheet the record does what the full page did, with today's requests
 // plus one list re-read per successful edit, archive or restore, carrying the list's in-memory
@@ -45,6 +51,8 @@ const renamed: CustomerRecord = { ...stored, name: RENAMED };
 const ROW = summary(ID, NAME);
 const SCOPED_LIST = `GET ${CUSTOMERS_URL}?q=${TERM}&owner=${OWNER.subject}&state=both`;
 const RECORD = `${CUSTOMERS_URL}/${ID}`;
+
+beforeAll(warmSheetScreens);
 
 afterEach(() => {
   unmountApp();
@@ -83,7 +91,7 @@ function confirmation(): HTMLElement {
 
 describe("K-04: the record works inside the sheet", () => {
   it("edit: 'Anuluj' and Escape go back to the record; a second Escape closes the sheet", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = rep({});
     mountAt("/klienci");
     let dialog = await openFromTable(user);
@@ -112,7 +120,7 @@ describe("K-04: the record works inside the sheet", () => {
   });
 
   it("archive: Escape and 'Wróć' close the confirmation only, with no request", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = rep({});
     mountAt("/klienci");
     const dialog = await openFromTable(user);
@@ -135,7 +143,7 @@ describe("K-04: the record works inside the sheet", () => {
   });
 
   it("the walk's request log: today's requests plus one list re-read with the in-memory query after each change, which empties the selection", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = stubSheetApp(
       ["manager"],
       {
@@ -173,8 +181,7 @@ describe("K-04: the record works inside the sheet", () => {
 
     const dialog = await openFromTable(user);
     await openEdit(user, dialog);
-    await user.clear(nameField(dialog));
-    await user.type(nameField(dialog), RENAMED);
+    await replace(user, nameField(dialog), RENAMED);
     await user.click(within(dialog).getByRole("button", { name: "Zapisz zmiany" }));
     expect(await within(sheet(RENAMED)).findByText("Zapisano zmiany.")).toBeInTheDocument();
     expect(within(sheet(RENAMED)).getByRole("heading", { level: 1, name: RENAMED })).toBeInTheDocument();
@@ -212,13 +219,12 @@ describe("K-04: the record works inside the sheet", () => {
   });
 
   it("close during edit: the close button discards the typed values, and Back reopens the record, not the form", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = rep({});
     mountAt("/klienci");
     const dialog = await openFromTable(user);
     await openEdit(user, dialog);
-    await user.clear(nameField(dialog));
-    await user.type(nameField(dialog), "Wpisane i porzucone");
+    await replace(user, nameField(dialog), "Wpisane i porzucone");
 
     await user.click(within(dialog).getByRole("button", { name: "Zamknij kartę klienta" }));
     expect(window.location.pathname).toBe("/klienci");
@@ -233,7 +239,7 @@ describe("K-04: the record works inside the sheet", () => {
   });
 
   it("close during edit: a PUT already sent that answers 200 after the close re-reads the list once, and shows nothing", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const held = deferred<SheetReply>();
     const { calls } = rep(
       { [`PUT ${RECORD}`]: () => held.promise },
@@ -241,8 +247,7 @@ describe("K-04: the record works inside the sheet", () => {
     mountAt("/klienci");
     const dialog = await openFromTable(user);
     await openEdit(user, dialog);
-    await user.clear(nameField(dialog));
-    await user.type(nameField(dialog), RENAMED);
+    await replace(user, nameField(dialog), RENAMED);
     await user.click(within(dialog).getByRole("button", { name: "Zapisz zmiany" }));
     await waitFor(() => {
       expect(log(calls)).toContain(`PUT ${RECORD}`);
@@ -261,7 +266,7 @@ describe("K-04: the record works inside the sheet", () => {
   });
 
   it("contrast: a PUT answered 422 and a refused archive send no list re-read; the refusal shows in the sheet", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = rep({
       [`PUT ${RECORD}`]: { status: 422, body: { detail: [{ loc: ["body", "name"], msg: "too long", type: "string_too_long" }] } },
       [`POST ${RECORD}/archive`]: FAILED,
@@ -285,7 +290,7 @@ describe("K-04: the record works inside the sheet", () => {
   });
 
   it("edges: archiving with 'Aktywni' pressed re-reads the list, whose answer drops the row, while the sheet shows the archived record", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let answers = 0;
     const { calls } = rep(
       { [`POST ${RECORD}/archive`]: { status: 200, body: archived } },

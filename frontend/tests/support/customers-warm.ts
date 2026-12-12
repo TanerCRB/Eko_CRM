@@ -4,6 +4,19 @@ import { createElement } from "react";
 import { vi } from "vitest";
 import { App } from "../../src/App";
 import type { CustomerRecord } from "../../src/api/customers";
+import {
+  idOf,
+  listOf,
+  mountAt,
+  NO_NOTES,
+  recordOf,
+  REGISTER,
+  stubSheetApp,
+  summary,
+  unmountApp,
+  CUSTOMERS_URL as SHEET_CUSTOMERS_URL,
+  VOIVODESHIPS_URL as SHEET_VOIVODESHIPS_URL,
+} from "./customer-sheet";
 import { form, register, stored } from "./customers-edit";
 import { replace } from "./customers-fields";
 import { CUSTOMERS_URL, VOIVODESHIPS_URL, stubCustomerApi } from "./customers-http";
@@ -53,5 +66,32 @@ export async function warmCustomerScreens() {
     await replace(user, form.name(), `${stored.name} 2`);
   } finally {
     leave();
+  }
+}
+
+// EKO-1-44: the same for the customers screen with the side sheet (EKO-3-14): the list, a record in
+// the sheet, its notes and its edit form, mounted with the sheet tests' providers. It goes in by its
+// address, so it pushes no history entry, and leaves no stub, mount or URL behind.
+export async function warmSheetScreens() {
+  await import("../../src/features/Klienci");
+  const id = idOf(999);
+  const name = "Rozgrzewka";
+  const user = userEvent.setup({ delay: null });
+  try {
+    stubSheetApp(["rep"], { "||": listOf(summary(id, name)) }, {
+      [`GET ${SHEET_CUSTOMERS_URL}/${id}`]: { status: 200, body: recordOf(id, name) },
+      [`GET ${SHEET_CUSTOMERS_URL}/${id}/notes`]: NO_NOTES,
+      [`GET ${SHEET_VOIVODESHIPS_URL}`]: { status: 200, body: REGISTER },
+    });
+    mountAt(`/klienci/${id}`);
+    await until(() => screen.queryByRole("link", { name }));
+    await until(() => screen.queryByRole("button", { name: "Pokaż notatki" }));
+    await user.click(screen.getByRole("button", { name: "Pokaż notatki" }));
+    await until(() => screen.queryByRole("textbox", { name: /Nowa notatka/ }));
+    await user.click(screen.getByRole("button", { name: "Edytuj dane" }));
+    await until(heading("Edytuj klienta"));
+    await replace(user, screen.getByLabelText(/^Nazwa klienta/), `${name} 2`);
+  } finally {
+    unmountApp();
   }
 }

@@ -1,6 +1,6 @@
 import { act, screen, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Note } from "../../../src/api/notes";
 import {
   CUSTOMERS_URL,
@@ -15,6 +15,8 @@ import {
   unmountApp,
   VOIVODESHIPS_URL,
 } from "../../support/customer-sheet";
+import { enter } from "../../support/customers-fields";
+import { warmSheetScreens } from "../../support/customers-warm";
 
 // EKO-3-14 fix round 1, R-02 / human decision D-3: the note add form, the note edit form and the
 // follow-up form are layers inside the sheet. Escape there neither closes the sheet nor discards
@@ -36,6 +38,8 @@ const NOTE: Note = {
 };
 // The lazy customers screen can take longer than the default second on a loaded machine.
 const LOAD_MS = 5_000;
+
+beforeAll(warmSheetScreens);
 
 afterEach(() => {
   unmountApp();
@@ -66,12 +70,12 @@ function expectSheetOpen() {
 
 describe("R-02 / D-3: Escape inside the sheet's note and follow-up forms", () => {
   it("in the note add form holding typed text, Escape is ignored: the sheet stays and the text stays", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
     const field = within(dialog).getByRole("textbox", { name: /Nowa notatka/ });
-    await user.type(field, "Trzy linie o wizycie");
+    await enter(user, field, "Trzy linie o wizycie");
 
     await user.keyboard("{Escape}");
 
@@ -80,7 +84,7 @@ describe("R-02 / D-3: Escape inside the sheet's note and follow-up forms", () =>
   });
 
   it("contrast: in an empty note add form, Escape closes the sheet", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
@@ -93,7 +97,7 @@ describe("R-02 / D-3: Escape inside the sheet's note and follow-up forms", () =>
   });
 
   it("in a note edit form, Escape acts as its 'Anuluj': the edit closes, the note's stored text shows, the sheet stays", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
@@ -110,13 +114,13 @@ describe("R-02 / D-3: Escape inside the sheet's note and follow-up forms", () =>
   });
 
   it("in the follow-up form holding a typed description, Escape is ignored: the sheet stays and the text stays", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
     await user.click(within(dialog).getByRole("button", { name: /^Pokaż zadania z notatki z / }));
     const field = await within(dialog).findByRole("textbox", { name: /Nowe zadanie/ });
-    await user.type(field, "Zadzwonić w piątek");
+    await enter(user, field, "Zadzwonić w piątek");
 
     await user.keyboard("{Escape}");
 
@@ -125,7 +129,7 @@ describe("R-02 / D-3: Escape inside the sheet's note and follow-up forms", () =>
   });
 
   it("in the follow-up form holding only a typed due day, Escape is ignored: the sheet stays and the day stays", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
@@ -141,7 +145,7 @@ describe("R-02 / D-3: Escape inside the sheet's note and follow-up forms", () =>
   });
 
   it("contrast: in an empty follow-up form, Escape closes the sheet", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
@@ -189,11 +193,11 @@ async function closeRequestAndSettle(dialog: HTMLElement, cancelable = true): Pr
 
 describe("D-5: a close request with no key inside the sheet's note and follow-up forms", () => {
   it("note add form holding typed text: the sheet stays, the text stays, the request is prevented", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
-    await user.type(within(dialog).getByRole("textbox", { name: /Nowa notatka/ }), "Notatka z pola");
+    await enter(user, within(dialog).getByRole("textbox", { name: /Nowa notatka/ }), "Notatka z pola");
 
     const prevented = await closeRequestAndSettle(dialog);
 
@@ -203,7 +207,7 @@ describe("D-5: a close request with no key inside the sheet's note and follow-up
   });
 
   it("note edit form: acts as its 'Anuluj': the edit closes, the stored text shows, the sheet stays", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
@@ -219,7 +223,7 @@ describe("D-5: a close request with no key inside the sheet's note and follow-up
   });
 
   it("note edit form open with focus outside it: the sheet stays and the edit with its text stays", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
@@ -237,12 +241,12 @@ describe("D-5: a close request with no key inside the sheet's note and follow-up
   });
 
   it("follow-up form holding a typed description: the sheet stays and the text stays", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
     await user.click(within(dialog).getByRole("button", { name: /^Pokaż zadania z notatki z / }));
-    await user.type(await within(dialog).findByRole("textbox", { name: /Nowe zadanie/ }), "Oddzwonić");
+    await enter(user, await within(dialog).findByRole("textbox", { name: /Nowe zadanie/ }), "Oddzwonić");
 
     const prevented = await closeRequestAndSettle(dialog);
 
@@ -252,7 +256,7 @@ describe("D-5: a close request with no key inside the sheet's note and follow-up
   });
 
   it("contrast: with the notes open and every form empty, the close request closes the sheet back to the list", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
@@ -266,11 +270,11 @@ describe("D-5: a close request with no key inside the sheet's note and follow-up
   });
 
   it("contrast: a close request that cannot be cancelled closes the sheet even over typed text (D-2)", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
-    await user.type(within(dialog).getByRole("textbox", { name: /Nowa notatka/ }), "Notatka z pola");
+    await enter(user, within(dialog).getByRole("textbox", { name: /Nowa notatka/ }), "Notatka z pola");
 
     await closeRequestAndSettle(dialog, false);
 

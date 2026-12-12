@@ -1,6 +1,6 @@
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { deferred } from "../../support/customers-http";
 import {
   CUSTOMERS_URL,
@@ -18,6 +18,7 @@ import {
   VOIVODESHIPS_URL,
   type SheetReply,
 } from "../../support/customer-sheet";
+import { warmSheetScreens } from "../../support/customers-warm";
 
 // EKO-3-14 fix round 1 (QA), D-4: the focus target of a close is held until the list answers, and
 // is used once. When the rep had already moved focus by then, the target is dropped, not kept for a
@@ -31,13 +32,15 @@ const TERM = "Pole";
 // The lazy customers screen can take longer than the default second on a loaded machine.
 const LOAD_MS = 5_000;
 
+beforeAll(warmSheetScreens);
+
 afterEach(() => {
   unmountApp();
 });
 
 describe("D-4 (QA): a held focus target is used once", () => {
   it("dropped when the rep moved focus before the list answered: a later search answer leaves focus where the rep left it", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const held = deferred<SheetReply>();
     stubSheetApp(["rep"], { "||": () => held.promise, [`${TERM}||`]: listOf(summary(ID, NAME)) }, {
       [`GET ${CUSTOMERS_URL}/${ID}`]: { status: 200, body: recordOf(ID, NAME) },

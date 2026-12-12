@@ -1,6 +1,6 @@
 import { act, screen, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CUSTOMERS_URL,
   idOf,
@@ -14,6 +14,11 @@ import {
   unmountApp,
   VOIVODESHIPS_URL,
 } from "../../support/customer-sheet";
+import { warmSheetScreens } from "../../support/customers-warm";
+
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // EKO-3-14 fix round 1 (QA), D-2: the sheet tells a keyboard Escape's `cancel` from a close request
 // with no key by a mark set on the Escape keydown. In a real browser an Escape the sheet handles
@@ -26,6 +31,8 @@ const ID = idOf(171);
 const NAME = "Pole Znacznikowe";
 // The lazy customers screen can take longer than the default second on a loaded machine.
 const LOAD_MS = 5_000;
+
+beforeAll(warmSheetScreens);
 
 afterEach(() => {
   unmountApp();
@@ -62,7 +69,7 @@ function nextPopstate(): Promise<void> {
 
 describe("D-2 (QA): an Escape the sheet handled does not turn a later close request into an Escape", () => {
   it("Escape closes the edit form; a close request with no key a moment later goes back to the list without adding an entry", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openFromTable(user);
