@@ -1338,7 +1338,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   application path reaches today), a running uvicorn, worker or seed process, a production sink, and
   other libraries' DEBUG records (a clean capture is an observation, not a claim).
 
-- [ ] **EKO-3-14** — Open a customer in a side sheet over a customers table, as P2 designs (#346).
+- [x] **EKO-3-14** — Open a customer in a side sheet over a customers table, as P2 designs (#346).
   *Done when:* frontend tests prove: `/klienci` shows the customers as a table in a labelled,
   focusable scroll region (one row per customer the list read returns, in its order; name, country
   and archived mark only); activating a name opens the record in a sheet over the unchanged list at
@@ -1359,6 +1359,70 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   reassign buttons; any API change; the app shell (EKO-1-42), My day (EKO-4-10), follow-ups board (#347), shared
   controls styling (#348); P2 demo material; accessibility audit.
   After EKO-1-42 (P2 design review, package 3).
+  **Done 2026-12-12:** merged in [PR #370](https://github.com/TanerCRB/Eko_CRM/pull/370) as `dc61514` on 2026-12-12 at 17:08 UTC by the human, from
+  the operator's account (TanerCRB; the repository has one account, so the gate-2 rule "one person"
+  holds); verified at `a49646d` (QA's checkpoint of fix round 2), after the earlier verified commits
+  `b02feba` (round 0) and `3e34e0b` (round 1); the merged head `9b29d7a` adds only cost-register rows
+  and a merge of main that renewed register exceptions (`docs/architecture/exception-register.md`)
+  after `a49646d`. Production change, frontend only (no backend file under `backend/app`, no API or
+  schema change): `/klienci` shows the list as a table (name link, country, archived mark) in a
+  focusable region named "Lista klientów" that scrolls sideways, and opens a customer at
+  `/klienci/<id>` in a modal side sheet (`frontend/src/components/SideSheet.tsx`, a native `dialog`
+  opened with `showModal()`) over the list, which stays mounted, so the search term, filter, owner and
+  selection survive opening and closing; Escape closes only the innermost layer, a browser close
+  request is told apart from Escape, the note and follow-up forms are layers through
+  `frontend/src/components/sheetLayer.ts`, and focus returns to the customer's link. Proof:
+  `frontend/tests/features/customers/eko314-k01-customers-table.test.tsx`,
+  `eko314-k02-sheet-over-list.test.tsx`, `eko314-k03-direct-visit-and-create.test.tsx`,
+  `eko314-k04-record-in-sheet.test.tsx`, `eko314-k05-sheet-modal-close.test.tsx`,
+  `eko314-k06-nothing-beyond-today.test.tsx`, the fix-round tests `eko314-fix-r01-close-request`,
+  `eko314-fix-r02-note-layers`, `eko314-fix-r03-focus-after-loading` and
+  `eko314-fix-r04-escape-outside-form` in the same directory, QA's `eko314-qa-native-cancel`,
+  `eko314-qa-not-found-after-list`, `eko314-qa-r1-escape-mark`, `eko314-qa-r1-focus-once` and
+  `eko314-qa-r1-history-jump` there and `frontend/tests/features/notes/eko314-qa-r1-escape-outside-sheet.test.tsx`
+  (13 existing test files amended; frontend suite 1312 before, 1393 at `a49646d`), and, in a real
+  Chromium, the one backend file `backend/tests/runtime/test_eko314_customer_sheet_browser.py`
+  (`test_eko314_customer_sheet_geometry_containment_nested_escape_and_focus_return`: geometry at
+  1280, 700 and 390 px, 30 Tab and 30 Shift+Tab never leaving the sheet, nested Escape, focus return,
+  region scroll at 390 px, the only write `POST /api/customers`), which passed unmutated at every QA
+  round. Gate 1 (D-1): the sheet wraps Tab and Shift+Tab in script, because Chromium's native modal
+  lets Tab reach the browser chrome; scope locked at fingerprint `98ff06be`. Decisions taken in the
+  fix rounds and recorded on #346: D-2 (a close request that is not a keyboard Escape goes back in
+  history when the entry before the sheet is the list; Escape and the close button push `/klienci`),
+  D-3 (the note and follow-up forms are layers; Escape there keeps the sheet and the typed text), D-4
+  (focus after a close during a list read is held until the list answers, replacing A-07), D-5 (a
+  cancelable close request with no key over typed text is treated like Escape; an uncancellable one
+  closes the sheet), D-6 (an unhandled keyboard Escape asks the forms the same way), and A-08 with
+  QA's F-01 (Low): a close request goes back only for a sheet a table click opened in this mount, and
+  after a multi-entry jump from the history menu it can go back into another customer's sheet.
+  Gate 2 (2026-12-12): the human accepted all assumptions, the scope amended and locked at
+  fingerprint `382a397d`: backend (runtime test) A-01..A-06 and frontend A-01..A-06 and A-09..A-12
+  (A-07 withdrawn, replaced by D-4); frontend A-03 (Escape while a PUT is in flight leaves the form)
+  had no test at merge, follow-up #372. K-07 (the table and the sheet look as `customer.png`
+  designs them) accepted by the human at gate 2. QA ran its mutations in three rounds, on `13ac611`
+  (production code of `b02feba`), `5624195` and `a49646d`; every mutation is killed by the final
+  suite except EKO-3-14/M03 (the sheet's keydown nested-dialog guard removed), which survived as
+  redundant with today's children, `ConfirmDialog` being the only nested dialog and stopping Escape
+  itself; M37, M45, M46, M49, M32, M50, M51 and M59 first survived the developers' tests and are
+  killed by QA's added tests, and M04, M05 and the sheet geometry mutations M21..M23 are killed
+  only by the Chromium test (M20, the region's overflow, by it and by a jsdom test). Verdicts: Reviewer STOP at round 0 (R-01 Medium, R-02
+  Medium, R-03 Low), STOP at round 1 (R-04 Medium, R-02 resolved only with focus inside the form),
+  PASS at round 2; Invariant Guardian PASS at `b02feba`, `3e34e0b` and `a49646d`, no finding; QA
+  PROOF HOLDS at all three rounds (F-01 Low at round 1, accepted as A-08); Security Auditor PASS at
+  round 0 (risk class personal-data; not re-run on the fix diffs, which only change Escape and
+  close-request routing and add in-memory state holding opaque ids, the Guardian checking
+  ADR-0005-C12 and C13 on both). CI: all nine required checks green at the merged head `9b29d7a`,
+  after a merge of main fixed an environmental red of process-ci (expired EKO-1-23 exceptions).
+  Recorded exception: EKO-3-14/M03, accepted by the human at gate 2 on 2026-12-12, blocks again
+  2027-03-12. Follow-up: #372. Not proven by this task: real Android Back or CloseWatcher
+  behaviour (D-2 and D-5 proven in jsdom only, with a hand-built keydown then `cancel` sequence that
+  Chromium is assumed to produce); D-6 (Escape outside a form) in jsdom only, the Chromium test
+  covering none; browsers other than headless Chromium; screen readers; the manager role in a real
+  browser; focus return on a slow real network; background scroll lock (not required); the due-day
+  term of a follow-up form's typed-input check (no test types only a due day); the customer edit
+  form, which is not a sheet layer and discards its draft on Escape by design (C-7); the known
+  limit of A-08. The qualified capability row of the SPA customers screen, the mutation rows and the
+  exception entry are in this documentation PR.
 
 ## EKO-4 — Visits, notes and actions
 
