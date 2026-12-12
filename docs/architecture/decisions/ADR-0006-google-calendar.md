@@ -1111,3 +1111,75 @@ per-grant limit is not decided here.
 | ADR-0006-C36 (restated) | Event operations answered conflict, precondition failed, not found or gone, and a refusal that is neither a rate limit nor a project-level answer raise the four neutral outcomes; an event operation answered `403 accessNotConfigured` raises the outcome of an unavailable provider; a refresh and a revocation given the same answers raise what they raised at `3f9cead`; the signatures of `CalendarProvider` and its existing types equal those recorded from `3f9cead`. |
 | ADR-0006-C37 (restated) | A deletion for a cancellation and for an archiving refused with an answer that is neither a rate limit nor a project-level answer is recorded as not carried out, queued again every 24 hours while the link works, and cleared once the double accepts it or answers absent; the visit stays flagged until then. |
 | ADR-0006-C39 | Against the test double: a create, an update (answered so at its read and at its write) and a deletion answered `403 accessNotConfigured` are not ended, are retried after 30 seconds doubling to 15 minutes and then every 15 minutes, keep the visit flagged, keep the create's event identifier, and record no removal as not carried out; once the double answers success, the job's next retry step sends it with the same event identifier, exactly one event exists, the record is confirmed and the flag cleared, with no change to the visit; the log line names `accessNotConfigured` and holds no response body, error message or customer value; a `403` with `forbidden`, `forbiddenForNonOrganizer` or `insufficientPermissions` and a `400` still end the job (a deletion recorded as not carried out) and the visit's later jobs run; a rate limit is still retried as asked; a job so retried holds back no other visit's and no other owner's jobs; the adapter's set of project-level reasons is exactly `{accessNotConfigured}`; the string `accessNotConfigured` appears in no module under `backend/app/` outside the Google adapter's package. |
+
+### 2026-12-10 — Visit jobs: a bound on the wait of a due job, and the claim order
+
+**Status:** Accepted 2026-12-10 (gate 1 of EKO-5-08, Issue #354).
+
+**What it changes.** From this date:
+
+- **Bound B.** Under first-attempt inflow above the worker's throughput, a retry that has become
+  due and a first attempt, the oldest of a burst included, are each sent no later than 1 minute
+  after they became due. It holds while the inflow above throughput has lasted no longer than
+  the worker can catch up within the minute (about 60·μ/(λ−μ) seconds for inflow λ and throughput
+  μ). Beyond that no order meets it, and raising throughput is a separate decision.
+- **Became due.** A visit job became due at the latest of its commit, its scheduled instant (a
+  retry step, `Retry-After`, a removal re-queued for 24 hours), the link or restore at which its
+  owner's suspended jobs were resumed, the end of the earlier job of its event record that held
+  it, and, for a create taken as created, the instant it became the update. A job due later that
+  a link makes due at once became due at that link. The job's due instant holds it, and no column
+  is added. It is written at these moments:
+  - **A link stored `linked` whose owner's previous link row was not `linked` with a token** (a
+    first link, or a relink after lost access or of a link held unused) sets every visit job of
+    the owner to the link instant, those due later included.
+  - **A relink of a working link** (the previous link row `linked` with a token) sets only the
+    owner's jobs due later than the link to the link instant. A job already due keeps its
+    instant, as before this addendum.
+  - **A restore of a lost link by the worker** sets only the owner's jobs due before the restore
+    instant, those that fell due while the link was lost, to the restore instant. A retry
+    scheduled after the restore keeps its own instant, and no other owner's job changes.
+  - In each of these three cases, the jobs of an event record whose removal was not carried out
+    keep their 24-hour instant.
+  - **The end of a job** (written, deleted, done, ended, or recorded as not carried out) sets the
+    next job of its event record, when that one is due earlier, to the instant of the end.
+- **Claim order.** A claimable job that became due 30 seconds ago or more is taken first, the
+  one that became due earliest first. The other claimable jobs keep the order decided on #329
+  (D-14): first attempts before retries, the newest commit first, then retries, the earliest due
+  first. A job is claimable exactly as before: due, its owner's link working, and no earlier job
+  of its event record left. The *Retry* cadence, what is sent and which jobs exist are unchanged.
+- **Which bound gives way (declared narrowing of *Change detection*).** The sentence "so the
+  first attempt starts no later than 15 seconds after the commit" reads "so the first attempt
+  starts no later than 15 seconds after the commit, while no claimable visit job that became due
+  30 seconds or more earlier is waiting". ADR-0006-C7 and C33 are unchanged.
+
+**New control ADR-0006-C40** (table below). This adds rules and narrows one accepted sentence,
+so it is a declared deviation. Every other rule and control is unchanged.
+
+**Corrections before acceptance into this text.** The *Became due* bullet is the draft's text as
+corrected by the human's acceptance of assumptions A-05, A-07 and A-08 at gate 2 of EKO-5-08 on
+2026-12-12 (Issue #354, the "Amended at gate 2" lines of criteria K-04 and K-05), and by the merged
+code of PR #368. The draft had every resuming link set every suspended job of the owner to the
+link instant, and named no restore. A restore moves only the jobs that fell due while the link was
+lost (A-07). A relink counts as a first link unless the previous link row was `linked` with a
+token, and a relink of a working link moves only later jobs (A-08). Every end of a job releases
+the next job of its event record (A-05, which the draft already stated). The draft's "latest of"
+did not cover a job due later that a link makes due at once, which the link rule of the addendum
+of 2026-12-07 already did. ADR-0006-C40 carries the same correction. The other assumptions
+accepted at gate 2 (A-01..A-04, A-06) fix how the tests produce their cases and change no rule
+here.
+
+**Why.** The EKO-5-02 re-verification found that a due retry, and the oldest first attempt of a
+burst, wait without bound while new changes keep arriving (QA's Q-01, follow-up #354). The
+Product Owner fixed the bound at 1 minute (C-1, 2026-12-10). No order can keep both that bound
+and a 15-second first attempt for every change under sustained overload; the 15-second sentence
+gives way only to jobs already 30 seconds overdue. The human chose Q-A1 A, Q-A2 A and Q-A3 A on
+2026-12-10 (Issue #354). Approved by the human at gate 1 of EKO-5-08 on 2026-12-10; the text is
+that of
+[`EKO-5-08-visit-job-fairness-adr0006-addendum-draft-2026-12-10.md`](EKO-5-08-visit-job-fairness-adr0006-addendum-draft-2026-12-10.md),
+as corrected above.
+
+**New control ADR-0006-C40.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0006-C40 | With the worker running against the test double slowed so that its measured throughput μ is about 2 jobs per second, and first attempts committed at 1.5μ or more for 60 seconds with at least a quarter of them unsent at the window's end: every retry that falls due in the window and every first attempt of the burst, the first committed included, reaches the double no later than 60 seconds after it became due; a retry due after the window is not sent before its due instant; at 0.75μ no more than 4 committed first attempts are unsent at the window's end; a visit committed after another owner's first link resumed 50 jobs committed 2 hours before that link is first attempted within 15 seconds of its commit; a visit's later job waiting longer than 60 seconds is not sent before its earlier job is confirmed or ended, and reaches the double within 60 seconds after that; a job of an owner without a working link is never sent, and reaches the double within 60 seconds of that owner's first link; a relink after lost access and a relink of a link held unused make every job of the owner due at the relink, a relink of a working link keeps the instants of jobs already due, and a first link keeps a removal not carried out at its 24-hour instant; a restore of a lost link makes the owner's jobs due before it due at the restore, while a retry due after the restore and another owner's overdue job keep their instants; the tests of ADR-0006-C9, C33 and C39 pass unchanged. |
