@@ -210,3 +210,8 @@ Recorded for EKO-1-43 in [PR #363](https://github.com/TanerCRB/Eko_CRM/pull/363)
 Accepted at gate 2 of EKO-3-14 in [PR #370](https://github.com/TanerCRB/Eko_CRM/pull/370) (decided by the human on 2026-12-12, recorded on #346):
 
 - Exception EKO-3-14/M03 — owner: @TanerCRB — reason: the surviving mutation removes the sheet's keydown nested-dialog guard, which is redundant with today's children: ConfirmDialog, the only nested dialog, prevents and stops Escape itself and its buttons are filtered out of the Tab stops; the guard is kept as a defence for future nested dialogs (decided by the human at gate 2 on 2026-12-12) — blocks again: 2027-03-12
+
+Accepted at gate 2 of EKO-5-08 in [PR #368](https://github.com/TanerCRB/Eko_CRM/pull/368) (decided by the human on 2026-12-12, recorded on #354):
+
+- Exception EKO-5-08/M-EKO-5-08-15 — owner: @TanerCRB — reason: equivalent mutation in reachable states; removing the `next_job due_at < now` guard in `_end_job` sets a visit's next job to `now`, but that job is never due in the future when its head ends, so nothing observable changes; accepted at gate 2 on 2026-12-12 following EKO-3-13/M07a — blocks again: 2027-03-11
+- Exception EKO-5-08/M-EKO-5-08-24 — owner: @TanerCRB — reason: equivalent mutation; turning the OVERDUE boundary `<` into `<=` sets a job due exactly at `now` to `now`, which leaves it unchanged; accepted at gate 2 on 2026-12-12 following EKO-3-13/M07a — blocks again: 2027-03-11

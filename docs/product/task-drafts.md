@@ -206,7 +206,20 @@ boundary (`P2/HANDOFF.md`). All test data is synthetic.
   *Done when:* a rep links a private Gmail account for the calendar only; the token is stored per
   ADR-0006; the app works with no account linked; an expired or revoked link shows a persistent
   "reconnect" notice until relinked; unlinking deletes no Google events.
-  **Out of scope:** using Google for login.
+  The calendar is reached through a provider-neutral calendar-provider interface (link, unlink,
+  link status; and the event operations EKO-5-02/03 fill in: create with a caller-chosen
+  identifier, update conditional on version, delete, read by identifier, list marked events),
+  with Google as its only implementation. Services, the worker and the API depend only on that
+  interface, never on Google types, scopes or field names; Google-specific code lives only in
+  `backend/app/integrations/`. A link record names its provider, and Google is the only accepted
+  value. Proof: a static check that nothing outside the Google adapter imports it, and a
+  contrast test that the services run against a second, fake provider. The architect's impact
+  map decides whether this needs an ADR-0006 addendum and where the interface lives (ADR-0001
+  layers). The interface exists so that a later calendar provider (iCloud/CalDAV, see #316)
+  needs a new adapter, not a rewrite.
+  **Out of scope:** using Google for login; any provider other than Google; changing ADR-0006
+  rules (marker, conflict, retry, erasure) — they stay as decided, only expressed through the
+  interface.
   Req: ACC-2, VIS-8 (notice). P2: Google Calendar screen, SyncNotice. After: EKO-1-05, EKO-4-01.
 
 - **EKO-5-02** — Mirror app visits into the owner's Google Calendar.

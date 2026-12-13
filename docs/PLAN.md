@@ -3203,7 +3203,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   jobs ended by this answer before the change are not re-queued (synthetic data only). Mutation
   patches: [PR #360](https://github.com/TanerCRB/Eko_CRM/pull/360) description.
 
-- [ ] **EKO-5-08** — Bound the wait of retried and old first-attempt visit jobs, and name the job in the adoption log line (#354).
+- [x] **EKO-5-08** — Bound the wait of retried and old first-attempt visit jobs, and name the job in the adoption log line (#354).
   *Done when:* tests against a Google test double with a fixed clock prove: under sustained
   first-attempt inflow, a retry that has become due and the oldest first attempt of a burst are
   sent no later than 1 minute after they became due or were committed; contrast: a job committed
@@ -3215,3 +3215,31 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   cadence; raising worker throughput; reading changes from Google (EKO-5-03); an operator screen or
   notice (P2 Google Calendar screen task); other log lines.
   Req: VIS-7. After: EKO-5-02.
+  **Done 2026-12-12:** merged in [PR #368](https://github.com/TanerCRB/Eko_CRM/pull/368) as
+  `1839f37bb403bb7e0689e5a5720f170177bcfa8a` by the human on 2026-12-12; verified at
+  `da652a611e4ab865937df0691b451fa1574db22c` (the PR head
+  `a28873b53119aff7d0ad2d38830be5b6465f1e45` differs from it only by the exception-register renewals
+  of PR #369, merged from main), with every required check green at the head, both runtime jobs
+  included. The visit-job claim now serves jobs due for 30 s or more first (earliest due first),
+  then first attempts newest first, then the rest, never overtaking an earlier job of the same visit
+  and never taking a job of an owner without a working link; a job's due instant is written when its
+  visit's earlier job ends, when a first link or the relink of a link that was not working resumes
+  the owner's jobs, and when a restored link resumes the jobs that fell due while it was lost; the
+  stopped-visit sweep locks its job rows in identifier order; the adoption log line names the visit
+  job; no migration, no API change (clarification C-1 A; gate 1 Q-A1 A, Q-A2 A; the ADR-0006
+  addendum of 2026-12-10 with ADR-0006-C40). The criteria are held by `backend/tests/runtime/eko508/`
+  (`test_eko508_k01_*` to `test_eko508_k06_*`, `test_eko508_r02_*`, `test_eko508_r03_*` and QA's
+  `test_eko508_qa_contrasts.py`, `test_eko508_qa_fix1_contrasts.py`); the eko502 and eko507 runtime
+  suites pass unchanged. QA's mutations are M-EKO-5-08-01..28 in the mutation register: 26 killed,
+  M-EKO-5-08-15 and M-EKO-5-08-24 equivalent and held as recorded exceptions until 2027-03-11.
+  Verdicts: QA PROOF HOLDS at `0c817d8` and, after fix round 1, at `cb07f07`; Invariant Guardian
+  PASS and Security Auditor PASS in both rounds; Reviewer STOP at `631289f` (R-01 Medium: a restore
+  or a relink left due instants stale or reset them wrongly; R-02 Low: the stopped-visit sweep locked
+  rows in scan order; R-03 Low: a missed deadline in the overload carrier carried no diagnosis), PASS
+  at `cb07f07` with all three resolved. At gate 2 the human accepted the developer's assumptions
+  A-01..A-08, amended into the criteria on #354 (scope re-locked, fingerprint `7aafbf97`); A-07 and
+  A-08 are written into the ADR-0006 addendum. Not proven: real Google, production throughput or
+  more than one worker process (every bound was measured against a local double slowed to about
+  2 jobs/s on one host); no concurrent run of the sweep against a job end or a link shows the absence
+  of a deadlock; a job whose worker died mid-attempt has no bound (out of scope). Mutation patches:
+  [PR #368](https://github.com/TanerCRB/Eko_CRM/pull/368) description and the QA reports it cites.
