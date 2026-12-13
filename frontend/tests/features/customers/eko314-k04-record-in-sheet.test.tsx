@@ -30,7 +30,7 @@ import {
   type SheetSource,
 } from "../../support/customer-sheet";
 import { replace } from "../../support/customers-fields";
-import { warmSheetScreens } from "../../support/customers-warm";
+import { warmSheetList, warmSheetScreens } from "../../support/customers-warm";
 
 vi.mock("../../../src/api/countries", async (importOriginal) =>
   (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
@@ -53,6 +53,7 @@ const SCOPED_LIST = `GET ${CUSTOMERS_URL}?q=${TERM}&owner=${OWNER.subject}&state
 const RECORD = `${CUSTOMERS_URL}/${ID}`;
 
 beforeAll(warmSheetScreens);
+beforeAll(warmSheetList);
 
 afterEach(() => {
   unmountApp();

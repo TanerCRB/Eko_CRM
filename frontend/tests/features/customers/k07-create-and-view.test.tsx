@@ -13,7 +13,7 @@ import {
 } from "../../support/customers-http";
 import { inForm } from "../../support/customers-edit";
 import { enter } from "../../support/customers-fields";
-import { warmCustomerScreens } from "../../support/customers-warm";
+import { warmCustomerForm, warmCustomerScreens } from "../../support/customers-warm";
 
 // The form renders a short country list (EKO-1-44, support/customers-countries.ts).
 vi.mock("../../../src/api/countries", async (importOriginal) =>
@@ -68,6 +68,7 @@ interface ContactEntry {
 // The lazy destination's first import is transformed on demand; done here, its cost cannot fall
 // inside the first test's one-second wait for the screen and fail it only when the suite is busy.
 beforeAll(warmCustomerScreens);
+beforeAll(warmCustomerForm);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

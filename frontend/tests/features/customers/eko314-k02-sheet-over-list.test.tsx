@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { enter } from "../../support/customers-fields";
 import { deferred } from "../../support/customers-http";
 import {
   bodyRows,
@@ -26,7 +27,7 @@ import {
   type SheetCall,
   type SheetReply,
 } from "../../support/customer-sheet";
-import { warmSheetScreens } from "../../support/customers-warm";
+import { warmSheetList, warmSheetScreens } from "../../support/customers-warm";
 
 // EKO-3-14 K-02: a name opens that customer at /klienci/<id> in a sheet over the list, which stays
 // mounted and unchanged behind it: its term, state filter, owner, rows and selection, with no new
@@ -41,6 +42,7 @@ const R = summary(idOf(23), "Pole Trzecie", true);
 const SCOPED = `${TERM}|${OWNER.subject}|archived`;
 
 beforeAll(warmSheetScreens);
+beforeAll(warmSheetList);
 
 afterEach(() => {
   unmountApp();
@@ -73,7 +75,9 @@ async function scopedList(user: UserEvent) {
   );
   mountAt("/klienci");
   await screen.findByRole("table", { name: "Lista klientów" });
-  await user.type(searchBox(), TERM);
+  // EKO-1-44: the term is pasted: K-02 is about the sheet, and keystrokes re-render the list once
+  // each; the typing pause still applies, so the read below waits for it as before.
+  await enter(user, searchBox(), TERM);
   await waitFor(() => {
     expect(listReads(stub.calls)).toContain(`GET ${CUSTOMERS_URL}?q=${TERM}`);
   });

@@ -27,7 +27,7 @@ import {
   type RecordedCall,
   type ReplySource,
 } from "../../support/customers-http";
-import { warmCustomerScreens } from "../../support/customers-warm";
+import { warmCustomerForm, warmCustomerScreens } from "../../support/customers-warm";
 
 // The form renders a short country list (EKO-1-44, support/customers-countries.ts).
 vi.mock("../../../src/api/countries", async (importOriginal) =>
@@ -54,6 +54,7 @@ const savedAnswer = storedWith({
 });
 
 beforeAll(warmCustomerScreens);
+beforeAll(warmCustomerForm);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

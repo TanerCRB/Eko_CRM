@@ -26,7 +26,7 @@ import {
   type SheetCall,
 } from "../../support/customer-sheet";
 import { enter } from "../../support/customers-fields";
-import { warmSheetScreens } from "../../support/customers-warm";
+import { warmSheetList, warmSheetScreens } from "../../support/customers-warm";
 
 vi.mock("../../../src/api/countries", async (importOriginal) =>
   (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
@@ -52,6 +52,7 @@ const LOCATION = /^\/klienci(\/nowy|\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 let title = "";
 
 beforeAll(warmSheetScreens);
+beforeAll(warmSheetList);
 
 beforeEach(() => {
   window.localStorage.clear();
