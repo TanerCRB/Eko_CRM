@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { navigateTo } from "../../../src/routing/location";
 import {
   CUSTOMERS_URL,
@@ -17,6 +17,7 @@ import {
   unmountApp,
   VOIVODESHIPS_URL,
 } from "../../support/customer-sheet";
+import { warmSheetScreens } from "../../support/customers-warm";
 
 // EKO-3-14 fix round 1 (QA), D-2: a close request goes back in history only when the entry before
 // the sheet is the customers list. The customers screen unmounts on any other screen, so its memory
@@ -33,6 +34,8 @@ const NAME = "Pole Skokowe";
 const CLOSE = "Zamknij kartę klienta";
 // The lazy customers screen can take longer than the default second on a loaded machine.
 const LOAD_MS = 5_000;
+
+beforeAll(warmSheetScreens);
 
 afterEach(() => {
   unmountApp();
@@ -115,7 +118,7 @@ describe("D-2 (QA): a sheet entry an earlier mount pushed after another sheet is
   });
 
   it("the same customer opened from the table, then the new-customer page, then a jump to the earlier entry: a close request pushes /klienci", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     earlierVisit();
     mountAt("/klienci");

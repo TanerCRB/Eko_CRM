@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { enter } from "../../support/customers-fields";
 import { deferred } from "../../support/customers-http";
 import {
   bodyRows,
@@ -26,6 +27,7 @@ import {
   type SheetCall,
   type SheetReply,
 } from "../../support/customer-sheet";
+import { warmSheetList, warmSheetScreens } from "../../support/customers-warm";
 
 // EKO-3-14 K-02: a name opens that customer at /klienci/<id> in a sheet over the list, which stays
 // mounted and unchanged behind it: its term, state filter, owner, rows and selection, with no new
@@ -38,6 +40,9 @@ const P = summary(idOf(21), "Pole Pierwsze", true);
 const Q = summary(idOf(22), "Pole Drugie");
 const R = summary(idOf(23), "Pole Trzecie", true);
 const SCOPED = `${TERM}|${OWNER.subject}|archived`;
+
+beforeAll(warmSheetScreens);
+beforeAll(warmSheetList);
 
 afterEach(() => {
   unmountApp();
@@ -70,7 +75,9 @@ async function scopedList(user: UserEvent) {
   );
   mountAt("/klienci");
   await screen.findByRole("table", { name: "Lista klientów" });
-  await user.type(searchBox(), TERM);
+  // EKO-1-44: the term is pasted: K-02 is about the sheet, and keystrokes re-render the list once
+  // each; the typing pause still applies, so the read below waits for it as before.
+  await enter(user, searchBox(), TERM);
   await waitFor(() => {
     expect(listReads(stub.calls)).toContain(`GET ${CUSTOMERS_URL}?q=${TERM}`);
   });
@@ -98,7 +105,7 @@ function expectListAsBefore() {
 
 describe("K-02: the sheet opens over the still-mounted, unchanged list", () => {
   it("a name opens /klienci/<id> in a sheet; Back, Forward and the close button keep the list as it was", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const stub = await scopedList(user);
     const listed = listReads(stub.calls).length;
     const length = window.history.length;
@@ -144,7 +151,7 @@ describe("K-02: the sheet opens over the still-mounted, unchanged list", () => {
   });
 
   it("contrast: after closing, a new term sends exactly one list request carrying it", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const stub = await scopedList(user);
     await user.click(rowLink(Q.name));
     await screen.findByRole("dialog", { name: Q.name });
@@ -164,7 +171,7 @@ describe("K-02: the sheet opens over the still-mounted, unchanged list", () => {
   });
 
   it("contrast: another row's name opens that row's record, and only the row changes", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     await scopedList(user);
     await user.click(rowLink(R.name));
     const opened = await screen.findByRole("dialog", { name: R.name });
@@ -175,7 +182,7 @@ describe("K-02: the sheet opens over the still-mounted, unchanged list", () => {
   });
 
   it("edges: the first and the last row open, twins open their own id, a modified click opens no sheet", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = summary(idOf(31), "Łąki");
     const second = summary(idOf(32), "Łąki");
     const last = summary(idOf(33), "Zboża");
@@ -213,7 +220,7 @@ describe("K-02: the sheet opens over the still-mounted, unchanged list", () => {
   });
 
   it("edges: a record answer for an id the sheet no longer shows is never shown", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const late = summary(idOf(41), "Spóźniony");
     const shown = summary(idOf(42), "Pokazany");
     const held = deferred<SheetReply>();

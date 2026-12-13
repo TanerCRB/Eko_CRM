@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { deferred } from "../../support/customers-http";
 import {
   CUSTOMERS_URL,
@@ -21,6 +21,7 @@ import {
   type SheetReply,
   type SheetSource,
 } from "../../support/customer-sheet";
+import { warmSheetScreens } from "../../support/customers-warm";
 
 // EKO-3-14 K-05: the sheet is a named modal dialog (showModal); focus enters it on open; the close
 // button, Escape and Back close it and put focus on the customer's table link, found by its id,
@@ -31,6 +32,8 @@ const ID = idOf(81);
 const NAME = "Sad Żurawiński";
 const ROW = summary(ID, NAME);
 const CLOSE = "Zamknij kartę klienta";
+
+beforeAll(warmSheetScreens);
 
 afterEach(() => {
   unmountApp();
@@ -61,7 +64,7 @@ function expectFocusOnLink(id: string) {
 
 describe("K-05: the sheet is a named modal and closing returns focus", () => {
   it("opens with showModal on the sheet element, named after the customer as its level-1 heading, with focus inside", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const showModal = vi.spyOn(HTMLDialogElement.prototype, "showModal");
     rep();
     mountAt("/klienci");
@@ -77,7 +80,7 @@ describe("K-05: the sheet is a named modal and closing returns focus", () => {
   });
 
   it("is named 'Karta klienta' and has the close button while loading, not found and failed", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const held = deferred<SheetReply>();
     rep({ [`GET ${CUSTOMERS_URL}/${ID}`]: () => held.promise });
     mountAt("/klienci");
@@ -101,7 +104,7 @@ describe("K-05: the sheet is a named modal and closing returns focus", () => {
   });
 
   it("the close button, Escape and Back each close it with focus on the table link for the shown id", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
 
@@ -125,7 +128,7 @@ describe("K-05: the sheet is a named modal and closing returns focus", () => {
   });
 
   it("twins: closing the second 'Łąki' focuses the second's link", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = summary(idOf(82), "Łąki");
     const second = summary(idOf(83), "Łąki");
     rep(
@@ -142,7 +145,7 @@ describe("K-05: the sheet is a named modal and closing returns focus", () => {
   });
 
   it("a direct visit to a listed customer closes onto its link; to an unlisted one, onto the 'Klienci' heading", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt(`/klienci/${ID}`);
     await screen.findByRole("table", { name: "Lista klientów" });
@@ -161,7 +164,7 @@ describe("K-05: the sheet is a named modal and closing returns focus", () => {
   });
 
   it("contrast: an archive under 'Wszyscy' keeps the row and focus returns to it; under 'Aktywni' the row leaves and focus goes to 'Klienci'", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const archive = { [`POST ${CUSTOMERS_URL}/${ID}/archive`]: { status: 200, body: recordOf(ID, NAME, { archived: true }) } } as const;
 
     let both = 0;

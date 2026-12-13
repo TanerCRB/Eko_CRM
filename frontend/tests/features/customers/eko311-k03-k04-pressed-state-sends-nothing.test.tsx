@@ -15,14 +15,13 @@ import {
   stubListScreen,
   unmountListScreen,
 } from "../../support/customer-list-screen";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // EKO-3-11 K-03/K-04 (EKO-3-05 frontend A-10): on a settled list, clicking the state-filter value
 // already pressed sends no list request and leaves the list as shown. Every route a repeat could
 // reach answers with another name, so a repeat would change what the list shows. Names are invented.
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

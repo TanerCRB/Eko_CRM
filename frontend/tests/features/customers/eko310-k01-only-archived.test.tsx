@@ -17,13 +17,12 @@ import {
   stubListScreen,
   unmountListScreen,
 } from "../../support/customer-list-screen";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // EKO-3-10 K-01: an empty default list of a caller whose scope holds archived customers says
 // there are no active customers and points at Archiwum / Wszyscy, never the first-customer text.
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

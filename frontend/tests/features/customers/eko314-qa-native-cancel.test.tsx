@@ -1,6 +1,6 @@
 import { act, screen, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CUSTOMERS_URL,
   idOf,
@@ -15,6 +15,11 @@ import {
   unmountApp,
   VOIVODESHIPS_URL,
 } from "../../support/customer-sheet";
+import { warmSheetScreens } from "../../support/customers-warm";
+
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // EKO-3-14 K-04 / K-05 (QA): the browser's own close request. A `cancel` event reaches a dialog
 // without any keydown (a close request that is not an Escape keydown, or a keydown the page did
@@ -29,6 +34,8 @@ const ROW = summary(ID, NAME);
 const CONFIRMATION = "Zarchiwizować tego klienta?";
 // The lazy customers screen can take longer than the default second on a loaded machine.
 const LOAD_MS = 5_000;
+
+beforeAll(warmSheetScreens);
 
 afterEach(() => {
   unmountApp();
@@ -58,7 +65,7 @@ function closeRequest(dialog: HTMLElement): boolean {
 
 describe("K-04/K-05 (QA): the native cancel closes only the innermost layer", () => {
   it("a cancel on the archive confirmation closes the confirmation only; the sheet and the location stay", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openFromTable(user);
@@ -89,7 +96,7 @@ describe("K-04/K-05 (QA): the native cancel closes only the innermost layer", ()
   });
 
   it("contrast: the same cancel on the sheet with no inner layer closes the sheet, and is prevented", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openFromTable(user);
@@ -118,7 +125,7 @@ describe("K-04/K-05 (QA): the native cancel closes only the innermost layer", ()
   });
 
   it("a cancel on the sheet while editing acts as 'Anuluj': back to the record, the sheet stays, and is prevented", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openFromTable(user);

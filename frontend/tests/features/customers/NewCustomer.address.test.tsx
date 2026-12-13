@@ -14,6 +14,13 @@ import {
   type RecordedCall,
   type ReplySource,
 } from "../../support/customers-http";
+import { enter } from "../../support/customers-fields";
+import { warmCustomerScreens } from "../../support/customers-warm";
+
+// The form renders a short country list (EKO-1-44, support/customers-countries.ts).
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // K-07 (EKO-3-02): the create form's address and tax-ID fields. Presentation only; the rules are
 // the server's (K-01..K-05). Synthetic values throughout (ADR-0005); the NIP is assembled at run
@@ -56,9 +63,7 @@ function savedCustomer(overrides: Partial<CustomerRecord> = {}): CustomerRecord 
   };
 }
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);
@@ -84,11 +89,6 @@ async function openForm() {
   render(<App />);
   await screen.findByRole("heading", { level: 1, name: "Nowy klient" });
   return user;
-}
-
-async function enter(user: UserEvent, field: HTMLElement, value: string) {
-  await user.click(field);
-  await user.paste(value);
 }
 
 // Field and SelectField render an error inside the label, so the name continues past the label.

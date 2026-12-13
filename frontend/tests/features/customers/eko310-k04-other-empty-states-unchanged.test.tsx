@@ -18,6 +18,7 @@ import {
   stubListScreen,
   unmountListScreen,
 } from "../../support/customer-list-screen";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // EKO-3-10 K-04: with archived customers in scope, the empty states of a search term, a
 // manager's owner filter and the Archiwum and Wszyscy filters stay as they were.
@@ -26,9 +27,7 @@ const SEARCH_TEXT = "Wpisz inną nazwę, miejscowość lub dane kontaktowe.";
 const STATE_TEXT = "Zmień filtr statusu lub wyszukiwanie.";
 const ARCHIVED = listOf(["Sad Zamknięty", true]);
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

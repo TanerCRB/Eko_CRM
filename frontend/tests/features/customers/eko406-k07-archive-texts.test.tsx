@@ -11,6 +11,7 @@ import {
   stored,
   storedWith,
 } from "../../support/customers-edit";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // EKO-4-06 K-07: the archive confirmation and the restore notice state the effects that are true
 // on the server now, and make no claim about Google (removal from Google is EKO-5-02).
@@ -29,9 +30,7 @@ const archived = storedWith({ archived: true });
 const restoredAnswer: CustomerRecord = storedWith({ archived: false });
 const unchangedAnswer: CustomerRecord = storedWith({ archived: true });
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

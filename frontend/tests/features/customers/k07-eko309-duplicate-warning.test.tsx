@@ -16,6 +16,12 @@ import {
   type ReplySource,
 } from "../../support/customers-http";
 import { SESSION_URL } from "../../support/http";
+import { warmCustomerScreens } from "../../support/customers-warm";
+
+// The form renders a short country list (EKO-1-44, support/customers-countries.ts).
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // EKO-3-09 K-07 (G-6, G-8 A, G-10 A, A-6 A): a warned create or edit completes as today on the
 // saved customer's screen, which shows the G-6 sentence and one link per entry the answer names.
@@ -70,9 +76,7 @@ function warnedRaw(field: string): CustomerReply {
   };
 }
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

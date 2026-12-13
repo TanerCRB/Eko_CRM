@@ -27,6 +27,7 @@ import {
   type RecordedCall,
 } from "../../support/reminders-http";
 import { inDeviceZone } from "../../support/zone";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // QA (EKO-4-05 K-07, "at no other time"): the reminders are read again only after a status change
 // or a create the server accepted in this SPA, and at the Warsaw midnight. The EKO-4-06 archive
@@ -43,9 +44,7 @@ const ARCHIVE_TITLE = "Zarchiwizować tego klienta?";
 const ARCHIVED_NOTICE = "Klient zarchiwizowany. Możesz go przywrócić.";
 const CANCELLED = "Anulowane";
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);
@@ -95,9 +94,15 @@ function noteReads(calls: readonly RecordedCall[]): number {
   return readsOf(calls, noteActionsUrl(NOTE_ID));
 }
 
+// EKO-1-44: read in a 50 ms poll; the card stays mounted while its badge changes, so the
+// whole-screen role query runs again only once the card it found is no longer in the document.
+let card: { description: string; element: HTMLElement } | undefined;
+
 function badgeOf(description: string): string | null {
-  const card = screen.getByRole("article", { name: description });
-  return within(card).queryByText(/.+/, { selector: ".badge" })?.textContent ?? null;
+  if (card?.description !== description || !card.element.isConnected) {
+    card = { description, element: screen.getByRole("article", { name: description }) };
+  }
+  return within(card.element).queryByText(/.+/, { selector: ".badge" })?.textContent ?? null;
 }
 
 // Lets every answer already given reach the screen before a count is taken.

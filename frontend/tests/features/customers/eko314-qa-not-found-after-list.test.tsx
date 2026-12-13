@@ -1,5 +1,5 @@
 import { act, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { deferred } from "../../support/customers-http";
 import {
   CUSTOMERS_URL,
@@ -13,6 +13,7 @@ import {
   unmountApp,
   type SheetReply,
 } from "../../support/customer-sheet";
+import { warmSheetScreens } from "../../support/customers-warm";
 
 // EKO-3-14 K-03 (b) (QA): the sheet never fills a 404 with the list row. In the criterion's own
 // test the read's 404 may land before the table is drawn, so a sheet that borrowed the row's name
@@ -23,6 +24,8 @@ const ID = idOf(95);
 const LISTED = summary(ID, "Rolnik X");
 // The lazy customers screen can take longer than the default second on a loaded machine.
 const LOAD_MS = 5_000;
+
+beforeAll(warmSheetScreens);
 
 afterEach(() => {
   unmountApp();

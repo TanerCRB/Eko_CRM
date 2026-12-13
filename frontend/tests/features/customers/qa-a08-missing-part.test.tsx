@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { App } from "../../../src/App";
 import { pageNavigation } from "../../../src/api/navigation";
 import { CUSTOMERS_URL, stubCustomerApi } from "../../support/customers-http";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // QA (EKO-3-02, fix round 2): since the answer type no longer models an answer without the
 // address parts, `parseCustomer` alone reads a missing part as not given (A-08). The A-08 test in
@@ -35,9 +36,7 @@ const PARTS = [
   ["tax_id", "NIP"],
 ] as const;
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

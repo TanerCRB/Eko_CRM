@@ -20,6 +20,7 @@ import {
   type CustomerReply,
   type OlderCustomerRecord,
 } from "../../support/customers-http";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // EKO-3-05 K-07, archive and restore: archiving asks first and sends nothing until confirmed;
 // what the screen shows as archived comes from each answer's `archived`, never from the request.
@@ -34,9 +35,7 @@ const ARCHIVED_STATE = "Klient zarchiwizowany";
 
 const archived = storedWith({ archived: true });
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

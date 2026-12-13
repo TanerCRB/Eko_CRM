@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Note } from "../../../src/api/notes";
 import {
   CUSTOMERS_URL,
@@ -15,6 +15,8 @@ import {
   unmountApp,
   VOIVODESHIPS_URL,
 } from "../../support/customer-sheet";
+import { enter } from "../../support/customers-fields";
+import { warmSheetScreens } from "../../support/customers-warm";
 
 // EKO-3-14 fix round 2, R-04 / human decision D-6: a keyboard Escape that no form handled (focus
 // elsewhere in the sheet, or on the page body) asks the sheet's registered forms as a close request
@@ -36,6 +38,8 @@ const NOTE: Note = {
 };
 // The lazy customers screen can take longer than the default second on a loaded machine.
 const LOAD_MS = 5_000;
+
+beforeAll(warmSheetScreens);
 
 afterEach(() => {
   unmountApp();
@@ -100,12 +104,12 @@ function addField(dialog: HTMLElement): HTMLElement {
 
 describe("R-04 / D-6: Escape outside the form while a note or follow-up form holds typed text", () => {
   it("typed note, Tab out of the add form to another control in the sheet, Escape: the sheet stays and the text stays", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
     const field = addField(dialog);
-    await user.type(field, "Notatka z wizyty");
+    await enter(user, field, "Notatka z wizyty");
     const form = field.closest("form");
     expect(form).not.toBeNull();
     await tabOutOf(user, form ?? dialog, dialog);
@@ -117,11 +121,11 @@ describe("R-04 / D-6: Escape outside the form while a note or follow-up form hol
   });
 
   it("typed note, click on plain text so focus is on the body, Escape: the sheet stays and the text stays", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
-    await user.type(addField(dialog), "Druga notatka");
+    await enter(user, addField(dialog), "Druga notatka");
     await user.click(within(dialog).getByText(NOTE.text));
     blurToBody();
 
@@ -132,11 +136,11 @@ describe("R-04 / D-6: Escape outside the form while a note or follow-up form hol
   });
 
   it("typed note and an open note edit: the first Escape cancels the edit, a second Escape keeps the sheet and the typed note", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
-    await user.type(addField(dialog), "Trzecia notatka");
+    await enter(user, addField(dialog), "Trzecia notatka");
     await user.click(within(dialog).getByRole("button", { name: /^Edytuj notatkę z / }));
     await user.type(within(dialog).getByRole("textbox", { name: /Treść notatki/ }), " Dopisane.");
 
@@ -151,13 +155,13 @@ describe("R-04 / D-6: Escape outside the form while a note or follow-up form hol
   });
 
   it("typed follow-up description, Tab out of the follow-up form, Escape: the sheet stays and the description stays", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
     await user.click(within(dialog).getByRole("button", { name: /^Pokaż zadania z notatki z / }));
     const field = await within(dialog).findByRole("textbox", { name: /Nowe zadanie/ });
-    await user.type(field, "Oddzwonić we wtorek");
+    await enter(user, field, "Oddzwonić we wtorek");
     const form = field.closest("form");
     expect(form).not.toBeNull();
     await tabOutOf(user, form ?? dialog, dialog);
@@ -171,7 +175,7 @@ describe("R-04 / D-6: Escape outside the form while a note or follow-up form hol
 
 describe("R-04 / D-6 contrast: no form holds typed text, Escape outside a form closes the sheet (C-8)", () => {
   it("focus on the body: Escape closes the sheet and pushes /klienci", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);
@@ -186,7 +190,7 @@ describe("R-04 / D-6 contrast: no form holds typed text, Escape outside a form c
   });
 
   it("focus on a control in the sheet outside any form: Escape closes the sheet and pushes /klienci", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     rep();
     mountAt("/klienci");
     const dialog = await openNotes(user);

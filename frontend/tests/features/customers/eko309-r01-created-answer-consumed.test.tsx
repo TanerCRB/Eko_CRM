@@ -5,7 +5,7 @@ import type { SessionInfo } from "../../../src/api/auth";
 import type { CustomerRecord, CustomerSaved } from "../../../src/api/customers";
 import { pageNavigation } from "../../../src/api/navigation";
 import { mount } from "../../../src/mount";
-import { register, requests, storedWith } from "../../support/customers-edit";
+import { inForm, register, requests, storedWith } from "../../support/customers-edit";
 import {
   CUSTOMERS_URL,
   VOIVODESHIPS_URL,
@@ -15,6 +15,12 @@ import {
   type ReplySource,
 } from "../../support/customers-http";
 import { SESSION_URL } from "../../support/http";
+import { warmCustomerScreens } from "../../support/customers-warm";
+
+// The form renders a short country list (EKO-1-44, support/customers-countries.ts).
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // EKO-3-09 R-01: the create answer and its warning are used once, on the screen the create opens.
 // A later visit to that customer reads it by id, so neither a stale record nor an old warning is
@@ -48,9 +54,7 @@ const list: CustomerReply = {
   body: { items: [{ id: SAVED_ID, name: NAME, country: "PL", archived: false }] },
 };
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);
@@ -92,7 +96,7 @@ async function createWarned(routes: Record<string, ReplySource>) {
   });
   await user.click(screen.getByLabelText(/^Nazwa klienta/));
   await user.paste(NAME);
-  await user.click(screen.getByRole("button", { name: "Zapisz klienta" }));
+  await user.click(inForm().getByRole("button", { name: "Zapisz klienta" }));
   await screen.findByText(REP_WARNING);
   return { ...stub, user };
 }
@@ -100,7 +104,7 @@ async function createWarned(routes: Record<string, ReplySource>) {
 async function editOnce(user: UserEvent) {
   await user.click(screen.getByRole("button", { name: "Edytuj dane" }));
   await screen.findByRole("heading", { level: 1, name: "Edytuj klienta" });
-  await user.click(screen.getByRole("button", { name: "Zapisz zmiany" }));
+  await user.click(inForm().getByRole("button", { name: "Zapisz zmiany" }));
   await screen.findByText("Zapisano zmiany.");
 }
 

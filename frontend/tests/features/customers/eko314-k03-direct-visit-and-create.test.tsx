@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CUSTOMERS_URL,
   FAILED,
@@ -19,6 +19,12 @@ import {
   VOIVODESHIPS_URL,
   type SheetReply,
 } from "../../support/customer-sheet";
+import { enter } from "../../support/customers-fields";
+import { warmSheetScreens } from "../../support/customers-warm";
+
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // EKO-3-14 K-03: arriving at /klienci/<id> other than from the table shows the list with the
 // sheet open over it, and the sheet shows only what the read by id (or the create answer) said:
@@ -30,6 +36,8 @@ const UNLISTED_ID = idOf(59);
 const NEW_ID = idOf(60);
 const NEW_NAME = "Nowe Pole Testowe";
 const TWIN_ID = idOf(61);
+
+beforeAll(warmSheetScreens);
 
 afterEach(() => {
   unmountApp();
@@ -118,7 +126,7 @@ describe("K-03: a direct visit shows the list with the sheet over it", () => {
   });
 
   it("(g) a create lands in the sheet from the create answer with its warning, and one default list read", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const created: SheetReply = {
       status: 201,
       body: {
@@ -137,7 +145,7 @@ describe("K-03: a direct visit shows the list with the sheet over it", () => {
     );
     mountAt("/klienci/nowy");
     await screen.findByRole("heading", { level: 1, name: "Nowy klient" });
-    await user.type(screen.getByLabelText(/^Nazwa klienta/), NEW_NAME);
+    await enter(user, screen.getByLabelText(/^Nazwa klienta/), NEW_NAME);
     const before = calls.length;
     await user.click(screen.getByRole("button", { name: "Zapisz klienta" }));
 

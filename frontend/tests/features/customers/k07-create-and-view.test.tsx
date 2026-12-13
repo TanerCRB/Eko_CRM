@@ -11,6 +11,14 @@ import {
   type CustomerReply,
   type RecordedCall,
 } from "../../support/customers-http";
+import { inForm } from "../../support/customers-edit";
+import { enter } from "../../support/customers-fields";
+import { warmCustomerForm, warmCustomerScreens } from "../../support/customers-warm";
+
+// The form renders a short country list (EKO-1-44, support/customers-countries.ts).
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // K-07 (EKO-3-01): presentation only. Synthetic values throughout (ADR-0005); the entered phone
 // is the criterion's number written without separators, so the K-07 changeset guard has nothing
@@ -59,9 +67,8 @@ interface ContactEntry {
 
 // The lazy destination's first import is transformed on demand; done here, its cost cannot fall
 // inside the first test's one-second wait for the screen and fail it only when the suite is busy.
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
+beforeAll(warmCustomerForm);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);
@@ -80,19 +87,12 @@ async function openCreateForm(user: UserEvent) {
   return screen.findByRole("heading", { level: 1, name: "Nowy klient" });
 }
 
-// The rep focuses the field and enters the whole value at once: the same input events reach the
-// form as with typing, without per-key work that a busy machine stretches past the test timeout.
-async function enter(user: UserEvent, field: HTMLElement, value: string) {
-  await user.click(field);
-  await user.paste(value);
-}
-
 function contactGroups() {
   return screen.getAllByRole("group", { name: /^Kontakt \d+$/ });
 }
 
 async function addContact(user: UserEvent, entry: ContactEntry) {
-  await user.click(screen.getByRole("button", { name: "Dodaj kontakt" }));
+  await user.click(inForm().getByRole("button", { name: "Dodaj kontakt" }));
   const group = contactGroups().at(-1);
   if (group === undefined) {
     throw new Error("no contact row appeared");
@@ -111,7 +111,7 @@ function primaryRadio(group: HTMLElement) {
 }
 
 async function fillTheCriterionCustomer(user: UserEvent) {
-  await enter(user, screen.getByLabelText(/Nazwa klienta/), NAME);
+  await enter(user, inForm().getByLabelText(/Nazwa klienta/), NAME);
   const first = await addContact(user, { kind: "phone", value: ENTERED_PHONE, note: NOTE_OWNER });
   await addContact(user, { kind: "phone", value: ENTERED_SECOND_PHONE, note: NOTE_OFFICE });
   await addContact(user, { kind: "email", value: EMAIL, note: NOTE_EMAIL });
@@ -130,12 +130,12 @@ describe("K-07: in the SPA a rep creates a customer with contacts and sees the s
     });
     const user = userEvent.setup({ delay: null });
     await openCreateForm(user);
-    const country = screen.getByLabelText(/Kraj/);
+    const country = inForm().getByLabelText(/Kraj/);
     expect(country).toHaveValue("PL");
     expect(country).toHaveDisplayValue("Polska");
     await fillTheCriterionCustomer(user);
 
-    await user.click(screen.getByRole("button", { name: "Zapisz klienta" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz klienta" }));
 
     const heading = await screen.findByRole("heading", { level: 1, name: NAME });
     expect(heading).toBeVisible();
@@ -168,7 +168,7 @@ describe("K-07: in the SPA a rep creates a customer with contacts and sees the s
     const user = userEvent.setup({ delay: null });
     await openCreateForm(user);
     await fillTheCriterionCustomer(user);
-    await user.click(screen.getByRole("button", { name: "Zapisz klienta" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz klienta" }));
 
     await screen.findByRole("heading", { level: 1, name: NAME });
     expect(screen.getByText(STORED_PHONE)).toBeVisible();
@@ -196,7 +196,7 @@ describe("K-07: in the SPA a rep creates a customer with contacts and sees the s
     const user = userEvent.setup({ delay: null });
     await openCreateForm(user);
     await fillTheCriterionCustomer(user);
-    await user.click(screen.getByRole("button", { name: "Zapisz klienta" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz klienta" }));
 
     expect(await screen.findByText("Nie zapisano klienta. Popraw zaznaczone pola.")).toBeVisible();
     const emailRow = within(contactGroups()[2] as HTMLElement);
@@ -206,7 +206,7 @@ describe("K-07: in the SPA a rep creates a customer with contacts and sees the s
     expect(emailValue).toHaveAccessibleDescription(
       "Podaj poprawny adres e-mail.",
     );
-    expect(screen.getByLabelText(/Nazwa klienta/)).toHaveValue(NAME);
+    expect(inForm().getByLabelText(/Nazwa klienta/)).toHaveValue(NAME);
     expect(
       within(contactGroups()[0] as HTMLElement).getByLabelText("Numer telefonu lub adres e-mail"),
     ).toHaveValue(ENTERED_PHONE);
@@ -225,11 +225,11 @@ describe("K-07: in the SPA a rep creates a customer with contacts and sees the s
     });
     const user = userEvent.setup({ delay: null });
     await openCreateForm(user);
-    await enter(user, screen.getByLabelText(/Nazwa klienta/), NAME);
-    await user.click(screen.getByRole("button", { name: "Zapisz klienta" }));
+    await enter(user, inForm().getByLabelText(/Nazwa klienta/), NAME);
+    await user.click(inForm().getByRole("button", { name: "Zapisz klienta" }));
 
     expect(await screen.findByText("Twoje konto nie może dodawać klientów.")).toBeVisible();
-    expect(screen.getByLabelText(/Nazwa klienta/)).toHaveValue(NAME);
+    expect(inForm().getByLabelText(/Nazwa klienta/)).toHaveValue(NAME);
     expect(screen.queryByRole("heading", { level: 1, name: NAME })).not.toBeInTheDocument();
   });
 
@@ -240,7 +240,7 @@ describe("K-07: in the SPA a rep creates a customer with contacts and sees the s
     });
     const user = userEvent.setup({ delay: null });
     await openCreateForm(user);
-    await enter(user, screen.getByLabelText(/Nazwa klienta/), NAME);
+    await enter(user, inForm().getByLabelText(/Nazwa klienta/), NAME);
     const first = await addContact(user, { kind: "phone", value: ENTERED_PHONE });
     const second = await addContact(user, { kind: "email", value: EMAIL });
 
@@ -250,7 +250,7 @@ describe("K-07: in the SPA a rep creates a customer with contacts and sees the s
     expect(primaryRadio(second)).toBeChecked();
     expect(primaryRadio(first)).not.toBeChecked();
 
-    await user.click(screen.getByRole("button", { name: "Zapisz klienta" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz klienta" }));
     await screen.findByRole("heading", { level: 1, name: NAME });
     const sent = posts(calls)[0]?.body as { contacts: { primary: boolean }[] };
     expect(sent.contacts.map((contact) => contact.primary)).toEqual([false, true]);
@@ -264,10 +264,10 @@ describe("K-07: in the SPA a rep creates a customer with contacts and sees the s
     });
     const user = userEvent.setup({ delay: null });
     await openCreateForm(user);
-    await user.type(screen.getByLabelText(/Nazwa klienta/), NAME);
+    await user.type(inForm().getByLabelText(/Nazwa klienta/), NAME);
 
-    await user.dblClick(screen.getByRole("button", { name: "Zapisz klienta" }));
-    await user.click(screen.getByRole("button", { name: "Zapisz klienta" }));
+    await user.dblClick(inForm().getByRole("button", { name: "Zapisz klienta" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz klienta" }));
     held.resolve({ status: 201, body: { ...saved, contacts: [] } });
 
     await screen.findByRole("heading", { level: 1, name: NAME });
@@ -298,9 +298,9 @@ describe("K-07: in the SPA a rep creates a customer with contacts and sees the s
     });
     const user = userEvent.setup({ delay: null });
     await openCreateForm(user);
-    await enter(user, screen.getByLabelText(/Nazwa klienta/), markupName);
+    await enter(user, inForm().getByLabelText(/Nazwa klienta/), markupName);
     await addContact(user, { kind: "email", value: EMAIL, note: markupNote });
-    await user.click(screen.getByRole("button", { name: "Zapisz klienta" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz klienta" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: markupName })).toBeVisible();
     expect(screen.getByText(markupNote)).toBeVisible();
@@ -376,7 +376,7 @@ describe("K-07: in the SPA a rep creates a customer with contacts and sees the s
     remember();
     await fillTheCriterionCustomer(user);
     remember();
-    await user.click(screen.getByRole("button", { name: "Zapisz klienta" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz klienta" }));
     await screen.findByRole("heading", { level: 1, name: NAME });
     remember();
     await user.click(screen.getByRole("button", { name: "Zamknij kartę klienta" }));
@@ -426,9 +426,9 @@ describe("K-07 assumptions: the customer view's other states", () => {
     const { calls } = stubCustomerApi({ [`GET ${CUSTOMERS_URL}`]: emptyList });
     const user = userEvent.setup({ delay: null });
     await openCreateForm(user);
-    await user.type(screen.getByLabelText(/Nazwa klienta/), "   ");
-    await user.click(screen.getByRole("button", { name: "Zapisz klienta" }));
-    expect(screen.getByLabelText(/Nazwa klienta/)).toHaveAccessibleDescription(
+    await user.type(inForm().getByLabelText(/Nazwa klienta/), "   ");
+    await user.click(inForm().getByRole("button", { name: "Zapisz klienta" }));
+    expect(inForm().getByLabelText(/Nazwa klienta/)).toHaveAccessibleDescription(
       "Podaj nazwę klienta.",
     );
     expect(posts(calls)).toHaveLength(0);

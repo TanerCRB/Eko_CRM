@@ -18,6 +18,7 @@ import {
   requests,
   stored,
   storedWith,
+  inForm,
 } from "../../support/customers-edit";
 import {
   CUSTOMERS_URL,
@@ -26,14 +27,18 @@ import {
   stubCustomerApi,
   type CustomerReply,
 } from "../../support/customers-http";
+import { warmCustomerScreens } from "../../support/customers-warm";
+
+// The form renders a short country list (EKO-1-44, support/customers-countries.ts).
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // EKO-3-05 K-07, the edit part: the form is the create form opened on the stored record, and a
 // save states the whole customer in one PUT (G-6 A). Presentation and contract only; the rules
 // are the server's (K-01, K-03).
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);
@@ -100,7 +105,7 @@ describe("K-07 edit: the form opens with the stored values and saves the whole c
     });
     await openEditForm(user);
 
-    await user.click(screen.getByRole("button", { name: "Zapisz zmiany" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz zmiany" }));
 
     await screen.findByRole("heading", { level: 1, name: stored.name });
     expect(puts(calls)).toHaveLength(1);
@@ -123,7 +128,7 @@ describe("K-07 edit: the form opens with the stored values and saves the whole c
     });
     await openEditForm(user);
 
-    await user.click(screen.getByRole("button", { name: "Zapisz zmiany" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz zmiany" }));
 
     await screen.findByRole("heading", { level: 1, name: bare.name });
     expect(puts(calls)[0]?.body).toEqual({ name: bare.name, country: "PL", contacts: [] });
@@ -146,7 +151,7 @@ describe("K-07 edit: the form opens with the stored values and saves the whole c
     await replace(user, form.nip(), "");
     await user.click(within(contactGroup(1)).getByRole("button", { name: "Usuń kontakt" }));
     await user.click(within(contactGroup(0)).getByRole("button", { name: "Usuń kontakt" }));
-    await user.click(screen.getByRole("button", { name: "Zapisz zmiany" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz zmiany" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: answered.name })).toBeVisible();
     const body = puts(calls)[0]?.body as Record<string, unknown>;
@@ -168,7 +173,7 @@ describe("K-07 edit: the form opens with the stored values and saves the whole c
     await openEditForm(user);
 
     await replace(user, form.name(), markup);
-    await user.click(screen.getByRole("button", { name: "Zapisz zmiany" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz zmiany" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: markup })).toBeVisible();
     expect((puts(calls)[0]?.body as { name: string }).name).toBe(markup);
@@ -183,8 +188,8 @@ describe("K-07 edit: the form opens with the stored values and saves the whole c
     const { calls } = await openCustomer(stored, { [`PUT ${CUSTOMER_URL}`]: () => held.promise });
     await openEditForm(user);
 
-    await user.dblClick(screen.getByRole("button", { name: "Zapisz zmiany" }));
-    await user.click(screen.getByRole("button", { name: "Zapisz zmiany" }));
+    await user.dblClick(inForm().getByRole("button", { name: "Zapisz zmiany" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz zmiany" }));
     held.resolve({ status: 200, body: stored });
 
     await screen.findByRole("heading", { level: 1, name: stored.name });
@@ -204,7 +209,7 @@ describe("K-07 edit: the form opens with the stored values and saves the whole c
     await replace(user, form.name(), entered);
     await replace(user, form.town(), "Zakopane");
     seen.push(window.location.href);
-    await user.click(screen.getByRole("button", { name: "Zapisz zmiany" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz zmiany" }));
     await screen.findByRole("heading", { level: 1, name: entered });
     seen.push(window.location.href);
 
@@ -229,7 +234,7 @@ describe("K-07 edit: the form opens with the stored values and saves the whole c
     await openEditForm(user);
     await replace(user, form.town(), "Nowe Miasto");
 
-    await user.click(screen.getByRole("button", { name: "Zapisz zmiany" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz zmiany" }));
 
     expect(await screen.findByText("Twoje konto nie może zmieniać danych klientów.")).toBeVisible();
     expect(screen.queryByText("Twoje konto nie może dodawać klientów.")).not.toBeInTheDocument();
@@ -291,7 +296,7 @@ describe("K-07 edit: a 422 marks the field it names with create's message", () =
       await replace(user, form.town(), "Nowe Miasto");
       await replace(user, form.nip(), OTHER_NIP);
 
-      await user.click(screen.getByRole("button", { name: "Zapisz zmiany" }));
+      await user.click(inForm().getByRole("button", { name: "Zapisz zmiany" }));
 
       expect(await screen.findByText("Nie zapisano klienta. Popraw zaznaczone pola.")).toBeVisible();
       expect(field()).toHaveAccessibleDescription(message);
@@ -315,12 +320,12 @@ describe("K-07 edit: a 422 marks the field it names with create's message", () =
       await replace(user, form.name(), "Gospodarstwo Porównawcze");
       if (loc[2] === 1) {
         for (let added = 0; added < 2; added += 1) {
-          await user.click(screen.getByRole("button", { name: "Dodaj kontakt" }));
+          await user.click(inForm().getByRole("button", { name: "Dodaj kontakt" }));
         }
         await user.selectOptions(contact.kind(contactGroup(1)), "email");
         await replace(user, contact.value(contactGroup(1)), "zle@");
       }
-      await user.click(screen.getByRole("button", { name: "Zapisz klienta" }));
+      await user.click(inForm().getByRole("button", { name: "Zapisz klienta" }));
       await screen.findByText("Nie zapisano klienta. Popraw zaznaczone pola.");
       const onCreate = screen.getAllByRole("alert").map((alert) => alert.textContent);
       expect(onCreate).toContain(message);

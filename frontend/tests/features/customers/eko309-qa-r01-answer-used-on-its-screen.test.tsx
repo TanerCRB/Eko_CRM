@@ -15,6 +15,12 @@ import {
   type ReplySource,
 } from "../../support/customers-http";
 import { SESSION_URL } from "../../support/http";
+import { warmCustomerScreens } from "../../support/customers-warm";
+
+// The form renders a short country list (EKO-1-44, support/customers-countries.ts).
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // QA contrasts for EKO-3-09 R-01. The fix drops the create answer when the path leaves the
 // created customer's screen. These tests pin the other side of that boundary: on the screen the
@@ -53,9 +59,7 @@ const list: CustomerReply = {
   body: { items: [{ id: FIRST_ID, name: FIRST_NAME, country: "PL", archived: false }] },
 };
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);

@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CUSTOMERS_URL,
   fullLog,
@@ -25,6 +25,12 @@ import {
   VOIVODESHIPS_URL,
   type SheetCall,
 } from "../../support/customer-sheet";
+import { enter } from "../../support/customers-fields";
+import { warmSheetList, warmSheetScreens } from "../../support/customers-warm";
+
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // EKO-3-14 K-06: a scripted walk through the list, the sheet, its edit and archive, a direct
 // visit and the create landing sends only today's requests plus this task's stated ones, and at
@@ -44,6 +50,9 @@ const OWNER_QUERY = new URLSearchParams({ q: TERM.trim(), owner: OWNER.subject }
 
 const LOCATION = /^\/klienci(\/nowy|\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/;
 let title = "";
+
+beforeAll(warmSheetScreens);
+beforeAll(warmSheetList);
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -127,7 +136,7 @@ function since(calls: readonly SheetCall[], start: number): string[] {
 
 describe("K-06: nothing beyond today's requests, location, history, title and storage", () => {
   it("the scripted walk sends the stated requests and leaves the term and owner only in them", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = stub();
 
     mountAt("/klienci");
@@ -207,7 +216,7 @@ describe("K-06: nothing beyond today's requests, location, history, title and st
     const created = stub();
     mountAt("/klienci/nowy");
     await screen.findByRole("heading", { level: 1, name: "Nowy klient" });
-    await user.type(screen.getByLabelText(/^Nazwa klienta/), NEW_NAME);
+    await enter(user, screen.getByLabelText(/^Nazwa klienta/), NEW_NAME);
     await user.click(screen.getByRole("button", { name: "Zapisz klienta" }));
     await screen.findByRole("dialog", { name: NEW_NAME });
     await screen.findByRole("link", { name: NEW_NAME });
@@ -220,7 +229,7 @@ describe("K-06: nothing beyond today's requests, location, history, title and st
   });
 
   it("contrast: the term does go out as the list request's q, and the name is the dialog's name", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { calls } = stub();
     mountAt("/klienci");
     await screen.findByRole("link", { name: NAME });

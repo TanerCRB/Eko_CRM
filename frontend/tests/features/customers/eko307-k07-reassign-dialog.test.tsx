@@ -13,6 +13,7 @@ import type { RepEntry, RepList } from "../../../src/api/reps";
 import { mount } from "../../../src/mount";
 import { CUSTOMERS_URL, deferred } from "../../support/customers-http";
 import { SESSION_URL } from "../../support/http";
+import { warmCustomerScreens } from "../../support/customers-warm";
 
 // EKO-3-07 K-07: the manager's reassignment on the Customers screen. Presentation only: who may
 // reassign is K-01 (the server refuses every non-manager), and what moves is K-02..K-05. Staff
@@ -165,9 +166,7 @@ async function choose(user: ReturnType<typeof userEvent.setup>, names: string[],
   await user.selectOptions(select, target);
 }
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);
@@ -379,7 +378,9 @@ describe("K-07 edges", () => {
     const user = userEvent.setup({ delay: null });
     mountScreen();
     // Queried by text and label, not by role: computing 501 accessible names in jsdom takes seconds.
-    await screen.findByText("Klient 501");
+    // EKO-1-44: text that must be present is looked for only in the kind of element that carries
+    // it, not in every element of the 501 rows; the absence below still searches the whole document.
+    await screen.findByText("Klient 501", { selector: "a" });
     const select = await targetSelect();
     await waitFor(() => {
       expect(within(select).getByRole("option", { name: "Anna Testowa" })).toBeInTheDocument();
@@ -389,13 +390,13 @@ describe("K-07 edges", () => {
     // A-04: the whole list is selected at once, as 500 single clicks would be in practice.
     await user.click(screen.getByLabelText("Zaznacz wszystkich na liście"));
 
-    expect(screen.getByText("Zaznaczeni klienci: 501")).toBeVisible();
+    expect(screen.getByText("Zaznaczeni klienci: 501", { selector: ".toolbar span" })).toBeVisible();
     expect(screen.getByText(OPEN_DIALOG, { selector: "button" })).toBeDisabled();
-    expect(screen.getByText("Naraz możesz przekazać najwyżej 500 klientów.")).toBeVisible();
+    expect(screen.getByText("Naraz możesz przekazać najwyżej 500 klientów.", { selector: "small" })).toBeVisible();
 
     await user.click(screen.getByLabelText("Zaznacz: Klient 501"));
 
-    expect(screen.getByText("Zaznaczeni klienci: 500")).toBeVisible();
+    expect(screen.getByText("Zaznaczeni klienci: 500", { selector: ".toolbar span" })).toBeVisible();
     expect(screen.getByText(OPEN_DIALOG, { selector: "button" })).toBeEnabled();
     expect(screen.queryByText("Naraz możesz przekazać najwyżej 500 klientów.")).toBeNull();
   });

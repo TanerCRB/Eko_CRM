@@ -12,6 +12,7 @@ import {
   openEditForm,
   requests,
   storedWith,
+  inForm,
 } from "../../support/customers-edit";
 import {
   ENTERED,
@@ -31,6 +32,12 @@ import {
   type ReplySource,
 } from "../../support/customers-http";
 import { SESSION_URL } from "../../support/http";
+import { warmCustomerForm, warmCustomerScreens } from "../../support/customers-warm";
+
+// The form renders a short country list (EKO-1-44, support/customers-countries.ts).
+vi.mock("../../../src/api/countries", async (importOriginal) =>
+  (await import("../../support/customers-countries")).withFormTestCountries(await importOriginal()),
+);
 
 // EKO-3-05 K-07, D-5 / D-6 X-4 A: an edit answered 409 NIP-taken is shown at the tax-ID field with
 // create's messages and link, keeps every entered value, and is told apart from restore-first and
@@ -57,9 +64,8 @@ const existingArchived = storedWith({
   archived: true,
 });
 
-beforeAll(async () => {
-  await import("../../../src/features/Klienci");
-});
+beforeAll(warmCustomerScreens);
+beforeAll(warmCustomerForm);
 
 beforeEach(() => {
   vi.spyOn(pageNavigation, "assign").mockImplementation(() => undefined);
@@ -102,7 +108,7 @@ async function refusedEdit(put: ReplySource, routes: Record<string, ReplySource>
   const { calls } = await openCustomer(edited, { [`PUT ${CUSTOMER_URL}`]: put, ...routes });
   await openEditForm(user);
   await changeEveryField(user);
-  await user.click(screen.getByRole("button", { name: "Zapisz zmiany" }));
+  await user.click(inForm().getByRole("button", { name: "Zapisz zmiany" }));
   return { calls, user };
 }
 
@@ -149,7 +155,7 @@ describe("K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID
     const { user } = await refusedEdit(nipTakenWithReference, {
       [`GET ${CUSTOMERS_URL}/${EXISTING_ID}`]: { status: 200, body: existingArchived },
     });
-    const link = await screen.findByRole("link", { name: OPEN_EXISTING });
+    const link = await inForm().findByRole("link", { name: OPEN_EXISTING });
 
     await user.click(link);
 
@@ -173,7 +179,7 @@ describe("K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID
     );
     await screen.findByText(NIP_TAKEN);
 
-    await user.click(screen.getByRole("button", { name: "Zapisz zmiany" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz zmiany" }));
 
     await screen.findByRole("heading", { level: 1, name: ENTERED.name });
     expect(puts(calls)).toHaveLength(2);
@@ -187,7 +193,7 @@ describe("K-07 D-6 X-4 A: an edit refused for a taken NIP is shown at the tax-ID
     await openEditForm(user);
     await changeEveryField(user);
 
-    await user.dblClick(screen.getByRole("button", { name: "Zapisz zmiany" }));
+    await user.dblClick(inForm().getByRole("button", { name: "Zapisz zmiany" }));
     held.resolve(nipTaken);
 
     await screen.findByText(NIP_TAKEN);
@@ -277,7 +283,7 @@ describe("K-07 M-z8: the link comes from the answer, never from the session's ro
     await screen.findByRole("heading", { level: 1, name: edited.name });
     await user.click(screen.getByRole("button", { name: "Edytuj dane" }));
     await screen.findByRole("heading", { level: 1, name: "Edytuj klienta" });
-    await user.click(screen.getByRole("button", { name: "Zapisz zmiany" }));
+    await user.click(inForm().getByRole("button", { name: "Zapisz zmiany" }));
   }
 
   it("a manager's session with an answer carrying no reference shows no link", async () => {
