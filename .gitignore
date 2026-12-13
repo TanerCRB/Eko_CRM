@@ -47,3 +47,6 @@ reports/
 # OS
 .DS_Store
 Thumbs.db
+
+# CI image artifact downloaded for local runtime checks (docker save, ~200 MB)
+checked-images/
