@@ -3252,3 +3252,24 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   2 jobs/s on one host); no concurrent run of the sweep against a job end or a link shows the absence
   of a deadlock; a job whose worker died mid-attempt has no bound (out of scope). Mutation patches:
   [PR #368](https://github.com/TanerCRB/Eko_CRM/pull/368) description and the QA reports it cites.
+
+- [ ] **EKO-5-03** — Bring Google-side changes back into the app (#377).
+  *Done when:* tests against a Google test double, through the EKO-5-01 provider interface, prove:
+  only events carrying this environment's marker and a visit's stored event identifier are read —
+  an unmarked event, another environment's marker, a twin and another owner's event change no
+  visit and count nowhere (contrast: an app event is synchronised); only date, time, duration and
+  deletion flow back, title, location and description changes in Google are ignored and a Google
+  time the visit cannot hold is not applied; a start change sets Moved at most once per visit and a
+  duration-only change does not; the later change wins on conflict (equal instants: the app), both
+  at update jobs' read-before-write and in polling; an event deleted in Google, confirmed by a
+  direct read under a working link, puts the visit into Awaiting decision (contrast: a failed read,
+  an app-made deletion or a Cancelled visit never counts); only Planned visits take Google changes,
+  a Held visit's are ignored; a Google change is applied within 5 minutes and when a page is opened
+  (at most one read per owner per 30 s); the EKO-5-02 mirroring is unchanged; the ADR-0006 interim
+  answers of 2026-12-07 are replaced for what this task builds; a dated manual check against a real
+  test account is recorded.
+  **Out of scope (explicit):** the deletion decision, prompt, postponing and visibility (EKO-5-04);
+  loss of access and relink replay (EKO-5-05); reassignment and the old owner's event (EKO-5-06);
+  Google changes to Held visits; recurring occurrences (later, no task yet); reading title,
+  location or description back; push notifications and sync tokens (rejected in ADR-0006).
+  Req: VIS-2, VIS-4, VIS-5, VIS-6, VIS-9, PRH-2. After: EKO-5-02.
