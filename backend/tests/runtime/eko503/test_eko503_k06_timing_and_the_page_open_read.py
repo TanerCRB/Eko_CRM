@@ -9,6 +9,7 @@ Runtime, on real PostgreSQL 18, the OIDC stub and the Google test double; every 
 """
 
 import threading
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -18,6 +19,7 @@ from tests.runtime.eko301.conftest import ADMINISTRATOR, MANAGER, REP_A, REP_B
 from tests.runtime.eko501.conftest import unlink
 from tests.runtime.eko502.conftest import Mirror
 from tests.runtime.eko503.conftest import (
+    During,
     link_status,
     mirrored,
     poll,
@@ -52,6 +54,10 @@ def move_in_google(mirror: Mirror, event_id: str, grant: str = GRANT_A) -> None:
 
 def starts(mirror: Mirror, visit_id: str) -> str:
     return stored_times(mirror, visit_id)[0].isoformat()
+
+
+def wire(instant: datetime) -> str:
+    return instant.isoformat().replace("+00:00", "Z")
 
 
 def test_eko503_k06_each_working_link_is_listed_at_least_every_two_minutes(
@@ -113,12 +119,42 @@ def test_eko503_k06_the_page_open_read_shows_the_new_time_before_the_next_poll(
     poll(mirror, runner=runner)
 
     assert answer.status_code == 200, answer.text[:300]
-    assert answer.json() == {"started": True}
+    assert answer.json() == {"started": True, "requested_at": wire(mirror.clock.now())}
     assert starts(mirror, visit_id) == MOVED_UTC
     after = link_status(rep)
     assert after["status"] == "linked"
     assert after["last_read_at"] != before
     assert after["last_read_at"] == mirror.clock.now().isoformat().replace("+00:00", "Z")
+
+
+def test_eko503_k06_a_poll_already_listing_when_the_page_opens_is_not_the_requested_read(
+    mirror: Mirror,
+) -> None:
+    """A poll lists, Google's change follows, then the page opens while that poll still runs. The
+    status read reports that poll at an instant before the answer's `requested_at`; only the read
+    carrying the request reports one at or after it, and it shows the new time (R-02 of the fix
+    round): the instant the page waits for."""
+    rep = linked(mirror)
+    visit_id, event_id = mirrored(mirror, rep)
+    answers: list[httpx.Response] = []
+
+    def google_change_then_page_open() -> None:
+        mirror.clock.advance(seconds=5)
+        move_in_google(mirror, event_id)
+        answers.append(request_read(rep))
+
+    provider = mirror.app.state.calendar_provider
+    poll(mirror, During(provider, "list_events", google_change_then_page_open))
+
+    [answer] = answers
+    assert answer.json() == {"started": True, "requested_at": wire(mirror.clock.now())}
+    requested_at = datetime.fromisoformat(answer.json()["requested_at"])
+    assert starts(mirror, visit_id) != MOVED_UTC
+    assert datetime.fromisoformat(link_status(rep)["last_read_at"]) < requested_at
+    mirror.clock.advance(seconds=2)
+    poll(mirror)
+    assert datetime.fromisoformat(link_status(rep)["last_read_at"]) >= requested_at
+    assert starts(mirror, visit_id) == MOVED_UTC
 
 
 def test_eko503_k06_at_most_one_read_per_owner_in_any_30_seconds(mirror: Mirror) -> None:
@@ -131,16 +167,22 @@ def test_eko503_k06_at_most_one_read_per_owner_in_any_30_seconds(mirror: Mirror)
     mirror.calendar.forget()
 
     first = request_read(rep)
+    asked = wire(mirror.clock.now())
     poll(mirror, runner=runner)
     mirror.clock.advance(seconds=29.999)
     again = request_read(second_session)
     poll(mirror, runner=runner)
 
-    assert (first.json(), again.json()) == ({"started": True}, {"started": False})
+    # The refused request names the standing request's instant, the one its read must reach.
+    assert (first.json(), again.json()) == (
+        {"started": True, "requested_at": asked}, {"started": False, "requested_at": asked},
+    )  # fmt: skip
     assert len(mirror.calendar.lists()) == 1
     # At 30 seconds exactly, a request starts a read again.
     mirror.clock.advance(seconds=0.001)
-    assert request_read(second_session).json() == {"started": True}
+    assert request_read(second_session).json() == {
+        "started": True, "requested_at": wire(mirror.clock.now()),
+    }  # fmt: skip
     poll(mirror, runner=runner)
     assert len(mirror.calendar.lists()) == 2
 
@@ -171,6 +213,8 @@ def test_eko503_k06_two_requests_at_the_same_instant_start_one_read(mirror: Mirr
     assert len(mirror.calendar.lists()) == 1
 
 
+# Only `manager-only` reaches the route's own `rep` check (M28); the application-wide gate refuses
+# an administrator-only caller first (`app/auth/gate.py`), which K-06 names as its own observable.
 @pytest.mark.parametrize(
     "subject, roles", [(MANAGER, ["manager"]), (ADMINISTRATOR, ["administrator"])],
     ids=["manager-only", "administrator-only"],
@@ -221,7 +265,9 @@ def test_eko503_k06_rep_bs_request_reads_only_with_bs_grant(mirror: Mirror) -> N
     mirror.clock.advance(seconds=10)
     mirror.calendar.forget()
 
-    assert request_read(rep_b).json() == {"started": True}
+    assert request_read(rep_b).json() == {
+        "started": True, "requested_at": wire(mirror.clock.now()),
+    }  # fmt: skip
     poll(mirror, runner=runner)
 
     lists = mirror.calendar.lists()

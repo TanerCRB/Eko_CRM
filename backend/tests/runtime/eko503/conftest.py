@@ -151,12 +151,21 @@ def naming(calendar: gd.Calendar, event_id: str) -> list[gd.CalendarRequest]:
 
 
 class During:
-    """The application's provider, with `meanwhile` run once when `operation` is first called."""
+    """The application's provider, with `meanwhile` run once when `operation` is first called:
+    after its answer, or with `before` ahead of the call, so the answer already holds it."""
 
-    def __init__(self, real: Any, operation: str, meanwhile: Callable[[], None]) -> None:
+    def __init__(
+        self, real: Any, operation: str, meanwhile: Callable[[], None], before: bool = False
+    ) -> None:
         self._real = real
         self._operation = operation
         self._meanwhile: Callable[[], None] | None = meanwhile
+        self._before = before
+
+    def _once(self) -> None:
+        if self._meanwhile is not None:
+            action, self._meanwhile = self._meanwhile, None
+            action()
 
     def __getattr__(self, name: str) -> Any:
         found = getattr(self._real, name)
@@ -164,10 +173,10 @@ class During:
             return found
 
         def wrapped(*args: Any, **kwargs: Any) -> Any:
+            if self._before:
+                self._once()
             answer = found(*args, **kwargs)
-            if self._meanwhile is not None:
-                action, self._meanwhile = self._meanwhile, None
-                action()
+            self._once()
             return answer
 
         return wrapped

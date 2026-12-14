@@ -136,9 +136,12 @@ class CalendarProvider(Protocol):
 
     def read_event(self, credential: str, event_id: str) -> ProviderEvent | None: ...
 
-    def list_events(self, credential: str, marker: str) -> list[ProviderEvent]:
-        """The live events carrying this environment's marker, every page read (EKO-5-03):
-        `marker` is the environment identifier the environment key holds. A list that fails, or
-        that the provider answers "not found", raises `ProviderUnavailable`, never an empty
-        list."""
+    def list_events(
+        self, credential: str, marker: str, *, ends_after: datetime
+    ) -> list[ProviderEvent]:
+        """The live events carrying this environment's marker and ending after `ends_after`, every
+        page of that window read (EKO-5-03; the amendment of 2026-12-14): `marker` is the
+        environment identifier the environment key holds; `ends_after` is an instant with its
+        offset, the same bound on every page. A list that fails, or that the provider answers
+        "not found", raises `ProviderUnavailable`, never an empty list."""
         ...

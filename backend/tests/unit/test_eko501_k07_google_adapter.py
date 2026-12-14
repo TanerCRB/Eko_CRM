@@ -56,7 +56,9 @@ OPERATIONS: dict[str, Callable[[Any], object]] = {
     "update_event": lambda p: p.update_event("rt", "ev1", content(), "v1"),
     "delete_event": lambda p: p.delete_event("rt", "ev1"),
     "read_event": lambda p: p.read_event("rt", "ev1"),
-    "list_events": lambda p: p.list_events("rt", "env-marker"),
+    "list_events": lambda p: p.list_events(
+        "rt", "env-marker", ends_after=datetime(2026, 12, 9, 9, 0, tzinfo=UTC)
+    ),
 }
 
 

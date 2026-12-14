@@ -27,6 +27,9 @@ _RANDOM_BYTES = 16
 NOT_CONFIRMED_AFTER = timedelta(minutes=1)
 # Q-A7 A as decided by D-7 on #329: a removal not carried out is retried every 24 hours only.
 REMOVAL_RETRY = timedelta(hours=24)
+# EKO-5-03, amendment of 2026-12-14 (R-03): a poll lists only the events ending after its own
+# instant less this; a tracked Planned event outside the window is read directly.
+LIST_WINDOW = timedelta(days=1)
 
 
 class EventState(StrEnum):

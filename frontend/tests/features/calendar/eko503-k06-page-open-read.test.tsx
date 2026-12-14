@@ -20,8 +20,8 @@ import { inDeviceZone } from "../../support/zone";
 
 // EKO-5-03 K-06, the SPA half under gate-1 Q-1 A: for a `rep` session, opening a screen that shows
 // visits (Wizyty, My day, the visit's own view), by load or by in-app navigation, sends the
-// page-open request; when the read it started completes (the link status's `last_read_at`
-// advances), the screen reads its visit data again and shows the new time without a reload.
+// page-open request; when the read it asked for completes (the link status's `last_read_at`
+// reaches the answer's `requested_at`, R-02), the screen reads its visit data again and shows the new time without a reload.
 // Screens that show no visits (Zadania, Pulpit, Klienci, Kalendarz Google) and the shell send
 // nothing (M36); a session without `rep` sends nothing. An answer `started: false`, a refusal or a
 // failure leaves the screen as it was. The page entry is mounted, providers and all, with the
@@ -30,6 +30,10 @@ inDeviceZone();
 
 const BEFORE = "2026-12-03T11:50:00Z";
 const AFTER = "2026-12-03T12:00:03Z";
+// The instant the page-open read was asked for; a poll that started before it is not that read.
+const REQUESTED = "2026-12-03T12:00:00Z";
+const EARLIER_POLL = "2026-12-03T11:59:58Z";
+const STARTED: CalendarReply = { status: 200, body: { started: true, requested_at: REQUESTED } };
 // Today in Warsaw, so My day's agenda, the week and the visit's own view all show it.
 const OLD = visit("2026-12-03T14:00:00Z", "2026-12-03T15:00:00Z", "planned");
 const MOVED = { ...OLD, starts_at: "2026-12-03T16:00:00Z", ends_at: "2026-12-03T17:00:00Z", moved: true };
@@ -242,7 +246,7 @@ describe("K-06: when the read completes, the screen shows the new time without a
       },
       read: () => {
         requested = true;
-        return Promise.resolve({ status: 200, body: { started: true } });
+        return Promise.resolve(STARTED);
       },
       visits: () => ({ status: 200, body: { items: [applied ? MOVED : OLD] } }),
     });
@@ -283,7 +287,7 @@ describe("K-06: when the read completes, the screen shows the new time without a
       },
       read: () => {
         requested = true;
-        return Promise.resolve({ status: 200, body: { started: true } });
+        return Promise.resolve(STARTED);
       },
       visits: () => ({ status: 200, body: { items: [applied ? MOVED : OLD] } }),
     });
@@ -296,7 +300,7 @@ describe("K-06: when the read completes, the screen shows the new time without a
   it("a read that never completes stops being awaited after a bounded number of status reads", async () => {
     const app = open("/wizyty", {
       status: linked(BEFORE),
-      read: { status: 200, body: { started: true } },
+      read: STARTED,
     });
 
     await screen.findByText(OLD_TIME);
@@ -316,9 +320,119 @@ describe("K-06: when the read completes, the screen shows the new time without a
   });
 });
 
+// R-02: `last_read_at` is the start instant of a completed poll, so only a poll that started at or
+// after `requested_at` is the read the page asked for; an earlier advance is someone else's poll.
+describe("R-02: the screen waits for the read it asked for, not for any completed poll", () => {
+  // `polls` are the `last_read_at` values the status reads answer after the request, the last one
+  // repeated; the visit read shows the moved visit once a value at or after `ready` was served.
+  function scripted(
+    read: CalendarReply,
+    polls: readonly string[],
+    ready: string,
+  ): ReturnType<typeof open> {
+    let requested = false;
+    let served = 0;
+    let applied = false;
+    return open("/wizyty", {
+      status: () => {
+        if (!requested) {
+          return Promise.resolve(linked(BEFORE));
+        }
+        const value = polls[Math.min(served, polls.length - 1)] ?? BEFORE;
+        served += 1;
+        if (value === ready) {
+          applied = true;
+        }
+        return Promise.resolve(linked(value));
+      },
+      read: () => {
+        requested = true;
+        return Promise.resolve(read);
+      },
+      visits: () => ({ status: 200, body: { items: [applied ? MOVED : OLD] } }),
+    });
+  }
+
+  async function requested(app: ReturnType<typeof open>): Promise<number> {
+    expect(await screen.findByText(OLD_TIME)).toBeVisible();
+    await waitFor(() => {
+      expect(readRequests(app.calls)).toHaveLength(1);
+    });
+    return visitReads(app.calls);
+  }
+
+  it("a poll that started before the request and completes after it does not end the wait", async () => {
+    const app = scripted(STARTED, [EARLIER_POLL, EARLIER_POLL, AFTER], AFTER);
+    const readsBefore = await requested(app);
+
+    await wait(2000);
+    await settle();
+    await wait(2000);
+    await settle();
+    expect(visitReads(app.calls)).toBe(readsBefore);
+    expect(screen.getByText(OLD_TIME)).toBeVisible();
+
+    await wait(2000);
+    expect(await screen.findByText(NEW_TIME)).toBeVisible();
+    expect(screen.queryByText(OLD_TIME)).toBeNull();
+  });
+
+  it("a poll that started exactly at requested_at is the requested read", async () => {
+    const app = scripted(STARTED, [REQUESTED], REQUESTED);
+    const readsBefore = await requested(app);
+
+    await wait(2000);
+    expect(await screen.findByText(NEW_TIME)).toBeVisible();
+    expect(visitReads(app.calls)).toBeGreaterThan(readsBefore);
+  });
+
+  // Instants with fractions: as text "…00Z" sorts after "…00.250Z" although it is earlier.
+  it("instants are compared, not their text: an earlier instant that sorts later is not the read", async () => {
+    const app = scripted(
+      { status: 200, body: { started: true, requested_at: "2026-12-03T12:00:00.250Z" } },
+      ["2026-12-03T12:00:00Z", "2026-12-03T12:00:01Z"],
+      "2026-12-03T12:00:01Z",
+    );
+    const readsBefore = await requested(app);
+
+    await wait(2000);
+    await settle();
+    expect(visitReads(app.calls)).toBe(readsBefore);
+
+    await wait(2000);
+    expect(await screen.findByText(NEW_TIME)).toBeVisible();
+  });
+
+  it("instants are compared, not their text: a later instant that sorts earlier is the read", async () => {
+    const app = scripted(STARTED, ["2026-12-03T12:00:00.100Z"], "2026-12-03T12:00:00.100Z");
+    await requested(app);
+
+    await wait(2000);
+    expect(await screen.findByText(NEW_TIME)).toBeVisible();
+  });
+
+  it("started: false with requested_at waits for the owner's standing read", async () => {
+    const app = scripted(
+      { status: 200, body: { started: false, requested_at: REQUESTED } },
+      [EARLIER_POLL, AFTER],
+      AFTER,
+    );
+    const readsBefore = await requested(app);
+
+    await wait(2000);
+    await settle();
+    expect(visitReads(app.calls)).toBe(readsBefore);
+
+    await wait(2000);
+    expect(await screen.findByText(NEW_TIME)).toBeVisible();
+    expect(screen.queryByText(OLD_TIME)).toBeNull();
+  });
+});
+
 describe("K-06: an answer that starts no read never breaks the screen", () => {
   it.each<[string, CalendarReply]>([
-    ["started: false (inside the 30 s, or no working link)", { status: 200, body: { started: false } }],
+    // Assumption A-06: no requested_at, no read to wait for.
+    ["started: false without requested_at (no working link)", { status: 200, body: { started: false } }],
     ["a 403", problem(403, "not permitted")],
     ["a 500", problem(500, "error")],
     ["a dropped connection", "network-error"],

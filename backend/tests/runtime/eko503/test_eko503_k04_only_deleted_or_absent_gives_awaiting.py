@@ -269,10 +269,13 @@ def test_eko503_k04_an_unconfirmed_create_is_never_read_directly(mirror: Mirror)
     found = record(mirror.pg, visit_id)
     assert found is not None and found["state"] == "pending"
     before = visit_row(mirror, visit_id)
+    # The link is due a poll, so the claim is judged at a poll that ran (QA's note, fix round).
+    mirror.clock.advance(minutes=2)
     mirror.calendar.forget()
 
     poll(mirror)
 
+    assert mirror.calendar.lists(), "no poll listed the calendar"
     assert mirror.calendar.direct_reads() == []
     assert visit_row(mirror, visit_id) == before
     assert state_of(rep, visit_id) == "planned"

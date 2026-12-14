@@ -7,8 +7,9 @@ a page (a page-open read the backend queued; at most one per owner in any 30 sec
 also the link check of EKO-5-01 (section 5): it starts with the refresh the check made; a refresh
 refused as an invalid grant makes the link "access lost" and deletes its token, a token the key in
 use cannot open makes it "access lost" and keeps it, and every other failure changes no link and
-no visit. Then it lists the live events carrying this environment's key, every page, and compares
-them with the owner's confirmed events:
+no visit. Then it lists the live events carrying this environment's key and ending after the
+poll's instant less one day, every page of that window, and compares them with the owner's
+confirmed events:
 
 - an event is the application's only when its identifier is the one stored for a visit of the
   calendar's own owner and it carries that visit's marker in this environment; any other listed
@@ -20,7 +21,8 @@ them with the owner's confirmed events:
   the visit cannot hold (all-day, or an end not after the start) is written back by an update job;
 - a confirmed event missing from the list is read directly: only an answer "deleted or absent"
   under the working link puts the visit into Awaiting decision; a live one is applied as listed and
-  rewritten once so that it carries the environment key; a failed read changes nothing.
+  rewritten once so that it carries the environment key, unless the change it held took the visit
+  out of Planned (its event ended outside the window); a failed read changes nothing.
 
 A successful poll sets the instant the link was last used successfully, the instant the link-status
 read reports. Polls of different links run side by side, so a link whose requests hang delays no
@@ -41,7 +43,7 @@ from app.core.crypto import SealBroken, Sealer
 from app.data.calendar_events import Applied, CalendarEventStore, TrackedEvent
 from app.data.calendar_links import CalendarLinkStore, WorkingLink
 from app.data.sessions import StorageUnavailable
-from app.domain.calendar_events import holdable, marker, provider_time_change
+from app.domain.calendar_events import LIST_WINDOW, holdable, marker, provider_time_change
 from app.domain.calendar_link import CHECK_INTERVAL, READ_LIMIT
 from app.domain.visits import VisitState, state_at
 from app.integrations.calendar import (
@@ -186,7 +188,9 @@ class CalendarPolls:
         try:
             self._provider.refresh(credential)
             tracked = self._events.read_owner_events(link.owner_subject)
-            listed = self._provider.list_events(credential, self._environment)
+            listed = self._provider.list_events(
+                credential, self._environment, ends_after=now - LIST_WINDOW
+            )
             return self._compare(credential, tracked, listed, now)
         except GrantRefused:
             logger.info("a link's grant was refused at its poll; access lost")
@@ -228,7 +232,12 @@ class CalendarPolls:
             if found.marker != self._marker(event):
                 continue
             # Applied before the rewrite is queued: that update's instant must not win.
-            applied += self._apply(event, found, now)
+            taken = self._apply(event, found, now)
+            applied += taken
+            if taken and found.ends_at <= now:
+                # Outside the list's window and no longer Planned: never compared again, so there
+                # is nothing to rewrite (the amendment of 2026-12-14, R-03).
+                continue
             self._rewrite_once(event, now)
         if applied or deleted:
             logger.info("a calendar poll applied %d changes and found %d deletions", applied,

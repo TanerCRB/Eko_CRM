@@ -29,7 +29,7 @@ import logging
 import re
 import urllib.parse
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from typing import Any
 
 import httpx
@@ -393,9 +393,15 @@ class GoogleCalendarProvider:
         body = answer.json() if answer.content else None
         return _event(body if isinstance(body, dict) else {}, event_id)
 
-    def list_events(self, credential: str, marker: str) -> list[ProviderEvent]:
+    def list_events(
+        self, credential: str, marker: str, *, ends_after: datetime
+    ) -> list[ProviderEvent]:
+        if ends_after.utcoffset() is None:
+            raise ValueError("an instant needs its offset")
         query = {
             "privateExtendedProperty": f"{ENVIRONMENT_PROPERTY}={marker}",
+            # Google's lower bound on an event's end, exclusive; RFC 3339 with an explicit offset.
+            "timeMin": ends_after.astimezone(UTC).isoformat(),
             "fields": LIST_FIELDS,
             "maxResults": str(LIST_PAGE_SIZE),
         }

@@ -9,15 +9,17 @@ synthetic.
 """
 
 import uuid
+from datetime import UTC, timedelta
 from typing import Any
 
 import pytest
 
-from tests.runtime.eko301.conftest import REP_A, REP_B
+from tests.runtime.eko301.conftest import MANAGER, REP_A, REP_B
 from tests.runtime.eko502.conftest import ENVIRONMENT, Mirror, edit, record
 from tests.runtime.eko503.conftest import (
     ENVIRONMENT_KEY,
     NEVER_LISTED,
+    During,
     awaiting,
     mirrored,
     naming,
@@ -171,6 +173,8 @@ def test_eko503_k01_wire_every_list_page_filters_on_the_environment_key(mirror: 
         end=wall("2026-12-03T16:00:00+01:00"),
     )  # fmt: skip
     mirror.calendar.forget()
+    # The window's lower bound: the poll's own instant less one day (amendment of 2026-12-14).
+    window = (mirror.clock.now() - timedelta(days=1)).astimezone(UTC).isoformat()
 
     poll(mirror)
 
@@ -179,6 +183,7 @@ def test_eko503_k01_wire_every_list_page_filters_on_the_environment_key(mirror: 
     assert [r.params.get("pageToken") for r in lists] == [None, ["1"], ["2"]]
     for request in lists:
         assert request.params["privateExtendedProperty"] == [f"{ENVIRONMENT_KEY}={ENVIRONMENT}"]
+        assert request.params.get("timeMin") == [window]
         [fields] = request.params["fields"]
         for absent in NEVER_LISTED:
             assert absent not in fields, (absent, fields)
@@ -272,3 +277,71 @@ def test_eko503_k01_edge_a_transfer_marked_visit_takes_no_google_change(mirror: 
     assert awaiting(mirror, visit_id) is False
     found = record(mirror.pg, visit_id)
     assert found is not None and found["state"] == "confirmed"
+
+
+ROWS_OF = {
+    "visit": "SELECT to_jsonb(t)::text FROM visit t WHERE id = %s",
+    "calendar_event": "SELECT to_jsonb(t)::text FROM calendar_event t WHERE visit_id = %s",
+    "visit_calendar_transfer":
+        "SELECT to_jsonb(t)::text FROM visit_calendar_transfer t WHERE visit_id = %s",
+}  # fmt: skip
+
+
+def rows_of(mirror: Mirror, visit_id: str) -> dict[str, list[str]]:
+    """The visit, its event record and its transfer mark, every column as text."""
+    return {
+        table: sorted(str(r[0]) for r in mirror.pg.rows(query, (visit_id,)))
+        for table, query in ROWS_OF.items()
+    }
+
+
+REASSIGNMENTS = {"a-to-b": (REP_B,), "a-to-b-to-a": (REP_B, REP_A)}
+
+
+@pytest.mark.parametrize("moves", sorted(REASSIGNMENTS))
+@pytest.mark.parametrize("change", ["move", "delete"])
+@pytest.mark.parametrize("path", ["poll", "job"])
+def test_eko503_k01_a_reassignment_between_the_read_and_the_write_takes_no_google_change(
+    mirror: Mirror, path: str, change: str, moves: str
+) -> None:
+    """The visit is A's when the poll or the update job reads; a manager moves its customer to B,
+    or to B and back to A (the mark stays, the owner equals the record's again), before the write.
+    A's calendar change never reaches the visit: the visit, its event record and its transfer
+    mark are byte-equal to what the reassignment left, and nothing is written to the calendar
+    (S-01 of the fix round; C43 as amended on 2026-12-14)."""
+    rep = linked(mirror)
+    mirror.login(REP_B, ["rep"])
+    manager = mirror.login(MANAGER, ["manager"])
+    visit_id, event_id = mirrored(mirror, rep)
+    if path == "job":
+        mirror.clock.advance(minutes=1)
+        edit(rep, visit_id, start=("2026-11-30", "12:00"), end=("2026-11-30", "13:00"))
+    later = mirror.clock.now() + timedelta(seconds=1)
+    if change == "move":
+        mirror.calendar.edit(GRANT_A, event_id, start=MOVED_START, end=MOVED_END, at=later)
+    else:
+        mirror.calendar.remove(GRANT_A, event_id)
+    [[customer_id]] = mirror.pg.rows("SELECT customer_id FROM visit WHERE id = %s", (visit_id,))
+    left: dict[str, dict[str, list[str]]] = {}
+
+    def reassign() -> None:
+        for target in REASSIGNMENTS[moves]:
+            response = manager.send(
+                "POST", "/api/customers/reassign",
+                json={"customer_ids": [str(customer_id)], "target": target},
+            )  # fmt: skip
+            assert response.status_code == 204, response.text[:300]
+        left["rows"] = rows_of(mirror, visit_id)
+        mirror.calendar.forget()
+
+    provider = mirror.app.state.calendar_provider
+    if path == "poll":
+        poll(mirror, During(provider, "list_events", reassign))
+    else:
+        mirror.run(During(provider, "read_event", reassign))
+
+    assert left, "the reassignment never ran"
+    assert left["rows"]["visit_calendar_transfer"], "no transfer mark"
+    assert rows_of(mirror, visit_id) == left["rows"]
+    assert awaiting(mirror, visit_id) is False
+    assert mirror.calendar.writes() == []

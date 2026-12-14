@@ -31,9 +31,13 @@ export interface LinkStatusRead {
   last_read_at?: string | null;
 }
 
-// The page-open read's answer: false inside the owner's 30 s limit or without a working link.
+// The page-open read's answer: `started` is false inside the owner's 30 s limit or without a
+// working link. `requested_at` is the instant of the read to wait for, this one or the owner's
+// standing one; only a completed read with `last_read_at` at or after it is that read (R-02).
+// Left out (or null) when there is none to wait for.
 export interface CalendarRead {
   started: boolean;
+  requested_at?: string | null;
 }
 
 export interface Unlinked {
@@ -52,7 +56,9 @@ const TRY_LATER = "try again later";
 type StatusResult =
   | { kind: "read"; status: LinkStatusRead["status"]; lastReadAt: string | null }
   | { kind: "failed" };
-type ReadRequestResult = { kind: "answered"; started: CalendarRead["started"] } | { kind: "failed" };
+type ReadRequestResult =
+  | { kind: "answered"; started: CalendarRead["started"]; requestedAt: string | null }
+  | { kind: "failed" };
 type Refusal = { kind: "refused" } | { kind: "tryLater" } | { kind: "unavailable" };
 type StartResult = { kind: "started"; url: string } | Refusal;
 type CompleteResult = { kind: "linked" } | Refusal;
@@ -116,11 +122,24 @@ export async function readLinkStatus(): Promise<StatusResult> {
 
 // The page-open read (EKO-5-03 K-06): asks the worker for an immediate read of the caller's own
 // calendar. The body is the empty object: the owner is the session's subject. `started` is false
-// inside the owner's 30 s limit or without a working link; neither fails the page.
+// inside the owner's 30 s limit or without a working link; neither fails the page. A started read
+// without its instant is outside the contract (A-07): there would be nothing to wait for.
 export async function requestCalendarRead(): Promise<ReadRequestResult> {
   const response = await apiRequest(READ_PATH, { method: "POST", body: {} });
-  const started = response.kind === "ok" && isRecord(response.body) ? response.body["started"] : undefined;
-  return typeof started === "boolean" ? { kind: "answered", started } : { kind: "failed" };
+  if (response.kind !== "ok" || !isRecord(response.body)) {
+    return { kind: "failed" };
+  }
+  const started = response.body["started"];
+  const requestedAt = response.body["requested_at"];
+  if (typeof started !== "boolean") {
+    return { kind: "failed" };
+  }
+  if (requestedAt === undefined || requestedAt === null) {
+    return started ? { kind: "failed" } : { kind: "answered", started, requestedAt: null };
+  }
+  return typeof requestedAt === "string" && isInstant(requestedAt)
+    ? { kind: "answered", started, requestedAt }
+    : { kind: "failed" };
 }
 
 export async function startLink(): Promise<StartResult> {

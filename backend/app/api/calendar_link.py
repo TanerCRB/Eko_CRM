@@ -99,11 +99,15 @@ class CalendarReadIn(RequestModel):
 
 class CalendarReadOut(BaseModel):
     """`started` is false when no read was started: the caller asked within the last 30 seconds,
-    from any session, or has no working link. Either way the page goes on."""
+    from any session, or has no working link. Either way the page goes on. `requested_at` is the
+    instant of the request standing for the caller, this one's or the earlier one's; the read
+    carrying it is done once the status read's `last_read_at` is at or after it. Absent without
+    a working link."""
 
     model_config = ConfigDict(extra="forbid")
 
     started: bool
+    requested_at: AwareDatetime | None = None
 
 
 class UnlinkOut(BaseModel):
@@ -218,13 +222,15 @@ def read_status(owner: Owner, query: NoParameters, store: Store) -> LinkStatusRe
     "/calendar-link/read",
     operation_id="calendar_link_read",
     response_model=CalendarReadOut,
+    response_model_exclude_none=True,
     responses=_REFUSALS,
 )
 def request_read(
     owner: Owner, query: NoParameters, body: CalendarReadIn, store: Store, clock: CurrentClock
 ) -> CalendarReadOut:
     """An immediate read of the caller's own calendar, by the worker; answered at once."""
-    return CalendarReadOut(started=service.request_read(store, clock, owner))
+    asked = service.request_read(store, clock, owner)
+    return CalendarReadOut(started=asked.started, requested_at=asked.requested_at)
 
 
 @router.delete(

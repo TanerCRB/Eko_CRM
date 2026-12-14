@@ -94,7 +94,12 @@ class FakeProvider:
         self.calls.append("read_event")
         return None
 
-    def list_events(self, credential: str, marker: str) -> "list[ProviderEvent]":
+    def list_events(
+        self, credential: str, marker: str, *, ends_after: datetime
+    ) -> "list[ProviderEvent]":
+        # Holds no events, so the window bound filters nothing; refused without an offset.
+        if ends_after.utcoffset() is None:
+            raise ValueError("an instant needs its offset")
         self.calls.append("list_events")
         return []
 

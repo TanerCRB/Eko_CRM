@@ -93,7 +93,9 @@ BY_OWNER_READS: dict[str, frozenset[str]] = {
     ),
 }  # fmt: skip
 # EKO-5-03 (Q-A7 A): the only listed functions that write an owned row, each by one visit's
-# identifier: the visit columns each may write, and the visit columns each may name.
+# identifier: the visit columns each may write, and the visit columns each may name. The owner
+# column is named only in the locked select's owner condition (amendment of 2026-12-14, S-01);
+# `NAMED_WRITES` never lets either write it.
 NAMED_WRITES: dict[str, frozenset[str]] = {
     "apply_provider_times": frozenset({"starts_at", "ends_at", "moved"}),
     "record_awaiting_decision": frozenset({"awaiting_decision"}),
@@ -101,7 +103,7 @@ NAMED_WRITES: dict[str, frozenset[str]] = {
 NAMED_WRITE_COLUMNS = frozenset(
     {
         "VisitRow.id", "VisitRow.cancelled", "VisitRow.awaiting_decision", "VisitRow.ends_at",
-        "VisitRow.starts_at", "VisitRow.moved",
+        "VisitRow.starts_at", "VisitRow.moved", "VisitRow.owner_subject",
     }
 )  # fmt: skip
 # The names a whole-table read's return annotation may hold: a count, or identifiers.

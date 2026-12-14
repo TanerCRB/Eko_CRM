@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 from app.core.clock import Clock
 from app.core.crypto import SealBroken, Sealer, digest, new_opaque, new_verifier, pkce_challenge
-from app.data.calendar_links import CalendarLinkStore, UnlinkStart
+from app.data.calendar_links import CalendarLinkStore, ReadRequest, UnlinkStart
 from app.data.sessions import StorageUnavailable
 from app.domain.calendar_link import (
     FIRST_RETRY,
@@ -179,10 +179,10 @@ def status_and_last_read(store: CalendarLinkStore, owner_subject: str) -> LinkRe
     return LinkRead(status_of(found.state), found.last_used_at)
 
 
-def request_read(store: CalendarLinkStore, clock: Clock, owner_subject: str) -> bool:
+def request_read(store: CalendarLinkStore, clock: Clock, owner_subject: str) -> ReadRequest:
     """A page-open read of the caller's own calendar, queued for the worker unless the caller has
     no working link or asked within the last 30 seconds, from any session (EKO-5-03, Q-A3 A).
-    Whether a read was started."""
+    Whether a read was started, and the instant of the request a completed read must reach."""
     return store.request_read(owner_subject, clock.now(), READ_LIMIT)
 
 

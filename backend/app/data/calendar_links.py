@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
 
-from sqlalchemy import Connection, Delete, delete, exists, func, insert, select, update
+from sqlalchemy import Connection, Delete, delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -79,6 +79,17 @@ class WorkingLink:
     credential: bytes
     # The last successful check, or the link instant before the first.
     checked_at: datetime
+
+
+@dataclass(frozen=True)
+class ReadRequest:
+    """A page-open read asked for: whether this request started it, and the instant of the
+    request standing for the owner, this one's or the earlier one inside the limit; None when the
+    owner has no working link. A poll that carries the request started at or after that instant,
+    and its completion is reported at its start, so the page waits for a report at or after it."""
+
+    started: bool
+    requested_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -301,11 +312,11 @@ class CalendarLinkStore:
 
     # The page-open read (EKO-5-03; the addendum draft, section 6, Q-A3 A) ---------------------
 
-    def request_read(self, owner_subject: str, now: datetime, within: timedelta) -> bool:
+    def request_read(self, owner_subject: str, now: datetime, within: timedelta) -> ReadRequest:
         """A read of the caller's own calendar asked for at `now`: queued for the worker unless
         the caller has no working link or asked within `within` already. One transaction, the
         link row locked first, so concurrent requests of one owner, from any session, are
-        decided one after the other. Whether a read was queued."""
+        decided one after the other."""
         with self._connection() as connection:
             link_id = connection.execute(
                 select(CalendarLinkRow.id)
@@ -318,19 +329,17 @@ class CalendarLinkStore:
             ).scalar_one_or_none()
             if link_id is None:
                 connection.commit()
-                return False
-            recent = connection.execute(
-                select(
-                    exists().where(
-                        BackgroundJobRow.kind == READ_CALENDAR,
-                        BackgroundJobRow.record_id == link_id,
-                        BackgroundJobRow.created_at > now - within,
-                    )
+                return ReadRequest(started=False, requested_at=None)
+            recent: datetime | None = connection.execute(
+                select(func.max(BackgroundJobRow.created_at)).where(
+                    BackgroundJobRow.kind == READ_CALENDAR,
+                    BackgroundJobRow.record_id == link_id,
+                    BackgroundJobRow.created_at > now - within,
                 )
             ).scalar_one()
-            if recent:
+            if recent is not None:
                 connection.commit()
-                return False
+                return ReadRequest(started=False, requested_at=recent)
             connection.execute(_delete_read_jobs(link_id))
             connection.execute(
                 insert(BackgroundJobRow).values(
@@ -343,7 +352,7 @@ class CalendarLinkStore:
                 )
             )
             connection.commit()
-        return True
+        return ReadRequest(started=True, requested_at=now)
 
     # The worker (no request) -------------------------------------------------------------------
 

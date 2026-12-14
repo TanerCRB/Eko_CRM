@@ -321,6 +321,10 @@ class VisitJobs:
                 return
             content = self._content_for(record, visit)
             self._store.update_sent(record.id, content.starts_at, content.ends_at)
+            # The record as stored now, so a read after a refused version compares against it.
+            record = replace(
+                record, sending_starts_at=content.starts_at, sending_ends_at=content.ends_at
+            )
             try:
                 version = self._provider.update_event(
                     credential, record.event_id, content, found.version
@@ -365,7 +369,10 @@ class VisitJobs:
             return True
         if not holdable(found.starts_at, found.ends_at, found.all_day):
             return False
-        seen = SyncSeen(record.synced_starts_at, record.synced_ends_at, record.written_updated_at)
+        seen = SyncSeen(
+            record.synced_starts_at, record.synced_ends_at, record.written_updated_at,
+            record.sending_starts_at, record.sending_ends_at,
+        )  # fmt: skip
         outcome = self._store.apply_provider_times(
             record.visit_id, record.id, found.starts_at, found.ends_at, found.updated_at, now, seen
         )

@@ -245,12 +245,15 @@ _PrimaryPhone = aliased(CustomerContactRow)
 @dataclass(frozen=True)
 class SyncSeen:
     """What a poll or a job compared a change made in the provider against: the record's last
-    synchronised times and the `updated` of the application's own last write. A write applying
-    the change goes ahead only while the record still holds them."""
+    synchronised times, the `updated` of the application's own last write and the times of an
+    update in flight. A write applying the change goes ahead only while the record still holds
+    them, so an update sent after the comparison read is never taken for the provider's change."""
 
     synced_starts_at: datetime | None
     synced_ends_at: datetime | None
     written_updated_at: datetime | None
+    sending_starts_at: datetime | None
+    sending_ends_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -276,7 +279,10 @@ class TrackedEvent:
 
     @property
     def seen(self) -> SyncSeen:
-        return SyncSeen(self.synced_starts_at, self.synced_ends_at, self.written_updated_at)
+        return SyncSeen(
+            self.synced_starts_at, self.synced_ends_at, self.written_updated_at,
+            self.sending_starts_at, self.sending_ends_at,
+        )  # fmt: skip
 
 
 class Applied(Enum):
@@ -492,8 +498,11 @@ class CalendarEventStore:
         the same transaction (R-11). Under the visit's row lock, and only while the visit is
         Planned at `now`, the record is confirmed and still holds `seen`, and no update of the
         record was committed at or after the provider's instant (ADR-0006 *Conflict rule*: the
-        later change wins, the application a tie)."""
+        later change wins, the application a tie). The visit must still be the record's owner's
+        and carry no transfer mark, judged under that lock, not when the poll or job read it."""
         with self._connection() as connection:
+            # Owner and transfer mark judged under this lock, not when the poll or job read them:
+            # a reassignment writes both on this row in one transaction (S-01).
             planned = connection.execute(
                 select(VisitRow.id)
                 .where(
@@ -501,6 +510,11 @@ class CalendarEventStore:
                     VisitRow.cancelled.is_(False),
                     VisitRow.awaiting_decision.is_(False),
                     VisitRow.ends_at > now,
+                    VisitRow.owner_subject
+                    == select(CalendarEventRow.owner_subject)
+                    .where(CalendarEventRow.id == record_id)
+                    .scalar_subquery(),
+                    not_(exists().where(VisitCalendarTransferRow.visit_id == VisitRow.id)),
                 )
                 .with_for_update()
             ).scalar_one_or_none()
@@ -509,6 +523,8 @@ class CalendarEventStore:
                     CalendarEventRow.synced_starts_at,
                     CalendarEventRow.synced_ends_at,
                     CalendarEventRow.written_updated_at,
+                    CalendarEventRow.sending_starts_at,
+                    CalendarEventRow.sending_ends_at,
                 )
                 .where(
                     CalendarEventRow.id == record_id,
@@ -555,9 +571,12 @@ class CalendarEventStore:
         """A deletion in the provider, confirmed by a read answered "deleted or absent": the visit
         Awaiting decision and its record "deleted", so it is neither compared nor read again, in
         one transaction under the visit's row lock, and only while the visit is Planned at `now`
-        and the record pending or confirmed (the EKO-5-03 addendum draft, sections 1 and 2).
-        Whether it was recorded."""
+        and the record pending or confirmed, and while the visit is still the record's owner's with
+        no transfer mark (the EKO-5-03 addendum draft, sections 1, 2 and 8). Whether it was
+        recorded."""
         with self._connection() as connection:
+            # Owner and transfer mark judged under this lock, not when the poll or job read them:
+            # a reassignment writes both on this row in one transaction (S-01).
             planned = connection.execute(
                 select(VisitRow.id)
                 .where(
@@ -565,6 +584,11 @@ class CalendarEventStore:
                     VisitRow.cancelled.is_(False),
                     VisitRow.awaiting_decision.is_(False),
                     VisitRow.ends_at > now,
+                    VisitRow.owner_subject
+                    == select(CalendarEventRow.owner_subject)
+                    .where(CalendarEventRow.id == record_id)
+                    .scalar_subquery(),
+                    not_(exists().where(VisitCalendarTransferRow.visit_id == VisitRow.id)),
                 )
                 .with_for_update()
             ).scalar_one_or_none()

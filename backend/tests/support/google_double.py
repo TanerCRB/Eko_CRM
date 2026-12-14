@@ -25,9 +25,11 @@ import threading
 import time
 import urllib.parse
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as wall_time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from zoneinfo import ZoneInfo
 
 CLIENT_ID = "synthetic-calendar-client-501.apps.invalid"
 CLIENT_SECRET = "synthetic-calendar-client-secret-501"
@@ -680,17 +682,45 @@ def _matches(stored: StoredEvent, filters: list[str]) -> bool:
     return True
 
 
+# An all-day event's end date is read at midnight in the application's zone (EKO-5-03, R-03).
+_DAY_ZONE = ZoneInfo("Europe/Warsaw")
+
+
+def _end_of(stored: StoredEvent) -> datetime | None:
+    """The stored event's end as an instant: a `dateTime` with its offset, or a `date` at
+    Warsaw midnight; None when it holds neither."""
+    end = stored.body.get("end")
+    if not isinstance(end, dict):
+        return None
+    if isinstance(end.get("dateTime"), str):
+        return datetime.fromisoformat(end["dateTime"])
+    if isinstance(end.get("date"), str):
+        return datetime.combine(date.fromisoformat(end["date"]), wall_time(), _DAY_ZONE)
+    return None
+
+
+def _ends_after(stored: StoredEvent, params: dict[str, list[str]]) -> bool:
+    """Google's `timeMin`: an event ending after the bound, exclusive; no bound lists every one."""
+    bound = params.get("timeMin")
+    if not bound:
+        return True
+    end = _end_of(stored)
+    return end is None or end > datetime.fromisoformat(bound[-1])
+
+
 def _list_answer(
     calendar: Calendar, events: dict[str, StoredEvent], params: dict[str, list[str]]
 ) -> dict[str, Any]:
     """One page of the grant's live events (the cancelled ones too with `showDeleted=true`), in
-    identifier order, filtered unless the calendar is leaky."""
+    identifier order, filtered on the private properties and on `timeMin` unless the calendar is
+    leaky."""
     shown_deleted = params.get("showDeleted", ["false"])[-1] == "true"
     filters = params.get("privateExtendedProperty", [])
     found = [
         (event_id, stored)
         for event_id, stored in sorted(events.items())
-        if (stored.live or shown_deleted) and (calendar.leaky or _matches(stored, filters))
+        if (stored.live or shown_deleted)
+        and (calendar.leaky or (_matches(stored, filters) and _ends_after(stored, params)))
     ]
     size = calendar.page_size
     raw_size = params.get("maxResults", [""])[-1]

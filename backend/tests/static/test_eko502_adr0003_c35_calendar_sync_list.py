@@ -261,12 +261,17 @@ def read_owner_events(self, owner_subject):
         CalendarEventRow.owner_subject == owner_subject
     )
 """
+# Each write's locked visit select holds the owner and transfer-mark condition of the amendment
+# of 2026-12-14 (S-01): the owner column is named there, never written or returned.
 WRITES_OK = """
 from app.data.models import VisitRow
 
 
-def apply_provider_times(self, visit_id, starts_at, ends_at):
-    select(VisitRow.id).where(VisitRow.id == visit_id, VisitRow.cancelled.is_(False))
+def apply_provider_times(self, visit_id, record_id, starts_at, ends_at):
+    select(VisitRow.id).where(VisitRow.id == visit_id, VisitRow.cancelled.is_(False),
+        VisitRow.owner_subject == select(CalendarEventRow.owner_subject).where(
+            CalendarEventRow.id == record_id).scalar_subquery(),
+        not_(exists().where(VisitCalendarTransferRow.visit_id == VisitRow.id)))
     connection.execute(
         update(VisitRow)
         .where(VisitRow.id == visit_id)
@@ -274,7 +279,11 @@ def apply_provider_times(self, visit_id, starts_at, ends_at):
     )
 
 
-def record_awaiting_decision(self, visit_id):
+def record_awaiting_decision(self, visit_id, record_id):
+    select(VisitRow.id).where(VisitRow.id == visit_id, VisitRow.awaiting_decision.is_(False),
+        VisitRow.owner_subject == select(CalendarEventRow.owner_subject).where(
+            CalendarEventRow.id == record_id).scalar_subquery(),
+        not_(exists().where(VisitCalendarTransferRow.visit_id == VisitRow.id)))
     connection.execute(
         update(VisitRow).where(VisitRow.id == visit_id).values(awaiting_decision=True)
     )
@@ -326,9 +335,13 @@ def test_c35_eko503_contrast_a_by_owner_read_outside_its_rules_fails(
          "record_awaiting_decision: `delete` writes an owned table"),
         ("        .where(VisitRow.id == visit_id)\n", "",
          "apply_provider_times: reads without a by-one-visit filter"),
+        (".values(awaiting_decision=True)", ".values(awaiting_decision=True, owner_subject='x')",
+         "record_awaiting_decision: writes VisitRow.owner_subject, beyond its columns"),
+        ("VisitRow.cancelled.is_(False),", "VisitRow.own_address.is_(None),",
+         "apply_provider_times: names VisitRow.own_address, outside the calendar-sync columns"),
     ],
     ids=["edit-beyond-columns", "awaiting-beyond-columns", "another-table", "a-delete",
-         "no-visit-filter"],
+         "no-visit-filter", "owner-written", "condition-beyond-columns"],
 )  # fmt: skip
 def test_c35_eko503_contrast_a_named_write_beyond_its_columns_fails(
     old: str, new: str, expected: str
@@ -337,6 +350,9 @@ def test_c35_eko503_contrast_a_named_write_beyond_its_columns_fails(
     assert source != WRITES_OK
     if expected.endswith("by-one-visit filter"):
         source = source.replace("select(VisitRow.id).where(VisitRow.id == visit_id, ", "select(")
+        # The owner condition compares the record's identifier with a parameter, itself a by-one
+        # filter; without that parameter only the removed visit filter could have held it.
+        source = source.replace("visit_id, record_id, starts_at", "visit_id, starts_at")
     found = oc.calendar_sync_problems(one_listed(OWNER_READ_OK + source), EKO503)
     assert f"{LISTED}:{expected}" in found, found
 

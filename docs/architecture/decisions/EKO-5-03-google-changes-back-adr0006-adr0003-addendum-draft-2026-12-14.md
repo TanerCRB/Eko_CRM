@@ -11,6 +11,10 @@ or ADR-0003-C56 or higher. The new controls are ADR-0006-C41..C43 and ADR-0003-C
 addendum takes these numbers first, they are renumbered by the order of appending and the
 substance is unchanged. -->
 
+**Amended 2026-12-14 after verification** (Security Auditor finding S-01, Reviewer finding R-03),
+for the human's approval at gate 2: see *Amendments of 2026-12-14*. The sections, addendum texts
+and control rows those amendments change carry an "Amended 2026-12-14" note at the place changed.
+
 ## Context
 
 EKO-5-03 (Issue #377) builds the Google-to-application half of ADR-0006 *Change detection*:
@@ -118,6 +122,10 @@ What they leave open:
   missing from the list and is read directly at each cycle until rewritten. The worker queues one
   update for each such event once (never a migration, as the addendum of 2026-12-07 did for visits
   planned before EKO-5-02). The update sends the values the application already holds.
+- **Amended 2026-12-14 (R-03):** "reads every page" reads "reads every page of the window": the
+  list also names a lower bound on the event's end, the poll's instant less one day, and an event
+  of a Planned visit outside it is read directly as a confirmed event missing from the list
+  (*Amendments of 2026-12-14*, *Amendment R-03*).
 
 ### 4. An all-day event is told apart in the neutral interface (ADR-0006 addendum of 2026-12-04, *Interface*; restates ADR-0006-C36; Q-A2 A)
 
@@ -128,6 +136,9 @@ What they leave open:
 - A listed or read event that is all-day, or whose end is not after its start, is "a Google change
   the visit cannot hold" (*What does not flow back*): for a Planned visit it is not applied, and
   the application's own values are written to the event once, conditional on the version read.
+- **Amended 2026-12-14 (R-03):** "`list_events` keeps its recorded signature" reads "`list_events`
+  ends with exactly one added parameter, required and keyword-only: the instant after which a
+  listed event ends"; ADR-0006-C36's restatement widens by that parameter (*Amendment R-03*).
 
 ### 5. Polling serves as the link check (ADR-0006 addendum of 2026-12-04, *The link check*; restates ADR-0006-C31; Q-7 A)
 
@@ -192,6 +203,10 @@ What they leave open:
   by no operation but a visit job's stop and a poll's exclusion of the visit, until EKO-5-06". A
   marked visit, or one whose event record names another owner, takes no Google change and counts
   nowhere.
+- **Amended 2026-12-14 (S-01):** the transfer-mark sentence reads "read by no operation but a
+  visit job's stop, a poll's exclusion of the visit and the condition of the two by-visit writes of
+  section 9, until EKO-5-06", and the exclusion is judged again by each of those writes under its
+  visit row lock, whoever calls it (a poll or an update job) (*Amendment S-01*).
 
 ### 9. The calendar-sync list gains one read and two writes (ADR-0003 addendum of 2026-12-07; restates ADR-0003-C35; Q-A7 A)
 
@@ -208,6 +223,11 @@ What they leave open:
   `OwnedBy` and `AllRecords` stay built only from a caller value.
 - The page-open read is added to the operations that need `rep` (ADR-0006 addendum of
   2026-12-04, *Who links*).
+- **Amended 2026-12-14 (S-01):** each of the two writes writes only while, judged on the visit row
+  it has locked, the visit's owner equals the owner its event record names and no transfer mark of
+  the visit exists. In that condition only, each may name the visit's owner column and the
+  transfer table; it writes neither and returns neither. The visit row is locked first, then the
+  event record (*Amendment S-01*).
 
 ### 10. The visit answer's state gains `awaiting_decision` (ADR-0004 addendum of 2026-10-29; a gate-1 acceptance, no text; Q-A5 A)
 
@@ -295,13 +315,18 @@ What they leave open:
 >   instants". Awaiting decision is a stored state of the visit; it outranks the clock, so it
 >   never becomes Held, and Cancelled outranks it.
 > - **The environment key.** Every create and update also writes a second private extended
->   property holding this environment's identifier alone. Polling's list filters on it, reads
->   every page and asks only for the read-back and paging fields; matching alone decides what is
->   the application's event. A confirmed event written before this date is rewritten once by an
->   update the worker queues, never by a migration.
+>   property holding this environment's identifier alone. Polling's list filters on it and on the
+>   event's end, after the poll's own instant less one day, reads every page of that window and
+>   asks only for the read-back and paging fields; matching alone decides what is the
+>   application's event. A confirmed event of a Planned visit outside the window is a confirmed
+>   event missing from the list (*Polling*) and is read directly; each such read ends in a
+>   deletion, a visit no longer Planned, or one write that brings the event into the window. A
+>   confirmed event written before this date is rewritten once by an update the worker queues,
+>   never by a migration.
 > - **All-day events.** `ProviderEvent` gains one field, appended last, telling an event whose
 >   start or end is a date without a time. Such an event, or one whose end is not after its start,
->   is a Google change the visit cannot hold.
+>   is a Google change the visit cannot hold. `list_events` gains one required keyword-only
+>   parameter, appended last: the instant after which a listed event ends.
 > - **Polling serves as the link check.** Each poll of a "linked" link starts with the refresh the
 >   check made and has the check's outcomes; a successful poll sets the instant the link was last
 >   used successfully. No refresh-only check runs.
@@ -328,8 +353,16 @@ What they leave open:
 >   deviation from *Events a restored database does not know*):** an orphan is neither imported,
 >   changed nor deleted at any poll and raises no notice.
 > - **The transfer mark** (addendum of 2026-12-03, as read by the addendum of 2026-12-07) is
->   "read by no operation but a visit job's stop and a poll's exclusion of the visit, until
->   EKO-5-06".
+>   "read by no operation but a visit job's stop, a poll's exclusion of the visit and the
+>   condition of the two by-visit writes of the ADR-0003 addendum of <acceptance date>, until
+>   EKO-5-06". A visit marked, or owned by another subject than its event record names, takes no
+>   Google change: judged at the poll's or the update job's read, and again by the write under the
+>   visit's row lock.
+>
+> **Amended at gate 2 of EKO-5-03 (<acceptance date>).** The human decided these after
+> verification (Security Auditor finding S-01, Reviewer finding R-03): the owner and the transfer
+> mark judged again under the visit's row lock, and the list bounded below by the event's end. They
+> narrow what is read and restate no further accepted text.
 >
 > **Restated controls ADR-0006-C31, C34, C36; new controls ADR-0006-C41..C43** (table below).
 > This narrows one accepted sentence, declares two interim deviations and restates three
@@ -356,13 +389,18 @@ What they leave open:
 > the record's last synchronised values, the other writing Awaiting decision with the record's
 > state `deleted`. The sentence "No function on the list writes an owned row" reads "No function
 > on the list writes an owned row, except the two writes of the addendum of <acceptance date>,
-> each writing only the columns it names". `OwnedBy` and `AllRecords` stay built only from a
-> caller value. The page-open read needs `rep` and is CRM-data class. ADR-0003-C35 is restated,
+> each writing only the columns it names". Each of the two writes writes only while, judged on the
+> visit row it has locked first (before the event record), the visit's owner equals the owner its
+> event record names and no transfer mark of the visit exists; in that condition only it may name
+> the visit's owner and the transfer table, and it writes and returns neither. `OwnedBy` and
+> `AllRecords` stay built only from a caller value. The page-open read needs `rep` and is CRM-data class. ADR-0003-C35 is restated,
 > and ADR-0003-C56 is added.
 >
 > **Why.** Applying a Google time change and recording a deletion in Google write the visit with
-> no caller. Restating an accepted rule and control is a declared deviation, following the
-> addendum of 2026-11-22. Approved by the human at gate 1 of EKO-5-03 on <acceptance date>; the
+> no caller. The owner and transfer-mark condition under the lock was added at gate 2 (Security
+> Auditor finding S-01): a reassignment committed between the worker's read and its write must not
+> let the previous owner's calendar change the new owner's visit. Restating an accepted rule and
+> control is a declared deviation, following the addendum of 2026-11-22. Approved by the human at gate 1 of EKO-5-03 on <acceptance date>; the
 > text is that of
 > [`EKO-5-03-google-changes-back-adr0006-adr0003-addendum-draft-2026-12-14.md`](EKO-5-03-google-changes-back-adr0006-adr0003-addendum-draft-2026-12-14.md).
 
@@ -372,12 +410,137 @@ What they leave open:
 |---|---|
 | ADR-0006-C31 (restated) | With the clock fixed, against the test double: each "linked" link gets a refresh and a filtered list of its calendar at least once in every 2 minutes; a refresh answered as an invalid grant makes the link "access lost", sets the instant it was lost and deletes the token; a server error, a rate limit and an unreachable double, at the refresh, the list or a direct read, change no link and no visit; "unlinked", "access lost", "held unused" and never-linked owners get no request; no status read sends a request to the double; a successful poll sets the instant the link was last used successfully. |
 | ADR-0006-C34 (restated) | Against the test double: an "already exists" answer for a live event carrying a foreign or no marker gives zero writes, the job ended, the visit flagged, every other visit column and the visit's notes and actions byte-equal, and no Awaiting decision; the same for a visit Held or Cancelled when its update job meets a Google time change or a deletion; a delete answered absent after a sent and unanswered create reads again at the next retry step and deletes an event that appears. |
-| ADR-0006-C36 (restated) | Event operations answered conflict, precondition failed, not found or gone, and a refusal that is neither a rate limit nor a project-level answer raise the four neutral outcomes; an event operation answered `403 accessNotConfigured` raises the outcome of an unavailable provider; a refresh and a revocation given the same answers raise what they raised at `3f9cead`; the signatures of `CalendarProvider` and its existing types equal those recorded from `3f9cead`, except that `ProviderEvent` ends with exactly one added field telling an all-day event; an all-day event listed or read raises no outcome and is returned with that field set. |
-| ADR-0006-C41 | Against the test double: every list request names the environment-key filter with this environment's identifier and a field selection without `summary`, `location`, `description`, attendees, creator or organiser, and reads every page; every create and update body holds the environment key; with the double returning events the filter excludes (unmarked, another environment's, a twin, another owner's), none is applied, changed or deleted; a confirmed event written without the key is rewritten once and then found by the list. |
+| ADR-0006-C36 (restated) | Event operations answered conflict, precondition failed, not found or gone, and a refusal that is neither a rate limit nor a project-level answer raise the four neutral outcomes; an event operation answered `403 accessNotConfigured` raises the outcome of an unavailable provider; a refresh and a revocation given the same answers raise what they raised at `3f9cead`; the signatures of `CalendarProvider` and its existing types equal those recorded from `3f9cead`, except that `ProviderEvent` ends with exactly one added field telling an all-day event and `list_events` ends with exactly one added parameter, required (no default) and keyword-only, the instant after which a listed event ends (amended 2026-12-14, R-03); an all-day event listed or read raises no outcome and is returned with that field set. |
+| ADR-0006-C41 | Against the test double, with the clock fixed: every list request, on every page, names the environment-key filter with this environment's identifier, the lower bound on the event's end equal to the fixed instant less one day, and a field selection without `summary`, `location`, `description`, attendees, creator or organiser, and every page of the window is read; every create and update body holds the environment key; with the double returning events the filter excludes (unmarked, another environment's, a twin, another owner's), none is applied, changed or deleted; a confirmed event written without the key is rewritten once and then found by the list; over three consecutive polls, an event of a Planned visit moved in the double to end two days before the instant is read directly exactly once, its change applied and no update sent for it, an event of a Planned visit inside the window is never read directly, and an event of a Held visit that ended three days before reaches no request (amended 2026-12-14, R-03). |
 | ADR-0006-C42 | Against the running backend and worker: the page-open request answers 403 to an account without `rep` and to an administrator-only account, with no request at the double and nothing stored; 422 to a body naming any field; from two sessions of one owner, two requests within 30 seconds, and two at the same instant, start one read, and a request at 30 seconds starts a second; rep B's request reads only with B's grant; an owner with no working link gets success and no request at the double; the answer holds no customer value and no event identifier. |
-| ADR-0006-C43 | Against the test double: a Held, a Cancelled and an Awaiting-decision visit changed in the double by a new time, an all-day value and a deletion are byte-equal afterwards and nothing reaches the double for them; the same visit with its end one second after "now" takes the change; an Awaiting-decision visit whose end has passed reports Awaiting decision, not Held; after `alembic upgrade head` `visit.awaiting_decision` is `NOT NULL` with the constant default `false`. |
-| ADR-0003-C35 (restated) | As restated by the addendum of 2026-12-07, with: the calendar-sync list in the check holds exactly `read_sync_visit`, `end_stopped_jobs`, `queue_unmirrored_visits` and the three functions of the addendum of <acceptance date>, and equals the list held in the test; a calendar-sync function that writes an owned row fails unless it is one of the two named writes, and either of them writing a column beyond those it names fails; the by-owner read returning a customer column fails; a function of the list imported by a module under `backend/app/api/` or `backend/app/auth/` or by a request-reached service fails. |
+| ADR-0006-C43 | Against the test double: a Held, a Cancelled and an Awaiting-decision visit changed in the double by a new time, an all-day value and a deletion are byte-equal afterwards and nothing reaches the double for them; the same visit with its end one second after "now" takes the change; an Awaiting-decision visit whose end has passed reports Awaiting decision, not Held; after `alembic upgrade head` `visit.awaiting_decision` is `NOT NULL` with the constant default `false`; a Planned visit reassigned to another owner after the poll's (and, separately, the update job's) read and before its write, and a Planned visit carrying a transfer mark while its owner equals its record's owner again (A to B to A), each given a Google time change and a deletion, are byte-equal afterwards together with their event record and transfer mark, and nothing reaches the double for them (amended 2026-12-14, S-01). |
+| ADR-0003-C35 (restated) | As restated by the addendum of 2026-12-07, with: the calendar-sync list in the check holds exactly `read_sync_visit`, `end_stopped_jobs`, `queue_unmirrored_visits` and the three functions of the addendum of <acceptance date>, and equals the list held in the test; a calendar-sync function that writes an owned row fails unless it is one of the two named writes, and either of them writing a column beyond those it names fails (writing the visit's `owner_subject` included); either of them naming an owned column other than the visit's `id`, `cancelled`, `awaiting_decision`, `starts_at`, `ends_at`, `moved` and `owner_subject` fails, `owner_subject` being allowed to be named and never written (amended 2026-12-14, S-01); the by-owner read returning a customer column fails; a function of the list imported by a module under `backend/app/api/` or `backend/app/auth/` or by a request-reached service fails. |
 | ADR-0003-C56 | Static and runtime: the page-open route uses the access-first route class, requires `rep`, takes the owner from the session only, and is reached by no other route; a planted route without the `rep` requirement fails. |
+
+## Amendments of 2026-12-14
+
+Two findings of this task's verification, each decided by the human on 2026-12-14 and approved
+with the code at gate 2. Each is recorded here in full; the places it changes above carry an
+"Amended 2026-12-14" note, and nothing above was changed without one.
+
+### Amendment S-01 — the two by-visit writes judge the owner and the transfer mark under the lock (Security Auditor finding S-01, medium; human decision A)
+
+**What section 9 left open.** Section 8 excludes from Google changes a visit carrying a transfer
+mark or owned by another subject than its event record names, but the exclusion was judged only
+at the read: the poll's by-owner read and the update job's read of the record. The two by-visit
+writes checked under the visit's row lock only that the visit is Planned. A reassignment
+committed between the read and the write let the previous owner's calendar change the new
+owner's visit (its times and Moved, or Awaiting decision).
+
+**Rule.**
+
+- Each of the two writes (the time change and Awaiting decision of section 9), whoever calls it —
+  a poll, or an update job applying a Google change or a deletion it found at its read — writes
+  only while, judged on the visit row it has locked: the visit is Planned (unchanged), the visit's
+  owner equals the owner its event record names, and no transfer mark of the visit exists.
+  Otherwise it writes nothing, to the visit or the record, and reports that nothing was applied.
+- **Lock order:** the visit row first, then the event record, as a visit change locks (the visit
+  row by its own write, then its records in identifier order when it queues their jobs). The
+  record's owner is read by the record identifier the caller holds and the transfer mark is tested
+  for existence; neither takes a lock. A reassignment writes the visit's owner and inserts the mark
+  in one transaction and locks no event record, so no cycle arises.
+- **Why the owner comparison closes the gap:** it is evaluated on the locked row version, so a
+  reassignment committed while the write waits for the lock is seen. The mark test covers a
+  visit moved A to B to A, whose owner equals its record's again while the mark stays.
+- **What each write may name, in that condition only:** the visit's `owner_subject`, compared for
+  equality with its own event record's owner; and the transfer table, through its visit identifier
+  compared with the visit's `id`. **What it writes:** unchanged — `starts_at`, `ends_at` and
+  `moved` for the time change, `awaiting_decision` for the deletion, each with its record columns
+  as before. Neither writes `owner_subject` or the transfer table, and neither returns either: the
+  outcome only.
+- **Why this widens nothing across owners:** both values compared belong to the one visit named by
+  the caller and to that visit's own event record; no other owner's row is read; what the write
+  learns is only whether it may write; no visibility scope is built (`OwnedBy` and `AllRecords`
+  stay built only from a caller value).
+- The transfer-mark sentence of section 8 reads as amended there.
+
+**Static check (ADR-0003-C35 as restated).** In `backend/tests/support/ownership_checks.py`,
+`NAMED_WRITE_COLUMNS` (the owned columns the two writes may name) gains `"VisitRow.owner_subject"`;
+`NAMED_WRITES` (the columns each writes) is unchanged, so either write naming `owner_subject` in
+its `values(...)` still fails as "writes VisitRow.owner_subject, beyond its columns". The transfer
+table needs no allowance: the check collects only `<owned model>.<column>` names, and
+`VisitCalendarTransferRow` is not in `OWNED_MODELS`, so the mark test contributes only
+`VisitRow.id`, already allowed. For the same reason the C35 check does not see a write to the
+transfer table; that the writes leave the mark unchanged is held by ADR-0006-C43 as amended.
+
+### Amendment R-03 — the poll's list reads a window, not the calendar's history (Reviewer finding R-03, low; human decision: fixed in this task)
+
+**What section 3 left open.** "Reads every page" set no lower bound, so each poll read every event
+carrying the environment key that the owner's calendar ever held, Held visits' included, which no
+poll compares. The pages grow with the calendar's history; past the adapter's page limit (200
+pages of 250 events) every poll of that link fails as unavailable, and the link is never again
+recorded as last used successfully.
+
+**Rule.**
+
+- The list names a lower bound on the event's end: **the poll's instant less one day**. The
+  instant is the one the poll judges Planned by — the worker's injected clock, the page-open read
+  included — never the adapter's own clock or the wall clock. It is passed through the neutral
+  interface as an aware instant and sent to Google as `timeMin`, RFC 3339 with an explicit offset,
+  with the same value on every page; Google returns the events whose end is after it. There is no
+  upper bound. Every page of the window is read; the page limit stays as the failsafe.
+- **Why nothing is lost:** only a Planned visit takes a change, a Planned visit ends after the
+  poll's instant, and its event ends where the visit was last synchronised. A tracked event of a
+  Planned visit is therefore outside the window only when (a) it was changed in Google to end a day
+  or more before the instant, (b) it was deleted, (c) it was written before the environment key,
+  or (d) the application's own change to it is still queued from before the window. Each is a
+  confirmed event missing from the list and is read directly (ADR-0006 *Polling*, unchanged).
+- **No event is read directly at every poll.** Each direct read ends in one of: a deletion
+  confirmed (the record leaves `confirmed`, never read again); a change applied that takes the
+  visit out of Planned (never compared again, and **not rewritten**); a time the visit cannot hold
+  (the write-back of section 4, which puts the event back at the application's times, inside the
+  window); or a live event carrying the visit's marker that leaves the visit Planned, which
+  queues the one rewrite of section 3 (once per record per worker process; not queued while
+  another job of the record is left, that job rewriting the event itself). Once that write lands
+  the event is in the window and listed. Residual, accepted: a record whose left job ends with
+  nothing written is read directly at each poll until the worker restarts — one read every
+  2 minutes, no write.
+- **Held, Cancelled and Awaiting-decision visits:** no change in behaviour. Their events ending
+  before the window are no longer listed, so less of the staff member's calendar is read; those
+  inside it are listed and skipped as before.
+- **Conflict rule and ADR-0006:** unchanged. A listed and a directly read event go through the same
+  comparison: the later change wins, a tie goes to the application.
+
+**Effects.**
+
+- **A-13** (direct reads) is relied on as before, for the same events plus cases (a) and (d), each
+  read once.
+- **A-14** (quota): still one list request per owner every 2 minutes, now holding the events that
+  end within the last day or later rather than a history that only grows; extra direct reads only
+  for events moved back past the window, once each. The cost falls.
+- **A-9** is unchanged. `timeMin`'s meaning (the event's end, exclusive, RFC 3339 with an offset)
+  is from Google's `events.list` reference and has not been observed on a real account; the
+  real-account record of this task (Definition of done line 11) includes one list with the window.
+- **Time zone and clock:** an instant less 24 hours, with no calendar-day arithmetic, so no
+  daylight-saving edge; a skew between the backend's and Google's clocks below a day changes
+  nothing. An all-day event's end is its exclusive end date in the calendar's time zone; one
+  moved two days back or more is read directly once, found all-day and written back.
+- **Interface:** `CalendarProvider.list_events` ends with one added parameter, required and
+  keyword-only, naming the instant after which a listed event ends; a naive instant is a
+  programming error. It has no default, so no caller can list the whole history by leaving it out.
+  ADR-0006-C36's restatement widens by that parameter (section 4, as amended).
+- **ADR-0006-C41 / the K-01 wire test:** every list request, on every page, names the bound equal
+  to the fixed clock less one day.
+
+**Scope.** Within the gate-1 deviation. ADR-0006's accepted text is unchanged and already covers
+an event outside the window ("A confirmed event missing from the list is read directly by its
+identifier"); ADR-0005 is not touched (strictly less is read). Only this draft's own restatement of
+ADR-0006-C36 and its new ADR-0006-C41 change, approved with this amendment at gate 2. No new
+resolving question.
+
+**Options considered.**
+
+| Option | Cost | Closes off |
+|---|---|---|
+| **A. The poll's instant less one day, from the injected clock** (chosen) | One parameter on `list_events` (C36 restatement widened); events moved back more than a day are read directly, once each. | Nothing. |
+| B. The start of the Warsaw day of the owner's oldest Planned linked visit | A bound that depends on data and on calendar-day arithmetic (daylight saving); undefined for an owner with no Planned visit; an event whose application change is queued from an earlier day falls outside anyway. No gain in safety over A. | Nothing; more to test. |
+| C. The poll's instant itself, no margin | Every event a rep shortens or moves to earlier the same day falls to a direct read; a clock skew between the backend and Google decides edge cases. | Nothing. |
+| D. Incremental reading (`updatedMin` or a sync token) | A per-link instant or token stored, on the link row (against *Token storage*'s list) or in a new column; Google refuses a sync token together with `privateExtendedProperty` and `timeMin`, so it means listing the whole calendar (Q-A1 B, an ADR-0005 addendum). | Q-A1 A's filter. |
 
 ## Open questions for gate 1
 

@@ -7,6 +7,7 @@ read-back and paging fields, follows every page, and a list answered 404 is a fa
 """
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -17,6 +18,8 @@ from tests.support import google_double as gd
 GRANT = "rt-503-adapter"
 ENVIRONMENT = "eko503-unit"
 EVENT_ID = "abcdefghij0123456789v0503"
+# A window bound before every planted event's end (the list's `ends_after`, R-03).
+BEFORE = datetime(2026, 11, 1, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -72,7 +75,7 @@ def test_eko503_k02_the_all_day_field_on_a_listed_and_a_read_event(
     double.calendar.plant(GRANT, EVENT_ID, marked(start, end))
     provider = adapter(double)
 
-    [listed] = provider.list_events(GRANT, ENVIRONMENT)
+    [listed] = provider.list_events(GRANT, ENVIRONMENT, ends_after=BEFORE)
     read = provider.read_event(GRANT, EVENT_ID)
 
     assert read is not None
@@ -95,7 +98,7 @@ def test_eko503_k01_the_list_filters_asks_for_read_back_fields_and_follows_every
     })  # fmt: skip
     double.calendar.page_size = 2
 
-    found = adapter(double).list_events(GRANT, ENVIRONMENT)
+    found = adapter(double).list_events(GRANT, ENVIRONMENT, ends_after=BEFORE)
 
     assert sorted(e.event_id for e in found) == [f"{EVENT_ID[:-1]}{n}" for n in range(3)]
     lists = double.calendar.lists()
@@ -115,7 +118,7 @@ def test_eko503_k04_a_failed_list_is_unavailable_not_empty(double: gd.Double, mo
 
     double.calendar.modes["list"] = mode
     with pytest.raises(ProviderUnavailable):
-        adapter(double).list_events(GRANT, ENVIRONMENT)
+        adapter(double).list_events(GRANT, ENVIRONMENT, ends_after=BEFORE)
 
 
 def test_eko503_k01_every_create_and_update_body_holds_the_environment_key(

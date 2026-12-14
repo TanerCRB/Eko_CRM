@@ -131,6 +131,34 @@ def test_eko503_k03_the_applications_own_write_is_never_taken_for_a_google_chang
     assert at_google(mirror, event_id) == wall("2026-11-30T13:00:00+01:00")
 
 
+def test_eko503_k03_an_own_write_sent_while_the_poll_lists_is_never_taken_for_a_google_change(
+    mirror: Mirror,
+) -> None:
+    """The poll reads the records before the first job sends its update; that update reaches the
+    calendar, its answer lost and stamped later than a second application change committed while
+    it was in flight, before the poll's list answers (R-01 of the fix round)."""
+    rep = linked(mirror)
+    visit_id, event_id = mirrored(mirror, rep)
+    mirror.clock.advance(minutes=1)
+    mirror.calendar.script["patch"] = [gd.STORE_AND_DROP]
+    mirror.calendar.stamps = [mirror.clock.now() + timedelta(minutes=5)]
+    edit(rep, visit_id, start=("2026-11-30", "12:00"), end=("2026-11-30", "13:00"))
+
+    def first_job_then_second_edit() -> None:
+        mirror.run()
+        mirror.clock.advance(minutes=1)
+        edit(rep, visit_id, start=("2026-11-30", "13:00"), end=("2026-11-30", "14:00"))
+
+    provider = mirror.app.state.calendar_provider
+    poll(mirror, During(provider, "list_events", first_job_then_second_edit, before=True))
+    mirror.clock.advance(minutes=2)
+    mirror.run()
+
+    assert starts_utc(mirror, visit_id) == "2026-11-30T12:00:00+00:00"
+    assert at_google(mirror, event_id) == wall("2026-11-30T13:00:00+01:00")
+    assert jobs_of(mirror.pg, visit_id) == []
+
+
 def test_eko503_k03_contrast_a_genuine_google_change_at_the_same_instant_wins(
     mirror: Mirror,
 ) -> None:
