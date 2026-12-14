@@ -215,3 +215,8 @@ Accepted at gate 2 of EKO-5-08 in [PR #368](https://github.com/TanerCRB/Eko_CRM/
 
 - Exception EKO-5-08/M-EKO-5-08-15 — owner: @TanerCRB — reason: equivalent mutation in reachable states; removing the `next_job due_at < now` guard in `_end_job` sets a visit's next job to `now`, but that job is never due in the future when its head ends, so nothing observable changes; accepted at gate 2 on 2026-12-12 following EKO-3-13/M07a — blocks again: 2027-03-11
 - Exception EKO-5-08/M-EKO-5-08-24 — owner: @TanerCRB — reason: equivalent mutation; turning the OVERDUE boundary `<` into `<=` sets a job due exactly at `now` to `now`, which leaves it unchanged; accepted at gate 2 on 2026-12-12 following EKO-3-13/M07a — blocks again: 2027-03-11
+
+Accepted at gate 2 of EKO-1-44 in [PR #382](https://github.com/TanerCRB/Eko_CRM/pull/382) (both weakening findings decided by the human on 2026-12-12 at the developer checkpoint `5c4d8e1`, recorded on #362; the owner and the `blocks again` date confirmed at gate 2 on 2026-12-13); copied verbatim from the PR's *Recorded exceptions*:
+
+- Exception EKO-1-44/weakening-1 — owner: @TanerCRB — reason: `# type: ignore[arg-type]` in `backend/tests/static/test_eko144_k05_suite_settings.py` (line 385 at the checkpoint, line 500 at head), where the new K-05 guard test passes `None` on purpose to exercise the missing-file case; it sits in a test added by this task and suppresses nothing in an existing test or in production code — blocks again: 2027-05-13
+- Exception EKO-1-44/weakening-2 — owner: @TanerCRB — reason: `docs/evidence/EKO-1-44/2026-12-11.md:437` is a prose row of the evidence document that lists the suppression words that were searched for and not found; it is documentation, not code — blocks again: 2027-05-13
