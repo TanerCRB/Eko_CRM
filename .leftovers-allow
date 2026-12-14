@@ -82,3 +82,6 @@ docs/architecture/decisions/EKO-5-07-access-not-configured-adr0006-addendum-draf
 # EKO-5-08: the ADR-0006 visit-job fairness addendum keeps "draft" in its name deliberately -
 # the path is quoted in the gate-1 decision Q-A1 on #354 (human, 2026-12-10); same convention as EKO-5-07.
 docs/architecture/decisions/EKO-5-08-visit-job-fairness-adr0006-addendum-draft-2026-12-10.md
+# EKO-5-03: the ADR-0006/ADR-0003 google-changes-back addendum keeps "draft" in its name deliberately -
+# the path is quoted in the gate-1 decision on #377 (human, 2026-12-14); same convention as EKO-5-08.
+docs/architecture/decisions/EKO-5-03-google-changes-back-adr0006-adr0003-addendum-draft-2026-12-14.md
