@@ -152,6 +152,11 @@ CHECKED: tuple[Pair, ...] = (
     Pair(CALENDAR_LINK, "LinkStart", "LinkStartOut", RESPONSE),
     Pair(CALENDAR_LINK, "LinkState", "LinkStatusOut", RESPONSE),
     Pair(CALENDAR_LINK, "Unlinked", "UnlinkOut", RESPONSE),
+    # EKO-5-03 (Issue #377, Q-A3 A, Q-A4 A): the status read's answer with the instant of the last
+    # completed read (the completion keeps `LinkStatusOut`), and the page-open read's answer; the
+    # page-open request sends an empty object, so it has no request type.
+    Pair(CALENDAR_LINK, "LinkStatusRead", "LinkStatusReadOut", RESPONSE),
+    Pair(CALENDAR_LINK, "CalendarRead", "CalendarReadOut", RESPONSE),
 )
 
 # K-03: exported types with no schema behind them, keyed by file and name. Adding one is an edit

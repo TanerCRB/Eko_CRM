@@ -114,8 +114,9 @@ def test_k05_no_column_of_the_visit_table_holds_a_state(crm: Crm) -> None:
         )
     ]
     assert columns, "no visit table: the check would pass vacuously"
-    # EKO-4-02 (revision 0011) adds the stored Moved flag and Cancelled fact, and nothing else.
-    assert tuple(columns) == VISIT_COLUMNS
+    # EKO-4-02 (revision 0011) adds the stored Moved flag and Cancelled fact; EKO-5-03 (revision
+    # 0017, Q-A8 A) the stored Awaiting-decision state, never Planned or Held; nothing else.
+    assert tuple(columns) == (*VISIT_COLUMNS, "awaiting_decision")
     assert state_columns(columns) == []
     # Contrast (EKO-4-02 K-06): a planted Planned or Held column is still found, while the new
     # Cancelled fact and Moved flag alone pass.

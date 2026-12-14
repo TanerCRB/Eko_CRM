@@ -6,6 +6,7 @@ or events; no event without this visit's marker. The signature half is
 stub and the Google test double; every value is synthetic.
 """
 
+import json
 from typing import Any
 
 import pytest
@@ -76,7 +77,16 @@ def test_eko502_k06_tables_byte_equal_except_flag_and_jobs(mirror: Mirror) -> No
         mirror.run()
         mirror.clock.advance(minutes=1)
     after = snapshot(mirror.pg, without=WORKER_TABLES)
-    assert after == before
+    # Rewritten by EKO-5-03 (Definition of done line 10; ADR-0006-C34 restated): the event deleted
+    # in Google puts its Planned visit into Awaiting decision, a change of that one column; every
+    # other row is byte-equal.
+    deleted_in_google = [
+        json.dumps({**json.loads(row), "awaiting_decision": True}, separators=(", ", ": "))
+        if json.loads(row)["id"] == visits[2]
+        else row
+        for row in before["visit"]
+    ]
+    assert after == {**before, "visit": sorted(deleted_in_google)}
     assert any(flag(rep, v) for v in visits), "the failure paths were reached"
 
 

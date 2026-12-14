@@ -13,12 +13,17 @@ stored only sealed under the token key, bound to its owner's subject. A status r
 to the provider. An unlink revokes the grant and removes the link once the provider confirms or
 answers that the grant is gone; an unconfirmed revocation is left to the worker's retry job
 (`app.services.calendar_link_jobs`), and the kept credential is used for nothing else.
+
+Since EKO-5-03 the owner asks for a page-open read of their own calendar (the EKO-5-03 addendum
+draft, section 6): it is queued for the worker, which polls the calendar; nothing here calls the
+provider for it. The status read also reports the instant of the owner's last completed read.
 """
 
 import hashlib
 import hmac
 import logging
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from app.core.clock import Clock
 from app.core.crypto import SealBroken, Sealer, digest, new_opaque, new_verifier, pkce_challenge
@@ -26,6 +31,7 @@ from app.data.calendar_links import CalendarLinkStore, UnlinkStart
 from app.data.sessions import StorageUnavailable
 from app.domain.calendar_link import (
     FIRST_RETRY,
+    READ_LIMIT,
     LinkRefused,
     LinkState,
     LinkStatus,
@@ -154,6 +160,30 @@ def status(store: CalendarLinkStore, owner_subject: str) -> LinkStatus:
     """The caller's own status, from the database only: no request reaches the provider."""
     found = store.find(owner_subject)
     return status_of(None if found is None else found.state)
+
+
+@dataclass(frozen=True)
+class LinkRead:
+    """The caller's own status and the instant its last poll completed, None before the first."""
+
+    status: LinkStatus
+    last_read_at: datetime | None
+
+
+def status_and_last_read(store: CalendarLinkStore, owner_subject: str) -> LinkRead:
+    """The caller's own status and the instant of its last completed read (EKO-5-03, Q-A4 A), from
+    the database only: no request reaches the provider."""
+    found = store.find(owner_subject)
+    if found is None:
+        return LinkRead(status_of(None), None)
+    return LinkRead(status_of(found.state), found.last_used_at)
+
+
+def request_read(store: CalendarLinkStore, clock: Clock, owner_subject: str) -> bool:
+    """A page-open read of the caller's own calendar, queued for the worker unless the caller has
+    no working link or asked within the last 30 seconds, from any session (EKO-5-03, Q-A3 A).
+    Whether a read was started."""
+    return store.request_read(owner_subject, clock.now(), READ_LIMIT)
 
 
 def unlink(

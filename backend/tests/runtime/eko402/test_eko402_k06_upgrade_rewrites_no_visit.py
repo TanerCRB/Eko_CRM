@@ -52,7 +52,8 @@ INSERT = (
     "VALUES (%s, %s, %s, %s, %s, %s)"
 )
 ROWS_AS_AT_0010 = (
-    "SELECT id::text, (to_jsonb(v) - 'moved' - 'cancelled')::text FROM visit v ORDER BY id"
+    "SELECT id::text, (to_jsonb(v) - 'moved' - 'cancelled' - 'awaiting_decision')::text "
+    "FROM visit v ORDER BY id"
 )
 NEW_COLUMNS = "SELECT id::text, moved, cancelled FROM visit ORDER BY id"
 
@@ -97,7 +98,7 @@ def upgraded(pg: Postgres, tmp_path: Path) -> tuple[str, dict[str, str], list[tu
     before = rows_of(pg, SIDE, "SELECT id::text, to_jsonb(v)::text FROM visit v ORDER BY id")
     code, output = run_migrate(pg, SIDE)
     assert code == 0, output[-2000:]
-    assert versions(pg, SIDE) == ["0016"]
+    assert versions(pg, SIDE) == ["0017"]
     return customer_id, planted, before
 
 

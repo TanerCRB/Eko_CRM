@@ -171,9 +171,11 @@ GOOGLE_SIDE = {
 
 
 @pytest.mark.parametrize("case", sorted(GOOGLE_SIDE))
-def test_eko502_k01_update_stops_on_google_change_gone_or_refused(
-    mirror: Mirror, case: str
-) -> None:
+def test_eko502_k01_update_meets_google_change_gone_or_refused(mirror: Mirror, case: str) -> None:
+    """Rewritten by EKO-5-03 (Definition of done line 10; ADR-0006-C34 restated): the interim
+    "ends unsent" answers are lifted for a Planned visit. A Google time change earlier than the
+    application's edit loses to it (*Conflict rule*); a cancelled or absent event puts the visit
+    into Awaiting decision; a refused version goes back to the read."""
     rep_a, _ = two_linked_reps(mirror)
     _, visit_id = planned_and_mirrored(mirror, rep_a)
     found = record(mirror.pg, visit_id)
@@ -199,19 +201,23 @@ def test_eko502_k01_update_stops_on_google_change_gone_or_refused(
 
     mirror.run()
 
-    if kind == "race":
-        # The refused write wrote nothing: only the double's own change moved the event.
-        stored = mirror.calendar.of(GRANT_A)[event_id]
-        assert stored.body["start"]["dateTime"].startswith("2026-11-30T10:00")
+    assert jobs_of(mirror.pg, visit_id) == []
+    stored = mirror.calendar.of(GRANT_A).get(event_id)
+    if kind in ("time", "race"):
+        # The application's later edit is written; a refused version was read again first.
+        assert stored is not None
+        assert stored.body["start"]["dateTime"].startswith("2026-11-30T12:00")
+        expected = ["get", "patch"] if kind == "time" else ["get", "patch", "get", "patch"]
+        assert [r.operation for r in mirror.calendar.all()] == expected
+        assert stored_flag(mirror.pg, visit_id) is False
+        assert visit_row(mirror, visit_id) == visit_before
+        state = "planned"
     else:
         assert mirror.calendar.snapshot(GRANT_A) == at_google
         assert [r.operation for r in mirror.calendar.all()] == ["get"]
-    assert jobs_of(mirror.pg, visit_id) == []
-    assert stored_flag(mirror.pg, visit_id) is True
-    assert flag(rep_a, visit_id) is True
-    assert visit_row(mirror, visit_id) == visit_before
+        state = "awaiting_decision"
     shown = read(rep_a, visit_id)
-    assert (shown["state"], shown["moved"]) == ("planned", True)
+    assert (shown["state"], shown["moved"]) == (state, True)
 
 
 def test_eko502_k01_contrast_a_colour_change_in_google_lets_the_update_through(

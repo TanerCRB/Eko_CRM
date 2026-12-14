@@ -11,10 +11,19 @@ A pass, at one instant:
 - runs every due job whose owner's link works and whose visit has no earlier job left, one job of a
   visit at a time, in queue order. A job reads the visit when it runs and sends its current values:
   a create under the identifier chosen before the first attempt; an update read first and written
-  conditional on the version read, ending unsent on a time change made in the calendar, an event
-  cancelled or absent, or a refused version (C-2 A); a deletion. A failure waits on the ADR-0006
-  cadence, at least as long as the provider asked; an answer that cannot succeed ends the job, the
-  visit flagged; a refused deletion is recorded as not carried out and retried every 24 hours.
+  conditional on the version read; a deletion. A failure waits on the ADR-0006 cadence, at least
+  as long as the provider asked; an answer that cannot succeed ends the job, the visit flagged; a
+  refused deletion is recorded as not carried out and retried every 24 hours.
+
+Since EKO-5-03 the interim answers of C-2 A are lifted for a visit Planned when its job runs (the
+EKO-5-03 addendum draft, section 7; G-2 A): a time change made in the calendar is taken when it is
+later than the application's latest change of the event and is a time the visit can hold (*Read
+before write*, *Conflict rule*; a tie goes to the application, and a time the visit cannot hold is
+overwritten by the visit's own); a cancelled or absent event, and an update answered gone and then
+read gone, put the visit into Awaiting decision; a refused version goes back to the read; an
+"already exists" answer for a cancelled event puts the visit into Awaiting decision. Kept: an
+"already exists" answer for a live event without this visit's marker ends the job, and a visit not
+Planned when its update job runs ends it, nothing written, on a change or deletion in the calendar.
 
 The flag is cleared only when a job is confirmed and no later job of its visit is left. Only this
 module calls the provider for a visit, and only from the worker. Log lines carry job outcomes and
@@ -31,15 +40,23 @@ from uuid import UUID
 
 from app.core.clock import Clock
 from app.core.crypto import SealBroken, Sealer
-from app.data.calendar_events import CalendarEventStore, ClaimedJob, EventRecord, SyncVisit
+from app.data.calendar_events import (
+    Applied,
+    CalendarEventStore,
+    ClaimedJob,
+    EventRecord,
+    SyncSeen,
+    SyncVisit,
+)
 from app.data.sessions import StorageUnavailable
 from app.domain.calendar_events import (
     REMOVAL_RETRY,
     EventState,
     JobKind,
-    changed_in_provider,
     event_fields,
+    holdable,
     marker,
+    provider_time_change,
 )
 from app.domain.calendar_link import retry_wait
 from app.domain.customers import Address
@@ -68,6 +85,9 @@ RETRY_SECONDS = 5.0
 PARALLEL_JOBS = 4
 # A pass run on a fixed instant takes at most this many jobs.
 JOBS_PER_PASS = 200
+# An update whose version is refused reads again at most this often in one attempt; then it waits
+# on the retry cadence (EKO-5-03: a refused version goes back to the read).
+READS_PER_UPDATE = 3
 
 
 class VisitJobs:
@@ -244,7 +264,7 @@ class VisitJobs:
         try:
             version = self._provider.create_event(credential, record.event_id, content)
         except EventExists:
-            self._already_exists(job, record, credential, now)
+            self._already_exists(job, record, visit, credential, now)
             return
         except EventRejected:
             logger.info("visit job %s: the create was rejected; ended", job.id)
@@ -254,13 +274,18 @@ class VisitJobs:
         logger.info("visit job %s: event created", job.id)
 
     def _already_exists(
-        self, job: ClaimedJob, record: EventRecord, credential: str, now: datetime
-    ) -> None:
-        """ADR-0006 *No second event*, with the interim answers of C-2 A."""
+        self, job: ClaimedJob, record: EventRecord, visit: SyncVisit, credential: str,
+        now: datetime,
+    ) -> None:  # fmt: skip
+        """ADR-0006 *No second event*: a cancelled event under the identifier is a deletion in the
+        calendar (EKO-5-03); a live one without this visit's marker is not taken (Q-6 A)."""
         found = self._provider.read_event(credential, record.event_id)
         if found is None:
             raise ProviderUnavailable
-        if found.cancelled or found.marker != self._record_marker(record):
+        if found.cancelled:
+            self._gone(job, record, visit, now)
+            return
+        if found.marker != self._record_marker(record):
             logger.info("visit job %s: the identifier is held by an event not taken; ended", job.id)
             self._store.ended(job, now)
             return
@@ -280,27 +305,91 @@ class VisitJobs:
             # The create was never confirmed: this is a retry of the same create.
             self._create(job, record, visit, credential, now)
             return
-        found = self._provider.read_event(credential, record.event_id)
-        record = self._adopted(job, record, found)
-        if self._stops(record, found):
-            logger.info("visit job %s: the event changed or is gone in the calendar; ended", job.id)
-            self._store.ended(job, now)
+        for _ in range(READS_PER_UPDATE):
+            found = self._provider.read_event(credential, record.event_id)
+            record = self._adopted(job, record, found)
+            if found is None or found.cancelled:
+                self._gone(job, record, visit, now)
+                return
+            if found.marker != self._record_marker(record):
+                logger.info("visit job %s: the identifier holds an event not taken; ended", job.id)
+                self._store.ended(job, now)
+                return
+            if self._changed_in_calendar(record, found) and self._calendar_wins(
+                job, record, visit, found, now
+            ):
+                return
+            content = self._content_for(record, visit)
+            self._store.update_sent(record.id, content.starts_at, content.ends_at)
+            try:
+                version = self._provider.update_event(
+                    credential, record.event_id, content, found.version
+                )
+            except VersionRefused:
+                logger.info("visit job %s: the version was refused; read again", job.id)
+                continue
+            except EventGone:
+                again = self._provider.read_event(credential, record.event_id)
+                if again is None or again.cancelled:
+                    self._gone(job, record, visit, now)
+                    return
+                continue
+            except EventRejected:
+                logger.info("visit job %s: the update was not taken (EventRejected); ended", job.id)
+                self._store.ended(job, now)
+                return
+            self._store.written(job, content.starts_at, content.ends_at, version.updated_at, now)
+            logger.info("visit job %s: event updated", job.id)
             return
-        if found is None:
-            raise ProviderUnavailable
-        content = self._content_for(record, visit)
-        self._store.update_sent(record.id, content.starts_at, content.ends_at)
-        try:
-            version = self._provider.update_event(
-                credential, record.event_id, content, found.version
-            )
-        except (VersionRefused, EventGone, EventRejected) as refused:
-            logger.info("visit job %s: the update was not taken (%s); ended", job.id,
-                        type(refused).__name__)  # fmt: skip
+        raise ProviderUnavailable
+
+    def _changed_in_calendar(self, record: EventRecord, found: ProviderEvent) -> bool:
+        return provider_time_change(
+            found.starts_at, found.ends_at, found.updated_at,
+            record.synced_starts_at, record.synced_ends_at, record.written_updated_at,
+            record.sending_starts_at, record.sending_ends_at,
+        )  # fmt: skip
+
+    def _calendar_wins(
+        self, job: ClaimedJob, record: EventRecord, visit: SyncVisit, found: ProviderEvent,
+        now: datetime,
+    ) -> bool:  # fmt: skip
+        """A time change made in the calendar, met by an update job: whether it ended the job.
+        For a visit not Planned now, the job ends unsent (the addendum draft, section 7). A time
+        the visit cannot hold is overwritten by the visit's own. Otherwise the later change wins,
+        a tie the application's (*Read before write*)."""
+        if not _planned(visit, now):
+            logger.info("visit job %s: the event changed in the calendar after the visit's end; "
+                        "ended", job.id)  # fmt: skip
             self._store.ended(job, now)
+            return True
+        if not holdable(found.starts_at, found.ends_at, found.all_day):
+            return False
+        seen = SyncSeen(record.synced_starts_at, record.synced_ends_at, record.written_updated_at)
+        outcome = self._store.apply_provider_times(
+            record.visit_id, record.id, found.starts_at, found.ends_at, found.updated_at, now, seen
+        )
+        if outcome is Applied.APPLICATION_WINS:
+            return False
+        if outcome is Applied.APPLIED:
+            logger.info("visit job %s: a later change made in the calendar is taken", job.id)
+            self._store.done(job, now)
+            return True
+        # The visit or its record changed meanwhile: the job reads both again at its retry.
+        raise ProviderUnavailable
+
+    def _gone(self, job: ClaimedJob, record: EventRecord, visit: SyncVisit, now: datetime) -> None:
+        """A read answered "deleted or absent" under the working link: a Planned visit goes into
+        Awaiting decision (the addendum draft, sections 1 and 7); any other ends the job unsent."""
+        if _planned(visit, now) and self._store.record_awaiting_decision(
+            record.visit_id, record.id, now
+        ):
+            logger.info("visit job %s: the event is deleted in the calendar; awaiting decision",
+                        job.id)  # fmt: skip
+            self._store.done(job, now)
             return
-        self._store.written(job, content.starts_at, content.ends_at, version.updated_at, now)
-        logger.info("visit job %s: event updated", job.id)
+        logger.info("visit job %s: the event is gone in the calendar; ended", job.id)
+        self._store.ended(job, now)
 
     def _adopted(
         self, job: ClaimedJob, record: EventRecord, found: ProviderEvent | None
@@ -328,18 +417,6 @@ class VisitJobs:
             written_updated_at=found.updated_at,
             sending_starts_at=None,
             sending_ends_at=None,
-        )
-
-    def _stops(self, record: EventRecord, found: ProviderEvent | None) -> bool:
-        if found is None or found.cancelled or found.marker != self._record_marker(record):
-            return True
-        return changed_in_provider(
-            found.starts_at,
-            found.ends_at,
-            found.updated_at,
-            record.synced_starts_at,
-            record.synced_ends_at,
-            record.written_updated_at,
         )
 
     def _delete_job(
@@ -400,3 +477,9 @@ class VisitJobs:
             ends_at=fields.ends_at,
             marker=self._record_marker(record),
         )
+
+
+def _planned(visit: SyncVisit, now: datetime) -> bool:
+    """Planned when the job runs: not cancelled and not ended (K-07). A visit Awaiting decision has
+    a "deleted" record, so none of its jobs reaches here."""
+    return not visit.cancelled and visit.ends_at > now

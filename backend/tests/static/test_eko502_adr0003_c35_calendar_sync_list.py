@@ -5,6 +5,11 @@ check equals the list held here; a listed calendar-sync function that writes an 
 an owned column outside its stated set, or is named by a module a request reaches fails; neither
 the event record table nor the flag table is owned; the worker's job code builds no scope. Run on
 the repository's sources and on planted fixtures, so each half can fail.
+
+ADR-0003-C35 as restated by EKO-5-03 (its addendum draft, section 9, Q-A7 A): the list holds three
+more functions, a read by one owner's subject that names no customer column, and two writes by one
+visit's identifier, each writing only the visit columns it names; any other listed function writing
+an owned row still fails.
 """
 
 import pytest
@@ -19,9 +24,17 @@ CALENDAR_SYNC_READS = frozenset(
         "backend/app/data/calendar_events.py:read_sync_visit",
         "backend/app/data/calendar_events.py:end_stopped_jobs",
         "backend/app/data/calendar_events.py:queue_unmirrored_visits",
+        # EKO-5-03 (Q-A7 A).
+        "backend/app/data/calendar_events.py:read_owner_events",
+        "backend/app/data/calendar_events.py:apply_provider_times",
+        "backend/app/data/calendar_events.py:record_awaiting_decision",
     }
 )
-WORKER_JOB_CODE = ("backend/app/services/calendar_sync.py", "backend/app/worker.py")
+WORKER_JOB_CODE = (
+    "backend/app/services/calendar_sync.py",
+    "backend/app/services/calendar_poll.py",
+    "backend/app/worker.py",
+)
 
 
 def test_c35_the_calendar_sync_list_in_the_check_is_the_list_held_here() -> None:
@@ -174,12 +187,16 @@ def end_stopped_jobs(self) -> int:
 def queue_unmirrored_visits(self, now) -> list[uuid.UUID]:
     return list(connection.execute(select(VisitRow.id)).scalars().all())
 """
-THREE = frozenset(f"{LISTED}:{name}" for name in oc.CALENDAR_SYNC_NAMES)
+THREE = frozenset(
+    f"{LISTED}:{name}"
+    for name in ("read_sync_visit", "end_stopped_jobs", "queue_unmirrored_visits")
+)
 
 
-def test_c35_d16_the_check_pins_exactly_the_three_functions() -> None:
+def test_c35_d16_the_check_pins_exactly_the_six_functions() -> None:
     assert oc.CALENDAR_SYNC_NAMES == {
         "read_sync_visit", "end_stopped_jobs", "queue_unmirrored_visits",
+        "read_owner_events", "apply_provider_times", "record_awaiting_decision",
     }  # fmt: skip
     assert {entry.partition(":")[2] for entry in oc.CALENDAR_SYNC_READS} == oc.CALENDAR_SYNC_NAMES
     assert oc.WHOLE_TABLE_READS == {"end_stopped_jobs", "queue_unmirrored_visits"}
@@ -200,7 +217,7 @@ def sweep_every_visit(self) -> int:
     )
     found = oc.calendar_sync_problems(one_listed(source), THREE | {f"{LISTED}:sweep_every_visit"})
     assert f"{LISTED}:sweep_every_visit: reads without a by-one-visit filter" in found
-    assert any("not one of the three functions" in problem for problem in found), found
+    assert any("not one of the six functions" in problem for problem in found), found
 
 
 @pytest.mark.parametrize(
@@ -231,3 +248,101 @@ def test_c35_d16_contrast_read_sync_visit_without_its_id_filter_fails() -> None:
     assert source != SWEEPS_OK
     found = oc.calendar_sync_problems(one_listed(source), THREE)
     assert found == [f"{LISTED}:read_sync_visit: reads without a by-one-visit filter"]
+
+
+# EKO-5-03 (Q-A7 A): the by-owner read and the two named writes. ------------------------------
+
+OWNER_READ_OK = """
+from app.data.models import VisitRow
+
+
+def read_owner_events(self, owner_subject):
+    return select(CalendarEventRow.id, VisitRow.starts_at, VisitRow.awaiting_decision).where(
+        CalendarEventRow.owner_subject == owner_subject
+    )
+"""
+WRITES_OK = """
+from app.data.models import VisitRow
+
+
+def apply_provider_times(self, visit_id, starts_at, ends_at):
+    select(VisitRow.id).where(VisitRow.id == visit_id, VisitRow.cancelled.is_(False))
+    connection.execute(
+        update(VisitRow)
+        .where(VisitRow.id == visit_id)
+        .values(starts_at=starts_at, ends_at=ends_at, moved=or_(VisitRow.moved, True))
+    )
+
+
+def record_awaiting_decision(self, visit_id):
+    connection.execute(
+        update(VisitRow).where(VisitRow.id == visit_id).values(awaiting_decision=True)
+    )
+"""
+EKO503 = frozenset(
+    f"{LISTED}:{name}"
+    for name in ("read_owner_events", "apply_provider_times", "record_awaiting_decision")
+)
+
+
+def test_c35_eko503_the_by_owner_read_and_the_named_writes_within_their_rules_pass() -> None:
+    assert oc.calendar_sync_problems(one_listed(OWNER_READ_OK + WRITES_OK), EKO503) == []
+
+
+@pytest.mark.parametrize(
+    "old, new, expected",
+    [
+        ("VisitRow.awaiting_decision).where(", "CustomerRow.name).where(",
+         "names CustomerRow.name, outside the calendar-sync columns"),
+        ("CalendarEventRow.owner_subject == owner_subject", "CalendarEventRow.state == 'x'",
+         "reads without a by-owner filter"),
+        ("def read_owner_events(self, owner_subject):",
+         "def read_owner_events(self, scope: VisibilityScope, owner_subject):",
+         "takes a visibility scope"),
+    ],
+    ids=["customer-column", "no-owner-filter", "takes-a-scope"],
+)  # fmt: skip
+def test_c35_eko503_contrast_a_by_owner_read_outside_its_rules_fails(
+    old: str, new: str, expected: str
+) -> None:
+    source = OWNER_READ_OK.replace(old, new)
+    assert source != OWNER_READ_OK
+    found = oc.calendar_sync_problems(one_listed(source + WRITES_OK), EKO503)
+    assert f"{LISTED}:read_owner_events: {expected}" in found, found
+
+
+@pytest.mark.parametrize(
+    "old, new, expected",
+    [
+        ("moved=or_(VisitRow.moved, True))", "moved=True, own_address=None)",
+         "apply_provider_times: writes VisitRow.own_address, beyond its columns"),
+        (".values(awaiting_decision=True)", ".values(awaiting_decision=True, cancelled=True)",
+         "record_awaiting_decision: writes VisitRow.cancelled, beyond its columns"),
+        ("update(VisitRow).where(VisitRow.id == visit_id).values(awaiting_decision=True)",
+         "update(CustomerRow).where(VisitRow.id == visit_id).values(awaiting_decision=True)",
+         "record_awaiting_decision: `update` writes the owned table CustomerRow"),
+        ("update(VisitRow).where(VisitRow.id == visit_id).values(awaiting_decision=True)",
+         "delete(VisitRow).where(VisitRow.id == visit_id)",
+         "record_awaiting_decision: `delete` writes an owned table"),
+        ("        .where(VisitRow.id == visit_id)\n", "",
+         "apply_provider_times: reads without a by-one-visit filter"),
+    ],
+    ids=["edit-beyond-columns", "awaiting-beyond-columns", "another-table", "a-delete",
+         "no-visit-filter"],
+)  # fmt: skip
+def test_c35_eko503_contrast_a_named_write_beyond_its_columns_fails(
+    old: str, new: str, expected: str
+) -> None:
+    source = WRITES_OK.replace(old, new)
+    assert source != WRITES_OK
+    if expected.endswith("by-one-visit filter"):
+        source = source.replace("select(VisitRow.id).where(VisitRow.id == visit_id, ", "select(")
+    found = oc.calendar_sync_problems(one_listed(OWNER_READ_OK + source), EKO503)
+    assert f"{LISTED}:{expected}" in found, found
+
+
+def test_c35_eko503_contrast_the_same_write_in_an_unnamed_listed_function_fails() -> None:
+    source = WRITES_OK.replace("def record_awaiting_decision(", "def read_sync_visit(")
+    entries = (EKO503 - {f"{LISTED}:record_awaiting_decision"}) | {f"{LISTED}:read_sync_visit"}
+    found = oc.calendar_sync_problems(one_listed(OWNER_READ_OK + source), entries)
+    assert f"{LISTED}:read_sync_visit: `update` writes an owned table" in found, found

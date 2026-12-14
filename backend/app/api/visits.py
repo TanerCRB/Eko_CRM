@@ -211,8 +211,10 @@ class VisitCustomerOut(BaseModel):
 class VisitOut(BaseModel):
     """A visit as stored, with its state at the moment of the answer. `own_address` is the
     visit's own address, shown instead of the customer's when it is not `null` (VIS-3, G-8 A).
-    `state` is `cancelled` once the visit is cancelled, whatever the clock; otherwise it is
-    derived from `ends_at` and the server's clock, never stored. `moved` is set by the first
+    `state` is `cancelled` once the visit is cancelled, whatever the clock; else
+    `awaiting_decision` once its event was found deleted in the owner's calendar while it was
+    Planned, whatever the clock (EKO-5-03, C-3 A, C-5 A); otherwise it is derived from `ends_at`
+    and the server's clock, never stored. `moved` is set by the first
     change of the start and never cleared (glossary "Moved"). `unsynchronised` is the visit's
     Unsynchronised flag (VIS-7; EKO-5-02 G-2 A): its latest change has not yet been confirmed in
     the owner's calendar; set and cleared by the worker, so a write's own answer shows it as
@@ -225,7 +227,7 @@ class VisitOut(BaseModel):
     starts_at: AwareDatetime
     ends_at: AwareDatetime
     own_address: str | None
-    state: Literal["planned", "held", "cancelled"]
+    state: Literal["planned", "held", "cancelled", "awaiting_decision"]
     moved: bool
     unsynchronised: bool
 

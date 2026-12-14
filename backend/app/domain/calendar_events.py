@@ -73,6 +73,12 @@ def marker(environment: str, visit_id: UUID) -> str:
     return f"{environment}:{visit_id}"
 
 
+def environment_of(event_marker: str) -> str:
+    """The environment part of a marker, the value of the environment key every event also
+    carries since EKO-5-03 (Q-A1 A); empty for a value that is no marker."""
+    return event_marker.rpartition(":")[0]
+
+
 def title_of(name: str) -> str:
     return TITLE_PREFIX + name
 
@@ -130,6 +136,36 @@ def event_fields(
         starts_at=starts_at,
         ends_at=ends_at,
     )
+
+
+def provider_time_change(
+    read_starts_at: datetime,
+    read_ends_at: datetime,
+    read_updated_at: datetime,
+    synced_starts_at: datetime | None,
+    synced_ends_at: datetime | None,
+    written_updated_at: datetime | None,
+    sending_starts_at: datetime | None,
+    sending_ends_at: datetime | None,
+) -> bool:
+    """Whether a read shows a time change made in the provider and not the application's own
+    write (EKO-5-03, ADR-0006 *Change detection*): `changed_in_provider`, unless the read holds
+    exactly the times an update of the application is sending, whose answer is not recorded yet
+    (R-01)."""
+    if not changed_in_provider(
+        read_starts_at, read_ends_at, read_updated_at,
+        synced_starts_at, synced_ends_at, written_updated_at,
+    ):  # fmt: skip
+        return False
+    if sending_starts_at is None or sending_ends_at is None:
+        return True
+    return (read_starts_at, read_ends_at) != (sending_starts_at, sending_ends_at)
+
+
+def holdable(starts_at: datetime, ends_at: datetime, all_day: bool) -> bool:
+    """Whether a provider's time is one a visit can hold (ADR-0006 *What does not flow back*; the
+    EKO-5-03 addendum draft, section 4): a timed event whose end is after its start."""
+    return not all_day and ends_at > starts_at
 
 
 def changed_in_provider(

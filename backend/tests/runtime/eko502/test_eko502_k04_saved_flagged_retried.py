@@ -20,6 +20,7 @@ from tests.runtime.eko301.conftest import MANAGER, REP_A
 from tests.runtime.eko401.conftest import visit_body
 from tests.runtime.eko501.conftest import link_of, status_of, unlink
 from tests.runtime.eko502.conftest import (
+    ENVIRONMENT,
     Mirror,
     body_of,
     cancel,
@@ -42,14 +43,22 @@ VISIT_KEYS = {"id", "customer", "starts_at", "ends_at", "own_address", "state", 
 
 
 def lose_access(mirror: Mirror, rep: Any) -> None:
+    """Access lost at the worker's link check, which since EKO-5-03 (Q-7 A) is its calendar
+    poll."""
+    from app.data.calendar_events import CalendarEventStore
     from app.data.calendar_links import CalendarLinkStore
-    from app.services.calendar_link_jobs import LinkJobs
+    from app.services.calendar_poll import CalendarPolls
 
     mirror.link(rep, GRANT)
     mirror.double.refresh_mode = gd.INVALID_GRANT
     mirror.clock.advance(minutes=2)
-    LinkJobs(
-        CalendarLinkStore(mirror.app.state.database), mirror.app.state.calendar_provider, sealer()
+    database = mirror.app.state.database
+    CalendarPolls(
+        CalendarLinkStore(database),
+        CalendarEventStore(database, ENVIRONMENT),
+        mirror.app.state.calendar_provider,
+        sealer(),
+        ENVIRONMENT,
     ).run_once(mirror.clock.now())
     mirror.double.refresh_mode = gd.ACCEPT
     found = link_of(mirror.pg, REP_A)

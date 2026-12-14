@@ -2,6 +2,10 @@
 status, unlink and the worker's check run end to end against a second, fake provider injected in
 the tests' own wiring, with no outbound connection; and no request names a provider.
 
+Since EKO-5-03 (Q-7 A) the worker's check is its calendar poll: a refresh, then a list of the
+calendar, so the fake also sees `list_events`, and the status read reports the poll's instant
+(Q-A4 A).
+
 The fake (`tests/support/fake_calendar_provider.py`) replaces the application's provider object
 after `create_app()`, as `main.py` would hand one inward; a service that built the Google adapter
 itself would reach the network instead. Every session is made before the outbound recorder is
@@ -69,13 +73,14 @@ def test_eko501_k07_services_run_against_a_fake_provider(
     assert status_of(rep) == LINKED
     links.clock.advance(minutes=2)
     links.worker_step(provider=fake)
-    assert status_of(rep) == LINKED
+    read_at = links.clock.now().isoformat().replace("+00:00", "Z")
+    assert status_of(rep) == {**LINKED, "last_read_at": read_at}
     assert unlink(rep).status_code == 200
     assert status_of(rep) == NOT_LINKED
 
     assert addresses == []
-    assert fake.calls == ["consent_url", "exchange", "refresh", "revoke"]
-    assert fake.event_calls() == []
+    assert fake.calls == ["consent_url", "exchange", "refresh", "list_events", "revoke"]
+    assert fake.event_calls() == ["list_events"]
     assert links.double.requests() == []
 
 

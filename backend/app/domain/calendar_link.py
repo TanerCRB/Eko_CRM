@@ -63,6 +63,9 @@ TRANSACTION_VALIDITY = timedelta(minutes=10)
 # interval leaves the worker's wake-up and the request itself inside that bound.
 CHECK_INTERVAL = timedelta(seconds=100)
 CHECK_BOUND = timedelta(minutes=2)
+# ADR-0006 *When a page is opened* (EKO-5-03, Q-A3 A): at most one page-open read is started per
+# owner in any 30 seconds, whatever the number of sessions.
+READ_LIMIT = timedelta(seconds=30)
 # ADR-0006 *Retry* cadence for a revocation (the addendum draft, section 4).
 FIRST_RETRY = timedelta(seconds=30)
 LONGEST_RETRY = timedelta(minutes=15)
@@ -83,8 +86,9 @@ def retry_wait(failed_attempts: int, asked: timedelta | None = None) -> timedelt
 
 
 def link_owner(caller: Caller) -> str:
-    """Link, relink, unlink and the status read need `rep` (the addendum draft, section 6, C30;
-    Q-G3 A); the link is always the caller's own, named by the session's subject only."""
+    """Link, relink, unlink, the status read and, since EKO-5-03, the page-open read need `rep`
+    (the addendum draft, section 6, C30; Q-G3 A; the EKO-5-03 addendum draft, section 9); the link
+    is always the caller's own, named by the session's subject only."""
     if Role.REP not in caller.roles:
         raise NotPermitted
     return caller.subject

@@ -16,7 +16,13 @@ grant's primary calendar (ADR-0006 *Event content*, *What is read back*): each f
 credential for a short-lived access token, used for that one call and dropped. Every insert, update
 and delete is sent with `sendUpdates=none`, no attendee is ever set, the visibility is `private`,
 and every request asks only for the read-back fields. A path carries the event identifier alone,
-no customer value. `list_events` stays unfilled (EKO-5-03).
+no customer value.
+
+Since EKO-5-03 every create and update also writes the environment key, a second private property
+holding this environment's identifier alone, and `list_events` lists the grant's live events
+carrying it, page by page, asking only for the read-back and paging fields (the EKO-5-03 addendum
+draft, sections 3 and 4). A listed or read event whose start or end is a `date` is returned as that
+date's Warsaw midnight with `all_day` set; it raises no outcome.
 """
 
 import logging
@@ -29,6 +35,7 @@ from typing import Any
 import httpx
 
 from app.core.settings import CalendarSettings
+from app.domain.calendar_events import environment_of
 from app.domain.warsaw import WARSAW
 from app.integrations.calendar import (
     EventContent,
@@ -56,6 +63,14 @@ _RETRY_AFTER_LIMIT_SECONDS = 24 * 60 * 60
 READ_BACK_FIELDS = "id,status,start,end,updated,etag,extendedProperties/private"
 # The private extended property that holds the application's marker.
 MARKER_PROPERTY = "eko"
+# EKO-5-03 (Q-A1 A): the private extended property holding this environment's identifier alone,
+# the one polling's list filters on; Google matches a property's whole value only.
+ENVIRONMENT_PROPERTY = "eko_env"
+# What a list asks for: the read-back fields of each event, and the next page's token.
+LIST_FIELDS = "items(id,status,start,end,updated,etag,extendedProperties/private),nextPageToken"
+LIST_PAGE_SIZE = 250
+# A list never follows more pages than this; a longer one fails rather than loop for ever.
+LIST_PAGE_LIMIT = 200
 TIME_ZONE = "Europe/Warsaw"
 # Calendar API error reasons that are a rate limit, retried as such (ADR-0006 *Retry*).
 # Every documented Calendar usage-limit reason, the daily project quota included (R-04).
@@ -283,12 +298,14 @@ class GoogleCalendarProvider:
         write: bool,
         body: dict[str, Any] | None = None,
         version: str | None = None,
+        query: dict[str, str] | None = None,
     ) -> httpx.Response:
         """One Calendar API request: a success answer, or a neutral outcome raised."""
         token = self._access_token(credential)
         params = {"sendUpdates": "none"} if write else {}
         if method != "DELETE":
             params["fields"] = READ_BACK_FIELDS
+        params.update(query or {})
         headers = {"Authorization": f"Bearer {token}"}
         if version is not None:
             headers["If-Match"] = version
@@ -326,10 +343,19 @@ class GoogleCalendarProvider:
             description=content.description,
             start=_wall(content.starts_at),
             end=_wall(content.ends_at),
-            extendedProperties={"private": {MARKER_PROPERTY: content.marker}},
+            extendedProperties={"private": self._private(content.marker)},
             visibility="private",
         )
         return fields
+
+    @staticmethod
+    def _private(marker: str) -> dict[str, str]:
+        """The marker and, since EKO-5-03, the environment key beside it."""
+        private = {MARKER_PROPERTY: marker}
+        environment = environment_of(marker)
+        if environment:
+            private[ENVIRONMENT_PROPERTY] = environment
+        return private
 
     def _version(self, answer: httpx.Response, event_id: str) -> EventVersion:
         body = answer.json() if answer.content else None
@@ -365,26 +391,70 @@ class GoogleCalendarProvider:
         except EventGone:
             return None
         body = answer.json() if answer.content else None
-        found = body if isinstance(body, dict) else {}
-        version = self._version(answer, event_id)
-        private = (found.get("extendedProperties") or {}).get("private") or {}
-        marker = private.get(MARKER_PROPERTY) if isinstance(private, dict) else None
-        starts, ends = _instant(found.get("start")), _instant(found.get("end"))
-        cancelled = found.get("status") == "cancelled"
-        if starts is None or ends is None:
-            if not cancelled:
-                logger.warning("google calendar event holds no readable start or end")
-                raise ProviderUnavailable
-            starts = ends = version.updated_at
-        return ProviderEvent(
-            event_id=event_id,
-            version=version.version,
-            starts_at=starts,
-            ends_at=ends,
-            cancelled=cancelled,
-            updated_at=version.updated_at,
-            marker=marker if isinstance(marker, str) else None,
-        )
+        return _event(body if isinstance(body, dict) else {}, event_id)
 
     def list_events(self, credential: str, marker: str) -> list[ProviderEvent]:
-        raise NotImplementedError("event operations arrive with EKO-5-03")
+        query = {
+            "privateExtendedProperty": f"{ENVIRONMENT_PROPERTY}={marker}",
+            "fields": LIST_FIELDS,
+            "maxResults": str(LIST_PAGE_SIZE),
+        }
+        found: list[ProviderEvent] = []
+        for _ in range(LIST_PAGE_LIMIT):
+            try:
+                answer = self._call("GET", credential, self._event_url(), write=False, query=query)
+            except (EventGone, EventExists, VersionRefused, EventRejected):
+                # A list answered "not found" or refused says nothing about any event.
+                raise ProviderUnavailable from None
+            body = answer.json() if answer.content else None
+            page = body if isinstance(body, dict) else {}
+            items = page.get("items")
+            for item in items if isinstance(items, list) else []:
+                identifier = item.get("id") if isinstance(item, dict) else None
+                if not isinstance(identifier, str):
+                    logger.warning("google calendar list holds an event without an identifier")
+                    raise ProviderUnavailable
+                event = _event(item, identifier)
+                if not event.cancelled:
+                    found.append(event)
+            token = page.get("nextPageToken")
+            if not isinstance(token, str) or not token:
+                return found
+            query = {**query, "pageToken": token}
+        logger.warning("google calendar list holds more pages than the limit")
+        raise ProviderUnavailable
+
+
+def _is_date(value: Any) -> bool:
+    """An all-day `start` or `end`: a `date` without a `dateTime`."""
+    if not isinstance(value, dict) or "dateTime" in value:
+        return False
+    return isinstance(value.get("date"), str)
+
+
+def _event(found: dict[str, Any], event_id: str) -> ProviderEvent:
+    """A read-back event, from a direct read or a list's item; `ProviderUnavailable` when it holds
+    no version or, live, no readable start or end."""
+    etag, updated = found.get("etag"), _instant(found.get("updated"))
+    if not isinstance(etag, str) or updated is None:
+        logger.warning("google calendar answer holds no version")
+        raise ProviderUnavailable
+    private = (found.get("extendedProperties") or {}).get("private") or {}
+    marker = private.get(MARKER_PROPERTY) if isinstance(private, dict) else None
+    starts, ends = _instant(found.get("start")), _instant(found.get("end"))
+    cancelled = found.get("status") == "cancelled"
+    if starts is None or ends is None:
+        if not cancelled:
+            logger.warning("google calendar event holds no readable start or end")
+            raise ProviderUnavailable
+        starts = ends = updated
+    return ProviderEvent(
+        event_id=event_id,
+        version=etag,
+        starts_at=starts,
+        ends_at=ends,
+        cancelled=cancelled,
+        updated_at=updated,
+        marker=marker if isinstance(marker, str) else None,
+        all_day=_is_date(found.get("start")) or _is_date(found.get("end")),
+    )

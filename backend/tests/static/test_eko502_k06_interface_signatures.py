@@ -3,6 +3,9 @@
 the signatures recorded from PR #338's head (3f9cead, the EKO-5-01 interface); new members are
 allowed. The four neutral event outcomes exist, are their own types, and are none of the link
 outcomes. A planted change of a recorded signature fails the comparison.
+
+ADR-0006-C36 as restated by EKO-5-03 (its addendum draft, section 4, Q-A2 A): the same, except
+that `ProviderEvent` ends with exactly one added field telling an all-day event.
 """
 
 import dataclasses
@@ -45,6 +48,8 @@ RECORDED_TYPES = {
     ],
 }  # fmt: skip
 NEW_OUTCOMES = ("EventExists", "VersionRefused", "EventGone", "EventRejected")
+# EKO-5-03 (ADR-0006-C36 restated): exactly one field appended to `ProviderEvent`, last.
+APPENDED_LAST = {"ProviderEvent": ["all_day"]}
 
 
 def method_signatures(provider: Any) -> dict[str, str]:
@@ -64,7 +69,20 @@ def test_eko502_k06_interface_signatures_unchanged() -> None:
     for name, recorded in RECORDED_EXCEPTIONS.items():
         assert str(inspect.signature(getattr(calendar, name).__init__)) == recorded, name
     for name, fields in RECORDED_TYPES.items():
-        assert [f.name for f in dataclasses.fields(getattr(calendar, name))] == fields, name
+        expected = fields + APPENDED_LAST.get(name, [])
+        assert [f.name for f in dataclasses.fields(getattr(calendar, name))] == expected, name
+
+
+def test_eko503_c36_the_appended_field_is_a_plain_flag() -> None:
+    from app.integrations import calendar
+
+    [appended] = [f for f in dataclasses.fields(calendar.ProviderEvent) if f.name == "all_day"]
+    assert appended.type in (bool, "bool")
+
+
+def test_eko503_c36_contrast_a_second_appended_field_fails_the_comparison() -> None:
+    planted = [*RECORDED_TYPES["ProviderEvent"], "all_day", "time_zone"]
+    assert planted != RECORDED_TYPES["ProviderEvent"] + APPENDED_LAST["ProviderEvent"]
 
 
 def test_eko502_k06_the_new_outcomes_are_additive() -> None:

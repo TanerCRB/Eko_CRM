@@ -1,7 +1,8 @@
+import { isInstant } from "../time/warsaw";
 import { apiRequest } from "./client";
 
 // Shapes of backend/app/api/calendar_link.py (LinkCompleteIn, LinkStartOut, LinkStatusOut,
-// UnlinkOut), written by hand and checked against the OpenAPI document by the backend's contract
+// LinkStatusReadOut, CalendarReadOut, UnlinkOut), written by hand and checked against the OpenAPI document by the backend's contract
 // check (EKO-1-35). The start body is the empty object, sent as a literal: a link names no
 // provider and no subject (C-1 A). No answer carries a token or a code; the code and `state` go
 // out only in the completion body, never in a URL, a log line or browser storage (K-06).
@@ -23,6 +24,18 @@ export interface LinkState {
   status: "not_linked" | "linked" | "held" | "access_lost";
 }
 
+// The status read's answer (EKO-5-03): `last_read_at` is the instant of the last completed read of
+// the caller's own calendar, left out (or null) until the first one since linking.
+export interface LinkStatusRead {
+  status: "not_linked" | "linked" | "held" | "access_lost";
+  last_read_at?: string | null;
+}
+
+// The page-open read's answer: false inside the owner's 30 s limit or without a working link.
+export interface CalendarRead {
+  started: boolean;
+}
+
 export interface Unlinked {
   status: "not_linked";
   access: "withdrawn" | "pending" | "remove_by_hand";
@@ -31,17 +44,21 @@ export interface Unlinked {
 export const LINK_PATH = "/api/calendar-link";
 const START_PATH = "/api/calendar-link/start";
 const COMPLETE_PATH = "/api/calendar-link/complete";
+const READ_PATH = "/api/calendar-link/read";
 // The two 409 details of backend/app/main.py; any other 409 reads as a refused link.
 const TRY_LATER = "try again later";
 
 // Not exported, as the result unions in notes.ts: the contract check compares every exported type.
-type StatusResult = { kind: "read"; status: LinkState["status"] } | { kind: "failed" };
+type StatusResult =
+  | { kind: "read"; status: LinkStatusRead["status"]; lastReadAt: string | null }
+  | { kind: "failed" };
+type ReadRequestResult = { kind: "answered"; started: CalendarRead["started"] } | { kind: "failed" };
 type Refusal = { kind: "refused" } | { kind: "tryLater" } | { kind: "unavailable" };
 type StartResult = { kind: "started"; url: string } | Refusal;
 type CompleteResult = { kind: "linked" } | Refusal;
 type UnlinkResult = { kind: "unlinked"; access: Unlinked["access"] } | { kind: "failed" };
 
-const STATUSES: readonly LinkState["status"][] = ["not_linked", "linked", "held", "access_lost"];
+const STATUSES: readonly LinkStatusRead["status"][] = ["not_linked", "linked", "held", "access_lost"];
 const ACCESS: readonly Unlinked["access"][] = ["withdrawn", "pending", "remove_by_hand"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -85,7 +102,25 @@ export async function readLinkStatus(): Promise<StatusResult> {
     return { kind: "failed" };
   }
   const status = oneOf(STATUSES, response.body["status"]);
-  return status === null ? { kind: "failed" } : { kind: "read", status };
+  const lastReadAt = response.body["last_read_at"];
+  if (status === null) {
+    return { kind: "failed" };
+  }
+  if (lastReadAt === undefined || lastReadAt === null) {
+    return { kind: "read", status, lastReadAt: null };
+  }
+  return typeof lastReadAt === "string" && isInstant(lastReadAt)
+    ? { kind: "read", status, lastReadAt }
+    : { kind: "failed" };
+}
+
+// The page-open read (EKO-5-03 K-06): asks the worker for an immediate read of the caller's own
+// calendar. The body is the empty object: the owner is the session's subject. `started` is false
+// inside the owner's 30 s limit or without a working link; neither fails the page.
+export async function requestCalendarRead(): Promise<ReadRequestResult> {
+  const response = await apiRequest(READ_PATH, { method: "POST", body: {} });
+  const started = response.kind === "ok" && isRecord(response.body) ? response.body["started"] : undefined;
+  return typeof started === "boolean" ? { kind: "answered", started } : { kind: "failed" };
 }
 
 export async function startLink(): Promise<StartResult> {

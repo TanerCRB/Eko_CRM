@@ -7,6 +7,11 @@ Google; and the loss changes no visit, note, action or customer.
 The worker's calendar step is run at the test's fixed instant; the double records every request.
 Runtime, on real PostgreSQL 18, the OIDC stub and the Google test double; every value is
 synthetic. The SPA half (the notice on every page) is the frontend's.
+
+EKO-5-03 (Q-7 A; ADR-0006-C31 restated): the worker's calendar poll is the link check. A poll makes
+the check's refresh and then lists the calendar, and the Google adapter refreshes again for the
+list's own access token, so a successful check is two refreshes and one list request; a refused or
+failed refresh stops the poll before the list.
 """
 
 from datetime import timedelta
@@ -66,12 +71,15 @@ def test_eko501_k04_each_working_link_is_checked_at_least_every_two_minutes(
         links.clock.advance(minutes=2)
         wait = links.worker_step()
         assert wait is not None and 0 < wait <= TWO_MINUTES.total_seconds()
-        assert len(links.double.refreshes()) == round_number
+        assert len(links.double.calendar.lists()) == round_number
+        assert len(links.double.refreshes()) == 2 * round_number
         found = link_of(links.pg, REP_A)
         assert found is not None
         assert found["state"] == "linked"
         assert found["last_used_at"] == made + round_number * TWO_MINUTES
-    assert status_of(rep) == LINKED
+    # EKO-5-03 (Q-A4 A): the status read also reports the instant of the last completed poll.
+    read_at = (made + 3 * TWO_MINUTES).isoformat().replace("+00:00", "Z")
+    assert status_of(rep) == {**LINKED, "last_read_at": read_at}
 
 
 @pytest.mark.parametrize("mode", [gd.SERVER_ERROR, gd.RATE_LIMIT, gd.DROP])
@@ -99,10 +107,12 @@ def test_eko501_k04_status_read_calls_no_google(links: Links) -> None:
     links.clock.advance(minutes=1)
     assert status_of(rep) == LINKED
     assert links.double.requests() == []
+    assert links.double.calendar.all() == []
     # Contrast: the worker's check is a request the double sees.
     links.clock.advance(minutes=1)
     links.worker_step()
-    assert len(links.double.refreshes()) == 1
+    assert len(links.double.refreshes()) == 2
+    assert len(links.double.calendar.lists()) == 1
 
 
 RECORD_TABLES = ("customer", "customer_contact", "visit", "note", "action", "action_status_change")
@@ -147,7 +157,8 @@ def test_eko501_k04_only_working_links_are_checked(links: Links) -> None:
 
     links.worker_step()
 
-    assert [r.form.get("refresh_token") for r in links.double.refreshes()] == ["rt-working"]
+    assert [r.form.get("refresh_token") for r in links.double.refreshes()] == ["rt-working"] * 2
+    assert [r.grant for r in links.double.calendar.lists()] == ["rt-working"]
 
 
 def test_eko501_k04_edge_relink_while_access_is_lost_removes_the_notice(links: Links) -> None:
@@ -211,7 +222,9 @@ def test_eko501_k04_contrast_a_successful_check_also_waits_the_interval(links: L
     jobs.run_once(first)
     links.clock.at = first + CHECK_INTERVAL - timedelta(seconds=1)
     jobs.run_once(links.clock.now())
-    assert len(links.double.refreshes()) == 1
+    assert len(links.double.calendar.lists()) == 1
+    assert len(links.double.refreshes()) == 2
     links.clock.at = first + CHECK_INTERVAL
     jobs.run_once(links.clock.now())
-    assert len(links.double.refreshes()) == 2
+    assert len(links.double.calendar.lists()) == 2
+    assert len(links.double.refreshes()) == 4

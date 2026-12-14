@@ -3,6 +3,7 @@ import { readVisit } from "../../api/visits";
 import { messages } from "../../i18n/pl";
 import { followLink } from "../../routing/location";
 import { formatInstantDate } from "../../time/warsaw";
+import { useCalendarRead } from "../calendar/useCalendarRead";
 import { NotesSection } from "../notes/NotesSection";
 import { holdsRep, useSession } from "../session/sessionContext";
 import { customerLabel } from "./customerLabel";
@@ -28,6 +29,9 @@ export function VisitView({ id }: { id: string }) {
   const [attempt, setAttempt] = useState(0);
   const [found, setFound] = useState(false);
   const session = useSession();
+  useCalendarRead(() => {
+    setAttempt((count) => count + 1);
+  });
 
   useEffect(() => {
     let current = true;

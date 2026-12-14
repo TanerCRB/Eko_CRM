@@ -13,7 +13,11 @@ export function LinkStatusProvider({ children }: { children: ReactNode }) {
   const enabled = holdsRep(useSession());
   const path = useLocationPath();
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<LinkStatusState>({ kind: "loading" });
+  const [answer, setAnswer] = useState<{
+    path: string;
+    attempt: number;
+    result: Exclude<LinkStatusState, { kind: "loading" }>;
+  } | null>(null);
 
   useEffect(() => {
     if (!enabled) {
@@ -22,7 +26,7 @@ export function LinkStatusProvider({ children }: { children: ReactNode }) {
     let current = true;
     void readLinkStatus().then((result) => {
       if (current) {
-        setState(result);
+        setAnswer({ path, attempt, result });
       }
     });
     return () => {
@@ -30,10 +34,15 @@ export function LinkStatusProvider({ children }: { children: ReactNode }) {
     };
   }, [enabled, path, attempt]);
 
+  const state: LinkStatusState = answer?.result ?? { kind: "loading" };
+  const current = answer?.path === path && answer.attempt === attempt;
+
   const changed = useCallback(() => {
     setAttempt((last) => last + 1);
   }, []);
   return (
-    <LinkStatusContext value={enabled ? { state, changed } : null}>{children}</LinkStatusContext>
+    <LinkStatusContext value={enabled ? { state, current, changed } : null}>
+      {children}
+    </LinkStatusContext>
   );
 }

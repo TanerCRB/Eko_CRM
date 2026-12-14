@@ -53,6 +53,11 @@ CALENDAR_SYNC_READS = frozenset(
         "backend/app/data/calendar_events.py:read_sync_visit",
         "backend/app/data/calendar_events.py:end_stopped_jobs",
         "backend/app/data/calendar_events.py:queue_unmirrored_visits",
+        # The ADR-0003 addendum of EKO-5-03 (Q-A7 A, ADR-0003-C35 restated): one read by one
+        # owner's subject and two writes by one visit's identifier.
+        "backend/app/data/calendar_events.py:read_owner_events",
+        "backend/app/data/calendar_events.py:apply_provider_times",
+        "backend/app/data/calendar_events.py:record_awaiting_decision",
     }
 )
 # The owned columns a calendar-sync function may name: the visit's owner, times, own address and
@@ -70,8 +75,35 @@ CALENDAR_SYNC_COLUMNS = frozenset(
 )  # fmt: skip
 # D-16 on #329: the list is exactly these three functions. Only the two worker sweeps may read
 # without a by-one-visit filter, and they return a count or identifiers, never a row.
-CALENDAR_SYNC_NAMES = frozenset({"read_sync_visit", "end_stopped_jobs", "queue_unmirrored_visits"})
+CALENDAR_SYNC_NAMES = frozenset(
+    {
+        "read_sync_visit", "end_stopped_jobs", "queue_unmirrored_visits",
+        "read_owner_events", "apply_provider_times", "record_awaiting_decision",
+    }
+)  # fmt: skip
 WHOLE_TABLE_READS = frozenset({"end_stopped_jobs", "queue_unmirrored_visits"})
+# EKO-5-03 (Q-A7 A): the by-owner read filters on one owner's subject and names no customer column:
+# only these visit columns.
+BY_OWNER_READS: dict[str, frozenset[str]] = {
+    "read_owner_events": frozenset(
+        {
+            "VisitRow.id", "VisitRow.owner_subject", "VisitRow.starts_at", "VisitRow.ends_at",
+            "VisitRow.cancelled", "VisitRow.moved", "VisitRow.awaiting_decision",
+        }
+    ),
+}  # fmt: skip
+# EKO-5-03 (Q-A7 A): the only listed functions that write an owned row, each by one visit's
+# identifier: the visit columns each may write, and the visit columns each may name.
+NAMED_WRITES: dict[str, frozenset[str]] = {
+    "apply_provider_times": frozenset({"starts_at", "ends_at", "moved"}),
+    "record_awaiting_decision": frozenset({"awaiting_decision"}),
+}
+NAMED_WRITE_COLUMNS = frozenset(
+    {
+        "VisitRow.id", "VisitRow.cancelled", "VisitRow.awaiting_decision", "VisitRow.ends_at",
+        "VisitRow.starts_at", "VisitRow.moved",
+    }
+)  # fmt: skip
 # The names a whole-table read's return annotation may hold: a count, or identifiers.
 IDENTIFIER_RETURNS = frozenset(
     {"int", "UUID", "uuid", "list", "Sequence", "tuple", "frozenset", "set"}
@@ -464,13 +496,80 @@ def _writes_owned(function: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
     return ""
 
 
+def _owned_writes(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
+    """Why the function writes an owned row other than by `update(VisitRow)...values(<named
+    keywords>)`, and, for each such update, `VisitRow.<column>` for every column it writes."""
+    found: list[str] = []
+    updates: set[int] = set()
+    for node in ast.walk(function):
+        if not (isinstance(node, ast.Call) and _called(node) == "values"):
+            continue
+        receiver = node.func.value if isinstance(node.func, ast.Attribute) else None
+        while isinstance(receiver, ast.Call | ast.Attribute):
+            if isinstance(receiver, ast.Call) and _called(receiver) == "update" and receiver.args:
+                target = _names(receiver.args[0]) & (OWNED_MODELS | _NAMED_TABLES)
+                if target:
+                    updates.add(id(receiver))
+                    if target != {"VisitRow"}:
+                        found.append(f"`update` writes the owned table {sorted(target)[0]}")
+                    for keyword in node.keywords:
+                        if keyword.arg is None:
+                            found.append("`values` takes columns it does not name")
+                        else:
+                            found.append(f"VisitRow.{keyword.arg}")
+                break
+            receiver = receiver.func if isinstance(receiver, ast.Call) else receiver.value
+    for node in ast.walk(function):
+        if isinstance(node, ast.Call) and _called(node) in WRITE_CALLS and node.args:
+            if id(node) in updates:
+                continue
+            if _names(node.args[0]) & (OWNED_MODELS | _NAMED_TABLES):
+                found.append(f"`{_called(node)}` writes an owned table")
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if re.search(r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+\"?(?:" + _TABLES + r")\b",
+                         node.value, re.IGNORECASE):  # fmt: skip
+                found.append("raw SQL writes an owned table")
+    return found
+
+
+def _named_write_problems(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
+    """A named write writing anything but its own visit columns (EKO-5-03, ADR-0003-C35)."""
+    allowed = {f"VisitRow.{column}" for column in NAMED_WRITES[function.name]}
+    found = _owned_writes(function)
+    problems = [f"writes {item}, beyond its columns" for item in found if item.startswith(
+        "VisitRow.") and item not in allowed]  # fmt: skip
+    problems += [item for item in found if not item.startswith("VisitRow.")]
+    if not any(item in allowed for item in found):
+        problems.append("writes none of its columns")
+    return problems
+
+
+def _filters_by_owner(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Whether the function compares an `owner_subject` column for equality with one of its own
+    parameters: the by-owner filter of the calendar-sync by-owner read (EKO-5-03)."""
+    parameters = {a.arg for a in [*function.args.posonlyargs, *function.args.args,
+                                  *function.args.kwonlyargs]} - {"self", "cls"}  # fmt: skip
+    for node in ast.walk(function):
+        if isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], ast.Eq):
+            sides = (node.left, node.comparators[0])
+            for column, other in (sides, sides[::-1]):
+                if (
+                    isinstance(column, ast.Attribute)
+                    and column.attr == "owner_subject"
+                    and isinstance(other, ast.Name)
+                    and other.id in parameters
+                ):
+                    return True
+    return False
+
+
 def calendar_sync_problems(
     files: Mapping[str, str], calendar_sync_reads: frozenset[str] = CALENDAR_SYNC_READS
 ) -> list[str]:
-    """`path: reason` for a listed function that is missing, writes an owned row, names an owned
-    column outside `CALENDAR_SYNC_COLUMNS`, takes a scope, or that a module under
-    `backend/app/api/` or `backend/app/auth/`, or any module they reach (a service a request
-    reaches), names."""
+    """`path: reason` for a listed function that is missing, writes an owned row (but the two
+    named writes, each only its own visit columns), names an owned column outside its stated set,
+    takes a scope, reads without its filter, or that a module under `backend/app/api/` or
+    `backend/app/auth/`, or any module they reach (a service a request reaches), names."""
     problems = []
     trees = {
         path: ast.parse(text)
@@ -492,22 +591,33 @@ def calendar_sync_problems(
             problems.append(f"{entry}: the listed function is not defined")
             continue
         for function in found:
-            reason = _writes_owned(function)
-            if reason:
-                problems.append(f"{entry}: {reason}")
+            if name in NAMED_WRITES:
+                problems += [f"{entry}: {r}" for r in _named_write_problems(function)]
+            else:
+                reason = _writes_owned(function)
+                if reason:
+                    problems.append(f"{entry}: {reason}")
+            columns = BY_OWNER_READS.get(
+                name, NAMED_WRITE_COLUMNS if name in NAMED_WRITES else CALENDAR_SYNC_COLUMNS
+            )
             closure = _module_closure(trees[path], function)
             aliases = _aliases([trees[path], function])
             named = set().union(*(_owned_columns(n, aliases) for n in closure))
-            for column in sorted(named - CALENDAR_SYNC_COLUMNS):
+            for column in sorted(named - columns):
                 problems.append(f"{entry}: names {column}, outside the calendar-sync columns")
             if _scope_parameter(function) is None:
                 problems.append(f"{entry}: takes a visibility scope")
             if name in WHOLE_TABLE_READS:
                 problems += [f"{entry}: {r}" for r in _returns_more_than_identifiers(function)]
+            elif name in BY_OWNER_READS:
+                if not _filters_by_owner(function):
+                    problems.append(f"{entry}: reads without a by-owner filter")
             elif not _filters_by_one_parameter(function):
                 problems.append(f"{entry}: reads without a by-one-visit filter")
         if name not in CALENDAR_SYNC_NAMES:
-            problems.append(f"{entry}: not one of the three functions the list holds (D-16)")
+            problems.append(
+                f"{entry}: not one of the six functions the list holds (D-16, EKO-5-03)"
+            )
         for holder in sorted(request_reached):
             if holder != path and _names_function(trees[holder], name):
                 problems.append(f"{holder}: a module a request reaches names {name}")

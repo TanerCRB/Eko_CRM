@@ -62,18 +62,17 @@ OPERATIONS: dict[str, Callable[[Any], object]] = {
 
 # EKO-5-02 implements create, update, delete and read (C-1 A; D-5 on #329); their behaviour on
 # the wire is proven by `tests/unit/test_eko502_c36_provider_outcomes.py` and
-# `tests/runtime/eko502/`. Only the list stays unfilled until EKO-5-03.
-UNFILLED = ("list_events",)
+# `tests/runtime/eko502/`. EKO-5-03 fills in the list, the last one (its Definition of done; the
+# wire in `tests/unit/test_eko503_k02_adapter_tells_an_all_day_event.py`).
+UNFILLED: tuple[str, ...] = ()
 FILLED = tuple(sorted(set(OPERATIONS) - set(UNFILLED)))
 
 
-@pytest.mark.parametrize("operation", UNFILLED)
-def test_eko501_k07_google_adapter_event_operations_send_nothing(
-    double: gd.Double, operation: str
-) -> None:
-    provider = adapter(double)
-    with pytest.raises(NotImplementedError):
-        OPERATIONS[operation](provider)
+def test_eko501_k07_google_adapter_event_operations_send_nothing(double: gd.Double) -> None:
+    """Rewritten by EKO-5-03: no event operation is left unfilled, so none answers
+    `NotImplementedError`; each is held to the filled-in operation's test below."""
+    assert UNFILLED == ()
+    assert FILLED == tuple(sorted(OPERATIONS))
     assert double.requests() == []
 
 

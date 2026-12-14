@@ -2,10 +2,16 @@ import { act } from "@testing-library/react";
 import { vi } from "vitest";
 import type { Action, ActionList, ActionReminders } from "../../src/api/actions";
 import type { Problem, SessionInfo } from "../../src/api/auth";
-import type { LinkStart, LinkState, Unlinked } from "../../src/api/calendarLink";
+import type {
+  CalendarRead,
+  LinkStart,
+  LinkState,
+  LinkStatusRead,
+  Unlinked,
+} from "../../src/api/calendarLink";
 import type { CustomerList } from "../../src/api/customers";
 import type { RepList } from "../../src/api/reps";
-import type { VisitList } from "../../src/api/visits";
+import type { Visit, VisitList } from "../../src/api/visits";
 import { mount } from "../../src/mount";
 import { action } from "./actions-http";
 import { FARM, visit } from "./visits-http";
@@ -18,11 +24,14 @@ import { clockAt } from "./zone";
 
 export type CalendarReply =
   | { status: 200; body: LinkState }
+  | { status: 200; body: LinkStatusRead }
+  | { status: 200; body: CalendarRead }
   | { status: 200; body: LinkStart }
   | { status: 200; body: Unlinked }
   | { status: 200; body: SessionInfo }
   | { status: 200; body: CustomerList }
   | { status: 200; body: VisitList }
+  | { status: 200; body: Visit }
   | { status: 200; body: ActionList }
   | { status: 200; body: Action }
   | { status: 200; body: ActionReminders }
@@ -46,6 +55,7 @@ export const SESSION_URL = "/api/auth/session";
 export const LINK_URL = "/api/calendar-link";
 export const LINK_START_URL = "/api/calendar-link/start";
 export const LINK_COMPLETE_URL = "/api/calendar-link/complete";
+export const LINK_READ_URL = "/api/calendar-link/read";
 export const CUSTOMERS_URL = "/api/customers";
 export const VISITS_PERIOD_URL = "/api/visits/period";
 export const VISITS_URL = "/api/visits";

@@ -176,7 +176,7 @@ class VisitRow(Base):
     cannot make an identifier be issued twice (ADR-0006 *Visit identifiers are never reused*).
     No column holds Planned or Held: they are derived from `ends_at` at read time. Revision 0011
     (EKO-4-02) adds the stored Moved flag and Cancelled fact, each `false` for a row an `INSERT`
-    does not name them in.
+    does not name them in; revision 0017 (EKO-5-03) the stored Awaiting-decision state, likewise.
     """
 
     __tablename__ = "visit"
@@ -200,6 +200,10 @@ class VisitRow(Base):
     moved: Mapped[bool] = mapped_column(Boolean, server_default=false())
     # Final once set (G-3 A); it outranks the clock when the state is derived. PD-C4.
     cancelled: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    # Revision 0017 (EKO-5-03): its event was found deleted in the calendar while the visit was
+    # Planned; set only by the worker, never cleared by a change; it outranks the clock,
+    # Cancelled outranks it. PD-C4.
+    awaiting_decision: Mapped[bool] = mapped_column(Boolean, server_default=false())
 
 
 class VisitCalendarTransferRow(Base):
@@ -312,8 +316,9 @@ class ActionStatusChangeRow(Base):
 
 # The stored link states (`app.domain.calendar_link.LinkState`); revision 0016 adds `held_unused`.
 _LINK_STATES = "'linked', 'access_lost', 'unlinked', 'held_unused'"
-# The job kinds of the queue; revision 0016 (EKO-5-02) adds the three visit jobs.
-_JOB_KINDS = "'revoke_link', 'create_event', 'update_event', 'delete_event'"
+# The job kinds of the queue; revision 0016 (EKO-5-02) adds the three visit jobs, revision 0017
+# (EKO-5-03) the page-open read.
+_JOB_KINDS = "'revoke_link', 'create_event', 'update_event', 'delete_event', 'read_calendar'"
 # The event record's states (`app.domain.calendar_events.EventState`).
 _EVENT_STATES = "'pending', 'confirmed', 'deleted', 'removal_not_carried_out'"
 
@@ -394,8 +399,8 @@ class BackgroundJobRow(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     kind: Mapped[str] = mapped_column(Text(collation="C"))
-    # The record the job concerns: for `revoke_link`, `calendar_link.id`; for a visit job,
-    # `calendar_event.id` (revision 0016).
+    # The record the job concerns: for `revoke_link` and `read_calendar` (revision 0017),
+    # `calendar_link.id`; for a visit job, `calendar_event.id` (revision 0016).
     record_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     attempts: Mapped[int] = mapped_column(Integer)
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

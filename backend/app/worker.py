@@ -7,7 +7,9 @@ display-name copies (EKO-3-08); and, since EKO-5-01, the calendar jobs: the purg
 transactions, the link check and the revocation retry (`app.services.calendar_link_jobs`); and,
 since EKO-5-02, the visit jobs that mirror visits into their owners' calendars
 (`app.services.calendar_sync`), in a loop of their own that reads the queue at least every 10
-seconds, whatever the link jobs' wait (the EKO-5-02 addendum draft, section 5).
+seconds, whatever the link jobs' wait (the EKO-5-02 addendum draft, section 5); and, since
+EKO-5-03, the calendar poll (`app.services.calendar_poll`), in a loop of its own, which is also
+the link check (the EKO-5-03 addendum draft, section 5).
 
 It is the worker's composition point (the EKO-5-01 ADR-0006 addendum draft, section 1): it builds
 the one calendar provider and hands it inward; nothing else the worker runs names the provider.
@@ -31,6 +33,7 @@ from app.integrations.calendar import CalendarProvider
 from app.integrations.google import GoogleCalendarProvider
 from app.integrations.google import http_client as calendar_http_client
 from app.services.calendar_link_jobs import LinkJobs
+from app.services.calendar_poll import CalendarPolls
 from app.services.calendar_sync import VisitJobs
 from app.services.retention import run_once
 
@@ -54,12 +57,18 @@ def run(
     sealer = Sealer(calendar.token_key())
     jobs = LinkJobs(CalendarLinkStore(database), provider, sealer)
     environment = calendar.app_calendar_environment_id
-    visit_jobs = VisitJobs(CalendarEventStore(database, environment), provider, sealer, environment)
+    events = CalendarEventStore(database, environment)
+    visit_jobs = VisitJobs(events, provider, sealer, environment)
+    polls = CalendarPolls(CalendarLinkStore(database), events, provider, sealer, environment)
     visits = threading.Thread(
         target=visit_jobs.serve, args=(stop, clock, FIRST_SWEEP_AFTER_SECONDS), name="visit-jobs"
     )
+    polling = threading.Thread(
+        target=polls.serve, args=(stop, clock, FIRST_SWEEP_AFTER_SECONDS), name="calendar-polls"
+    )
     logger.info("worker started")
     visits.start()
+    polling.start()
     try:
         wait = FIRST_SWEEP_AFTER_SECONDS
         while not stop.wait(wait):
@@ -67,6 +76,7 @@ def run(
     finally:
         stop.set()
         visits.join()
+        polling.join()
         calendar_http.close()
         database.dispose()
     logger.info("worker stopping")

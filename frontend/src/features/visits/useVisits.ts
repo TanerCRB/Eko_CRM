@@ -28,10 +28,15 @@ function inStartOrder(result: VisitsResult): VisitsResult {
 // attempt it answers, so a late answer to an older one never shows and a new request shows loading
 // until its own answer arrives. A retry of the same request keeps showing that request's last
 // listed answer until the new one arrives, so the rows and an open change dialog stay mounted
-// through the re-read after a change (EKO-4-08). The server state lives here only, never copied
-// into a global store.
-export function useVisits(request: VisitsRequest | null): { state: VisitsState; retry: () => void } {
-  const [attempt, setAttempt] = useState(0);
+// through the re-read after a change (EKO-4-08). `refresh`, raised by the screen above, is read
+// again the same way (EKO-5-03: a completed page-open read). The server state lives here only,
+// never copied into a global store.
+export function useVisits(
+  request: VisitsRequest | null,
+  refresh = 0,
+): { state: VisitsState; retry: () => void } {
+  const [retries, setRetries] = useState(0);
+  const attempt = retries + refresh;
   const [answer, setAnswer] = useState<{
     request: string;
     attempt: number;
@@ -62,7 +67,7 @@ export function useVisits(request: VisitsRequest | null): { state: VisitsState; 
   return {
     state: shown ?? { kind: "loading" },
     retry: () => {
-      setAttempt((count) => count + 1);
+      setRetries((count) => count + 1);
     },
   };
 }

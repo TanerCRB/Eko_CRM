@@ -43,7 +43,7 @@ def plant_visit(backup_lab: BackupLab, customer_id: str) -> str:
 def test_k01_no_visit_identifier_is_issued_twice_after_a_restore(backup_lab: BackupLab) -> None:
     backup_lab.lab.at_head()
     [[revision]] = backup_lab.sql("SELECT version_num FROM alembic_version")
-    assert revision == "0016"
+    assert revision == "0017"
     customer_id = backup_lab.plant_customer(OWNER)
     before = {plant_visit(backup_lab, customer_id) for _ in range(3)}
     names_before = set_names(backup_lab.double)
@@ -65,8 +65,9 @@ def test_k01_no_visit_identifier_is_issued_twice_after_a_restore(backup_lab: Bac
             "SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = 'public' AND c.relkind = 'S'",
         ) == [["app_session_id_seq"]], "only revision 0003's session identity has a sequence"
-        # EKO-4-02: revision 0011 adds the only defaults (PD-C4); any other one, on `id` or any new
-        # column, or an identity, is an extra or changed row here.
+        # EKO-4-02: revision 0011 adds the only defaults (PD-C4), and EKO-5-03's revision 0017 one
+        # more constant `false` (PD-C4); any other one, on `id` or any new column, or an identity,
+        # is an extra or changed row here.
         assert restore_psql(
             container,
             "eko",
@@ -75,9 +76,10 @@ def test_k01_no_visit_identifier_is_issued_twice_after_a_restore(backup_lab: Bac
             "WHERE table_schema = 'public' AND table_name = 'visit' "
             "AND (column_default IS NOT NULL OR is_identity = 'YES') ORDER BY column_name",
         ) == [
+            ["awaiting_decision", "boolean", "false", "NO"],
             ["cancelled", "boolean", "false", "NO"],
             ["moved", "boolean", "false", "NO"],
-        ], "a visit column other than moved and cancelled has a default, or one is an identity"
+        ], "a visit column other than the three state columns has a default, or one is an identity"
         _, database = store_on(port, password)
         try:
             store = VisitStore(database)

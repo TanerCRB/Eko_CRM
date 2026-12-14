@@ -166,6 +166,8 @@ def test_eko501_k02_edge_another_key_loses_access_and_keeps_the_token(links: Lin
     links.clock.advance(minutes=2)
     links.worker_step()
 
-    assert status_of(rep) == LINKED
+    # EKO-5-03 (Q-A4 A): the status read also reports the instant of the poll that completed.
+    read_at = links.clock.now().isoformat().replace("+00:00", "Z")
+    assert status_of(rep) == {**LINKED, "last_read_at": read_at}
     assert stored_token(links.pg, REP_A) == sealed
     assert status_of(rep) != NOT_LINKED
