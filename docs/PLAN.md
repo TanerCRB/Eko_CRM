@@ -3253,7 +3253,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   of a deadlock; a job whose worker died mid-attempt has no bound (out of scope). Mutation patches:
   [PR #368](https://github.com/TanerCRB/Eko_CRM/pull/368) description and the QA reports it cites.
 
-- [ ] **EKO-5-03** — Bring Google-side changes back into the app (#377).
+- [x] **EKO-5-03** — Bring Google-side changes back into the app (#377).
   *Done when:* tests against a Google test double, through the EKO-5-01 provider interface, prove:
   only events carrying this environment's marker and a visit's stored event identifier are read —
   an unmarked event, another environment's marker, a twin and another owner's event change no
@@ -3273,3 +3273,46 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   Google changes to Held visits; recurring occurrences (later, no task yet); reading title,
   location or description back; push notifications and sync tokens (rejected in ADR-0006).
   Req: VIS-2, VIS-4, VIS-5, VIS-6, VIS-9, PRH-2. After: EKO-5-02.
+  **Done 2026-12-15:** merged in [PR #386](https://github.com/TanerCRB/Eko_CRM/pull/386) as
+  `0d015e2e027aa01e0c2af5c2d3787cbffb81f4d5` by the human on 2026-12-15; verified at
+  `c29f3fa48c3ddfe0aba41e04dbe7e8e773ee0d51` (the PR head `ebe477c3a8daf9765c91d7c116adec27db6caa74`
+  differs from it only by one cost-register row), with all nine required checks green at the head,
+  both runtime jobs included. The worker polls each working link's own primary calendar at least
+  every 2 minutes, listing only events that carry this environment's second private key `eko_env`
+  and end after the poll instant minus one day; a time change made in Google reaches a Planned visit
+  through the stored event identifier and sets Moved, title, location and description never flow
+  back, a time the visit cannot hold is written back, the later change wins with the application
+  winning a tie on both the poll and the update job's read-before-write, and the application's own
+  writes, including one in flight while the poll lists, are never taken for a Google change; an event
+  Google answers deleted or absent on a direct read under a working link puts a Planned visit into
+  Awaiting decision (migration 0017, `visit.awaiting_decision`), which every visit read reports and the
+  SPA shows as the "decision" badge with no action; opening Wizyty, My day or a visit detail with a
+  linked calendar asks `POST /api/calendar-link/read` for an immediate read, at most one per owner in
+  any 30 s, answered with `requested_at`, and the SPA waits for `last_read_at` to reach it (gate 1
+  Q-A1..Q-A5, G-1 A; code phase Q-FE-1 A; the ADR-0006 and ADR-0003 addenda of 2026-12-14 with
+  ADR-0006-C41..C43 and ADR-0003-C56, ADR-0003-C35 widened by `VisitRow.owner_subject`). The criteria
+  are held by `backend/tests/runtime/eko503/` (`test_eko503_k01_*` to `test_eko503_k07_*`,
+  `test_eko503_r03_the_list_window.py` and QA's `test_eko503_qa_*` contrasts), the eko503 unit and
+  static tests and `frontend/tests/` (`eko503-k05-*`, `eko503-k06-*`); the eko502, eko507 and eko508
+  suites pass. QA's mutations are M-EKO-5-03-01..100 in the mutation register: 91 killed, 9 survived
+  and held as recorded exceptions (-26, -68, -80 until 2027-03-15; -05, -29, -38, -58, -59, -90 until
+  2027-01-14, owed by follow-up [#387](https://github.com/TanerCRB/Eko_CRM/issues/387)). Verdicts:
+  round 0 at `1321f35`: QA PROOF HOLDS, Invariant Guardian PASS, Reviewer STOP (R-01 Medium: an
+  update in flight while the poll listed was taken for a Google change; R-02 Medium: the page-open
+  wait ended on any completed read; R-03 Low: the list had no window), Security Auditor PASS WITH
+  RESERVATIONS (S-01 Medium: the visit's owner was not re-checked at the write); fix round 1 at
+  `39b8d4b`: QA PROOF HOLDS (at `baa17ef`), Invariant Guardian, Reviewer and Security Auditor PASS
+  with every finding resolved; fix round 2 at `c29f3fa` after CI went red on three whole-application
+  route registries that did not list the new operation: Invariant Guardian PASS. At gate 2 the human
+  accepted the developer assumptions (backend A-01..A-18, frontend A-01..A-04, A-06, A-07) and the
+  amendments, written under the criteria on #377 (scope re-locked, fingerprint `6c3a3104`); the
+  assumptions with no test behind them are owed by #387. The real-account run of 2026-12-15
+  ([`docs/evidence/EKO-5-03/real-account-2026-12-15.md`](evidence/EKO-5-03/real-account-2026-12-15.md))
+  saw a Google time change and a deletion reach the visit through page-open reads, hand-made events
+  stay out, the `eko_env` filter hold on Google's side, and `timeMin` act as an exclusive bound on the
+  end with an all-day end at Warsaw midnight. Not proven: the 2-minute poll timed on a real account,
+  conflicts, Held visits and impossible times against real Google, true concurrency (a reassignment
+  committing while a write waits on the row lock; several worker processes), and the SPA against a
+  real backend beyond that run. Mutation patches: the two patch-set comments on
+  [PR #386](https://github.com/TanerCRB/Eko_CRM/pull/386) (Base `77fe612`, Base `baa17ef`) and the
+  QA reports its description cites.

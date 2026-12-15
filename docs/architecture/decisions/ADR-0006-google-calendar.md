@@ -1183,3 +1183,216 @@ as corrected above.
 | Control | Acceptance criterion |
 |---|---|
 | ADR-0006-C40 | With the worker running against the test double slowed so that its measured throughput μ is about 2 jobs per second, and first attempts committed at 1.5μ or more for 60 seconds with at least a quarter of them unsent at the window's end: every retry that falls due in the window and every first attempt of the burst, the first committed included, reaches the double no later than 60 seconds after it became due; a retry due after the window is not sent before its due instant; at 0.75μ no more than 4 committed first attempts are unsent at the window's end; a visit committed after another owner's first link resumed 50 jobs committed 2 hours before that link is first attempted within 15 seconds of its commit; a visit's later job waiting longer than 60 seconds is not sent before its earlier job is confirmed or ended, and reaches the double within 60 seconds after that; a job of an owner without a working link is never sent, and reaches the double within 60 seconds of that owner's first link; a relink after lost access and a relink of a link held unused make every job of the owner due at the relink, a relink of a working link keeps the instants of jobs already due, and a first link keeps a removal not carried out at its 24-hour instant; a restore of a lost link makes the owner's jobs due before it due at the restore, while a retry due after the restore and another owner's overdue job keep their instants; the tests of ADR-0006-C9, C33 and C39 pass unchanged. |
+
+### 2026-12-14 — Google changes back: polling, the environment key, all-day events, the page-open read, the interim answers lifted, and rules of polling still interim
+
+**Status:** Accepted 2026-12-14 (gate 1 of EKO-5-03, Issue #377). Amended at gate 2 of EKO-5-03
+on 2026-12-15 (below).
+
+**What it changes.** From this date:
+
+- **Only a Planned visit takes a Google change (declared narrowing of *Conflict rule*).** A
+  Google time change, a deletion in Google and the write-back of a time the visit cannot hold
+  apply only to a visit Planned when the change is applied: not cancelled, not Awaiting decision,
+  and ending after the instant of the poll or job that applies it. The sentence "A deletion in
+  Google always puts the visit into Awaiting decision (VIS-11), whatever the instants" reads "A
+  deletion in Google puts a Planned visit into Awaiting decision (VIS-11), whatever the
+  instants".
+- **Awaiting decision is a stored state of the visit.** Revision `0017` (expand only) adds
+  `visit.awaiting_decision`, `NOT NULL` with the constant default `false` (PD-C4). The state
+  reported is Cancelled when the visit is cancelled, else Awaiting decision whatever the clock,
+  else Held from the end instant on, else Planned: it never becomes Held, and Cancelled outranks
+  it. A confirmed deletion moves the visit's event record to the existing state `deleted`, so it
+  is neither compared nor read directly again. Every visit answer may carry `state`
+  `awaiting_decision`; the SPA's typed client accepts exactly that value besides the three it
+  knew and still fails closed on any other. An edit of an Awaiting-decision visit is accepted,
+  keeps the state and sends nothing to Google; a cancel makes it Cancelled.
+- **The environment key.** Every create and update also writes a second private extended
+  property, `eko_env`, holding this environment's identifier alone, beside the marker, which keeps
+  its key; matching keeps using the marker. Polling's list filters on that key and on the event's
+  end, after the poll's own instant less one day, reads every page of that window and asks only
+  for the read-back and paging fields; matching alone decides what is the application's event: a
+  listed event is a visit's event only when its identifier is the one stored for a confirmed
+  event record of the calendar's own owner and it carries that visit's marker in this
+  environment. A confirmed event of a Planned visit outside the window is a confirmed event
+  missing from the list (*Polling*) and is read directly; each such read ends in a deletion, a
+  visit no longer Planned, or one write that brings the event into the window. A confirmed event
+  written before this date is rewritten once by an update the worker queues, never by a
+  migration.
+- **The list window.** The lower bound is the poll's instant, taken from the worker's injected
+  clock (the page-open read included), less 24 hours, never the adapter's or the wall clock. It
+  is sent to Google as `timeMin`, RFC 3339 with an explicit offset, the same value on every page,
+  and is exclusive: Google returns the events whose end is after it. An all-day event's end is
+  read at midnight of its end date in the calendar's time zone (Europe/Warsaw for the calendar
+  observed on 2026-12-15, below). There is no upper bound. The list asks for pages of 250 events
+  and follows every `nextPageToken`, an empty page carrying one included, up to 200 pages; a
+  longer list, or a list answered "not found" or refused, is a failed read.
+- **All-day events.** `ProviderEvent` gains one field, appended last, telling an event whose
+  start or end is a date without a time; the adapter sets it on a listed and on a directly read
+  event and raises no outcome for it. Such an event, or one whose end is not after its start, is
+  a Google change the visit cannot hold. `list_events` gains one required keyword-only parameter,
+  appended last: the instant after which a listed event ends; a naive instant is refused.
+- **Polling serves as the link check.** Each "linked" link holding a token is polled no later
+  than 100 seconds after the later of its last successful poll and its last attempt in the
+  worker process (a new link first at link time plus 100 seconds), and at once when its owner's
+  page-open read is waiting. Polls of different links run side by side, apart from the visit
+  jobs. Each poll starts with the refresh the check made and has the check's outcomes; a grant
+  refused as invalid at the refresh, the list or a direct read is lost access, and every other
+  failure changes no link and no visit. A poll is completed when the refresh, the list and every
+  direct read it made were answered; a completed poll sets the instant the link was last used
+  successfully to the instant the poll started. No refresh-only check runs.
+- **What a poll applies.** For a Planned visit, a start or end in Google that differs from the
+  record's last synchronised values, and is neither the application's own write (recognised by
+  its `updated` instant) nor the times of an update of the application still in flight, is a
+  Google time change. It is applied unless an update of the record committed at or after Google's
+  `updated` instant is queued (the later change wins, a tie goes to the application). A start
+  change sets Moved; an end-only change does not. The write goes ahead only while the event
+  record still holds the values the poll or job compared; otherwise it writes nothing, and the
+  outcome of the update in flight decides. A time the visit cannot hold is written back by one
+  update job, conditional on the version it reads, queued only while no job of the record is
+  left.
+- **The page-open read.** A state-changing request of the caller's own session, needing `rep`
+  (403 otherwise, nothing stored, no Google request), naming no subject, owner, visit or
+  provider (422 on an unknown field), asks the worker to poll the caller's own calendar. At most
+  one read starts per owner in any 30 seconds, decided in the database whatever the number of
+  sessions. A request inside the 30 seconds, or for an owner with no working link, starts
+  nothing and succeeds. The answer holds no customer value; the link-status read reports the
+  instant of the owner's last completed read. The request is held in the job queue, never on
+  the link row. As built:
+  - the request is `POST /api/calendar-link/read` with an empty object as its body. In one
+    transaction that locks the owner's link row (and writes nothing to it), an owner whose link
+    is "linked" with a token and who made no request in the last 30 seconds gets a
+    `read_calendar` job naming the link by record identifier;
+  - the answer is `{"started": true, "requested_at": <this request's instant>}` for a new
+    request, `{"started": false, "requested_at": <the standing request's instant>}` within 30
+    seconds of an earlier request of the same owner from any session, and `{"started": false}`,
+    with no `requested_at`, without a working link;
+  - the worker carries a waiting request out with the link's next poll, whatever that poll's
+    outcome; a failed poll consumes it. The job row stays, no longer due, until 30 seconds after
+    its request, as the instant of the owner's last request; the row of a link deleted meanwhile
+    is left in place, at most one per removed link;
+  - the status read `GET /api/calendar-link` carries `last_read_at`, the instant the link was
+    last used successfully, absent (not null) until the first completed poll since the link was
+    made. The read asked for is done once `last_read_at` is at or after `requested_at`. The SPA
+    sends the request only when its link status for this arrival is `linked`, reads the status
+    again every 2 seconds at most 15 times, reads its visits again once `last_read_at` reaches
+    `requested_at`, waits for nothing on `{"started": false}` without `requested_at`, and treats
+    `{"started": true}` without it as a client failure.
+- **Interim answers of 2026-12-07 lifted for a Planned visit:** a Google time change at an
+  update's read, a cancelled or absent event at that read and an update answered gone (read
+  directly; a read answered deleted or absent under a working link gives Awaiting decision), a
+  refused version (back to the read, at most three reads in one attempt, then the *Retry*
+  cadence), and "already exists" for a cancelled event (Awaiting decision). A job that finds the
+  deletion clears the visit's Unsynchronised flag. **Kept as the reading of *No second event*:**
+  "already exists" for a live event not carrying this visit's marker ends the job, nothing
+  written, the visit flagged. **Kept for a visit not Planned when its update job runs:** a Google
+  change or deletion that job finds ends it with nothing written.
+- **Interim, until EKO-5-05 / EKO-5-06 decide otherwise at their gate 1 (declared deviation
+  from *Ownership*):** another owner's recorded event found by a poll counts nowhere, is never
+  changed or deleted through that link, holds no link and raises no notice.
+- **Interim, until the restore and orphan task decides otherwise at its gate 1 (declared
+  deviation from *Events a restored database does not know*):** an orphan is neither imported,
+  changed nor deleted at any poll and raises no notice.
+- **The transfer mark** (addendum of 2026-12-03, as read by the addendum of 2026-12-07) is
+  "read by no operation but a visit job's stop, a poll's exclusion of the visit and the
+  condition of the two by-visit writes of the ADR-0003 addendum of 2026-12-14, until EKO-5-06".
+  A visit marked, or owned by another subject than its event record names, takes no Google
+  change: judged at the poll's or the update job's read, and again by the write under the
+  visit's row lock.
+
+**Amended at gate 2 of EKO-5-03 (2026-12-15).** The human decided these after verification
+(Security Auditor finding S-01, Reviewer finding R-03): the owner and the transfer mark judged
+again under the visit's row lock, and the list bounded below by the event's end. They narrow what
+is read and restate no further accepted text. The human also accepted at gate 2 the developers'
+assumptions recorded under the criteria of Issue #377; where they fix behaviour, the text above
+follows them (*Corrections before acceptance into this text*).
+
+**Restated controls ADR-0006-C31, C34, C36; new controls ADR-0006-C41..C43** (table below).
+This narrows one accepted sentence, declares two interim deviations and restates three
+controls, so it is a declared deviation. Every other rule and control is unchanged.
+
+**Numbering.** This addendum is appended after the addendum of 2026-12-10 on visit-job fairness
+(ADR-0006-C40). It keeps the numbers ADR-0006-C41..C43 that the draft, the EKO-5-03 code and its
+tests use.
+
+**Corrections before acceptance into this text.** The draft's addendum text, as amended on
+2026-12-14, is corrected here to follow the merged code of PR #386 and the assumptions the human
+accepted at gate 2 on 2026-12-15 (Issue #377, the "Amended at gate 2" lines; the developers'
+assumption numbers below are those lines', not this decision's *Assumptions about Google*):
+
+- the stored state, its order and the enum value (draft sections 1 and 10) are stated here, not
+  only in the draft;
+- the environment key is named (`eko_env`); the list's page size, page limit and the answer to a
+  refused list are stated; `timeMin` is exclusive, and an all-day end counts at midnight of its
+  end date in the calendar's zone, as the backend's assumption A-18 assumed and the record of
+  2026-12-15 observed;
+- the cadence is 100 seconds, held per worker process, a new link first polled at link time plus
+  100 seconds (A-04); a completed poll is one whose refresh, list and direct reads were all
+  answered (A-07); a refused grant at the list or a direct read is lost access, as at the
+  refresh (A-11); the instant last used successfully is the start of the completed poll;
+- the draft said that matching alone decides; it is stated how: a listed event under the stored
+  identifier that carries another environment's marker is left alone (A-06);
+- a Google change applies only while the record still holds the compared values, and a poll that
+  loses to an update in flight writes nothing (A-16); a job that met such a write retries on the
+  existing cadence (A-09); Moved is set by a start change only;
+- the write-back of a time the visit cannot hold, and the once-only rewrite, are not queued while
+  another job of the record is left (A-12); the rewrite is held once per worker process in memory
+  and repeats, idempotently, after a restart (A-13); no rewrite follows a change applied whose
+  end is at or before the poll's instant (A-17);
+- a refused version is read again at most three times in one attempt (A-08); a job that finds a
+  deletion clears the flag (A-10);
+- the page-open read's route, answer shape with `requested_at` (A-02 with A-15), the link-row lock
+  that serialises one owner's requests, the consumption of a request by a failed poll (A-05), the
+  rows of deleted links (A-14), `last_read_at` absent until the first completed read (A-03), and
+  the SPA's side (frontend assumptions A-01..A-04, A-06, A-07, and A-03 with the Reviewer's R-02).
+
+ADR-0006-C42 carries the answer shape. Every other control row is the draft's, as amended on
+2026-12-14.
+
+**Residual risks accepted at gate 2.**
+
+- A record outside the list window whose queued job ends with nothing written is read directly
+  at each poll, about one read every 2 minutes and no write, until the worker restarts, because
+  its rewrite is held once per process.
+- ADR-0003-C35 does not see a write to the transfer table statically; ADR-0006-C43 holds at
+  runtime that the two by-visit writes leave the transfer mark byte-equal.
+- The calendar's time zone cannot be read under `calendar.events.owned` (below), so the reading of
+  an all-day end at Warsaw midnight rests on the one account observed. For a calendar in another
+  zone, the window's edge for an all-day event moves by that zone's offset; such an event is then
+  listed, or read directly once, and in both cases is a time the visit cannot hold.
+
+**Why.** EKO-5-03 builds polling and Awaiting decision. Today's marker cannot be filtered per
+environment, the adapter reads an all-day event as a timed one, and C-2 A limits Google changes
+to Planned visits. The human chose C-1..C-5 A on Issue #377. Approved by the human at gate 1 of
+EKO-5-03 on 2026-12-14; the amendments of 2026-12-14 and the assumptions were approved at gate 2
+on 2026-12-15. The text is that of
+[`EKO-5-03-google-changes-back-adr0006-adr0003-addendum-draft-2026-12-14.md`](EKO-5-03-google-changes-back-adr0006-adr0003-addendum-draft-2026-12-14.md),
+as corrected above.
+
+**Assumptions about Google checked by the real-account record of 2026-12-15.** The human's run
+against one synthetic consumer Gmail primary calendar with the scope `calendar.events.owned` is
+recorded in
+[`docs/evidence/EKO-5-03/real-account-2026-12-15.md`](../../evidence/EKO-5-03/real-account-2026-12-15.md).
+It shows, for that account only, and nothing about production:
+
+| # | Status after the record | What the record shows |
+|---|---|---|
+| A-9 | holds for this account, the filter on one environment included | `events.list` with `privateExtendedProperty=eko_env=eko-dev` returned only the application's events; hand-made events visible to an unfiltered list under the same scope (a timed twin and two all-day events) were not returned; `eko_env=eko-other` returned none. Whether Google's "duplicate" copies the property was not tried |
+| A-13 | partly holds | a deletion in Google put the visit into Awaiting decision three seconds after a page-open read, so the direct read answered deleted or absent; an event moved to another calendar and an update of a deleted event were not tried |
+| the list window (amendment R-03; no numbered assumption) | holds for this account | `timeMin` with a six-digit fractional second and an offset was accepted, as an exclusive lower bound on the event's end: an all-day event dated 14 December (end date 15 December) was excluded at `2026-12-15T00:00:00+01:00` and at `2026-12-14T23:59:59Z`, and included at `2026-12-14T23:59:59+01:00`, so its end is read at Europe/Warsaw midnight |
+| paging (no numbered assumption) | holds for this account | with `maxResults=1` Google returned empty pages carrying `nextPageToken`; the application follows every token |
+| change detection (A-12, VIS-6) | consistent with the record, not isolated | a time change made in Google reached the visit, Moved set, at the poll that followed a page-open read one second earlier; the hand-made twin's `etag` stayed unchanged |
+| the calendar's time zone | cannot be read | `users/me/settings/timezone` answered `403` under this scope, as *OAuth flow and scope* expects of a scope reaching no calendar settings |
+
+No assumption was found false, so this record changes no rule.
+
+**Restated controls ADR-0006-C31, C34, C36 and new controls ADR-0006-C41..C43.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0006-C31 (restated) | With the clock fixed, against the test double: each "linked" link gets a refresh and a filtered list of its calendar at least once in every 2 minutes; a refresh answered as an invalid grant makes the link "access lost", sets the instant it was lost and deletes the token; a server error, a rate limit and an unreachable double, at the refresh, the list or a direct read, change no link and no visit; "unlinked", "access lost", "held unused" and never-linked owners get no request; no status read sends a request to the double; a successful poll sets the instant the link was last used successfully. |
+| ADR-0006-C34 (restated) | Against the test double: an "already exists" answer for a live event carrying a foreign or no marker gives zero writes, the job ended, the visit flagged, every other visit column and the visit's notes and actions byte-equal, and no Awaiting decision; the same for a visit Held or Cancelled when its update job meets a Google time change or a deletion; a delete answered absent after a sent and unanswered create reads again at the next retry step and deletes an event that appears. |
+| ADR-0006-C36 (restated) | Event operations answered conflict, precondition failed, not found or gone, and a refusal that is neither a rate limit nor a project-level answer raise the four neutral outcomes; an event operation answered `403 accessNotConfigured` raises the outcome of an unavailable provider; a refresh and a revocation given the same answers raise what they raised at `3f9cead`; the signatures of `CalendarProvider` and its existing types equal those recorded from `3f9cead`, except that `ProviderEvent` ends with exactly one added field telling an all-day event and `list_events` ends with exactly one added parameter, required (no default) and keyword-only, the instant after which a listed event ends; an all-day event listed or read raises no outcome and is returned with that field set. |
+| ADR-0006-C41 | Against the test double, with the clock fixed: every list request, on every page, names the environment-key filter with this environment's identifier, the lower bound on the event's end equal to the fixed instant less one day, and a field selection without `summary`, `location`, `description`, attendees, creator or organiser, and every page of the window is read; every create and update body holds the environment key; with the double returning events the filter excludes (unmarked, another environment's, a twin, another owner's), none is applied, changed or deleted; a confirmed event written without the key is rewritten once and then found by the list; over three consecutive polls, an event of a Planned visit moved in the double to end two days before the instant is read directly exactly once, its change applied and no update sent for it, an event of a Planned visit inside the window is never read directly, and an event of a Held visit that ended three days before reaches no request. |
+| ADR-0006-C42 | Against the running backend and worker: the page-open request answers 403 to an account without `rep` and to an administrator-only account, with no request at the double and nothing stored; 422 to a body naming any field; from two sessions of one owner, two requests within 30 seconds, and two at the same instant, start one read, and a request at 30 seconds starts a second; rep B's request reads only with B's grant; an owner with no working link gets success and no request at the double; the answer is `started` with, while a request stands, `requested_at` (the standing request's instant inside the 30 seconds), and holds no customer value and no event identifier. |
+| ADR-0006-C43 | Against the test double: a Held, a Cancelled and an Awaiting-decision visit changed in the double by a new time, an all-day value and a deletion are byte-equal afterwards and nothing reaches the double for them; the same visit with its end one second after "now" takes the change; an Awaiting-decision visit whose end has passed reports Awaiting decision, not Held; after `alembic upgrade head` `visit.awaiting_decision` is `NOT NULL` with the constant default `false`; a Planned visit reassigned to another owner after the poll's (and, separately, the update job's) read and before its write, and a Planned visit carrying a transfer mark while its owner equals its record's owner again (A to B to A), each given a Google time change and a deletion, are byte-equal afterwards together with their event record and transfer mark, and nothing reaches the double for them. |
