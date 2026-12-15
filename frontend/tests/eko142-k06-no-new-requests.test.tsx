@@ -25,7 +25,13 @@ inDeviceZone();
 const ITEMS = ["Pulpit", "Mój dzień", "Klienci", "Wizyty", "Zadania", "Kalendarz Google"] as const;
 const DESTINATIONS = ["/", "/moj-dzien", "/klienci", "/wizyty", "/zadania", "/kalendarz-google"] as const;
 // Read by the providers above the route switch, not by a screen.
-const SESSION_LEVEL = [`GET ${SESSION_URL}`, `GET ${REMINDERS_URL}`, `GET ${LINK_URL}`];
+const AWAITING_DECISION_URL = "/api/visits/awaiting-decision";
+const SESSION_LEVEL = [
+  `GET ${SESSION_URL}`,
+  `GET ${REMINDERS_URL}`,
+  `GET ${LINK_URL}`,
+  `GET ${AWAITING_DECISION_URL}`,
+];
 
 let close: (() => void) | undefined;
 
@@ -140,6 +146,10 @@ describe("K-06: the shell adds no request", () => {
     // The status provider reads once per in-app navigation (EKO-5-01 K-04); the second trigger
     // activation, on /klienci, navigates nowhere and so reads nothing.
     expect(countOf(calls, `GET ${LINK_URL}`)).toBe(countOf(signIn, `GET ${LINK_URL}`) + navigations);
+    // The decision provider reads once per in-app navigation too (EKO-5-04 K-01).
+    expect(countOf(calls, `GET ${AWAITING_DECISION_URL}`)).toBe(
+      countOf(signIn, `GET ${AWAITING_DECISION_URL}`) + navigations,
+    );
     // Each screen's own reads equal those of its direct opens, one per arrival: /klienci is
     // reached twice (its item, then the trigger), the others once.
     const arrivals = ["/moj-dzien", "/klienci", "/wizyty", "/zadania", "/kalendarz-google", "/klienci"];

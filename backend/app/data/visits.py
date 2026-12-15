@@ -36,6 +36,16 @@ Since EKO-5-03 a visit read and list answer the stored Awaiting-decision state t
 writes it: an edit keeps it, and an edit of a visit in that state is accepted after its end as well
 (C-4 A, Q-9 A); its event record is "deleted", so the change queues nothing for the calendar.
 
+Since EKO-5-04 the owner's decision is the one way out of that state (the addendum draft, sections
+1 to 3; Q-A1 A, Q-A2 A, Q-A3 A, Q-A6 A). Each decision is one `UPDATE` under the own-records scope
+and the customer condition that also requires the visit Awaiting decision and not cancelled, so
+two decisions on one visit serialise on its row and the second selects nothing. The reschedule
+writes the times, Moved and clears the state, then, in the same transaction, a new event record
+with its create under a new identifier; the "deleted" record is left as it is and gets no job.
+The cancel writes `cancelled` only and queues what a cancel queues, which for a "deleted" record
+is nothing. The prompt read selects exactly what a decision could write, never under the
+visibility scope.
+
 A period arrives as two instants, already computed from Europe/Warsaw dates by
 `app.domain.warsaw`; no time-zone arithmetic happens in SQL (ADR-0002-C8). Identifiers are UUIDv4
 values generated here, never by the database (ADR-0006). Nothing here reads a clock: the state is
@@ -84,6 +94,7 @@ from app.domain.customers import Address
 from app.domain.ownership import AllRecords, OwnCustomer, OwnedBy, VisibilityScope
 from app.domain.visits import (
     NotChanged,
+    NotDecided,
     NotPlanned,
     Visit,
     VisitChange,
@@ -250,6 +261,38 @@ def _unchanged(
     return NotChanged.ARCHIVED
 
 
+def _decidable(scope: OwnedBy, customer: OwnCustomer | None) -> ColumnElement[bool]:
+    """A visit the scope's subject may decide (ADR-0003-C44, the EKO-5-04 addendum): its own,
+    under the customer condition, Awaiting decision and not cancelled. The selection of the prompt
+    read and of both decisions' writing statement."""
+    return and_(
+        VisitRow.owner_subject == scope.subject,
+        visit_writable(scope, customer),
+        VisitRow.awaiting_decision.is_(True),
+        VisitRow.cancelled.is_(False),
+    )
+
+
+def _undecided(
+    connection: Connection, scope: OwnedBy, customer: OwnCustomer | None, visit_id: uuid.UUID
+) -> NotDecided:
+    """Why a decision wrote nothing, asked under the same scope and customer condition in the
+    same transaction: a visit outside them is missing whatever its state (scope before state)."""
+    row = connection.execute(
+        select(and_(VisitRow.awaiting_decision.is_(True), VisitRow.cancelled.is_(False))).where(
+            VisitRow.id == visit_id,
+            VisitRow.owner_subject == scope.subject,
+            visit_writable(scope, customer),
+        )
+    ).first()
+    if row is None:
+        return NotDecided.MISSING
+    if not row[0]:
+        return NotDecided.NOT_AWAITING
+    # Own and Awaiting decision: only the customer's state failed.
+    return NotDecided.ARCHIVED
+
+
 def _customer_visible(scope: VisibilityScope) -> ColumnElement[bool]:
     """The customer scope, on the customer's own owner: the scope of an archive (C51)."""
     if isinstance(scope, AllRecords):
@@ -398,6 +441,91 @@ class VisitStore:
             )
         with self._connection() as connection:
             return [_visit(row) for row in connection.execute(statement).all()]
+
+    def find_awaiting_decision(self, scope: OwnedBy, customer: OwnCustomer | None) -> list[Visit]:
+        """The prompt read: the visits the scope's subject could decide, in start order, the
+        identifier breaking ties (the EKO-5-04 addendum, ADR-0003-C57). The customer values follow
+        the visit read's rule: a rep's own customer under the customer condition, every customer
+        for a caller holding `manager`."""
+        statement = (
+            _shown(scope, written=True)
+            .where(_decidable(scope, customer))
+            .order_by(VisitRow.starts_at, VisitRow.id)
+        )
+        with self._connection() as connection:
+            return [_visit(row) for row in connection.execute(statement).all()]
+
+    def decide_reschedule(
+        self,
+        scope: OwnedBy,
+        customer: OwnCustomer | None,
+        visit_id: uuid.UUID,
+        times: VisitTimes,
+        now: datetime,
+    ) -> Visit | NotDecided:
+        """The owner's reschedule decision: the new times, Moved set and Awaiting decision
+        cleared, only while the visit is decidable and its customer active; its stored times are
+        not judged against the clock. Then, in the same transaction, a new event record and its
+        create under a new identifier (ADR-0006-C16); the "deleted" record is left untouched."""
+        if now.utcoffset() is None:
+            raise ValueError("an instant needs its offset")
+        queued_at = self._queued_at(now)
+        with self._connection() as connection:
+            written = connection.execute(
+                update(VisitRow)
+                .where(VisitRow.id == visit_id, _decidable(scope, customer), _ACTIVE_CUSTOMER)
+                .values(
+                    starts_at=times.starts_at,
+                    ends_at=times.ends_at,
+                    moved=True,
+                    awaiting_decision=False,
+                )
+                .returning(VisitRow.id)
+            ).scalar_one_or_none()
+            if written is None:
+                return _undecided(connection, scope, customer, visit_id)
+            found = _find(connection, scope, written, written=True)
+            if found is None:
+                # The row the scoped UPDATE wrote, read back under the same scope and
+                # transaction; raised before the commit, so leaving the block rolls it back.
+                raise RuntimeError("a decided visit could not be read back")
+            if self._calendar is not None and queued_at is not None:
+                event_id = self._calendar.new_event_id(written)
+                calendar_events.record_create(
+                    connection, written, scope.subject, event_id, queued_at
+                )
+            connection.commit()
+        return found
+
+    def decide_cancel(
+        self,
+        scope: OwnedBy,
+        customer: OwnCustomer | None,
+        visit_id: uuid.UUID,
+        now: datetime,
+    ) -> Visit | NotDecided:
+        """The owner's cancel decision: `cancelled` set, only while the visit is decidable, its
+        customer archived or not; nothing else of the row is written. It queues what a cancel
+        queues: a "deleted" record is not removable, so nothing is sent for the deleted event."""
+        if now.utcoffset() is None:
+            raise ValueError("an instant needs its offset")
+        queued_at = self._queued_at(now)
+        with self._connection() as connection:
+            written = connection.execute(
+                update(VisitRow)
+                .where(VisitRow.id == visit_id, _decidable(scope, customer))
+                .values(cancelled=True)
+                .returning(VisitRow.id)
+            ).scalar_one_or_none()
+            if written is None:
+                return _undecided(connection, scope, customer, visit_id)
+            found = _find(connection, scope, written, written=True)
+            if found is None:
+                raise RuntimeError("a decided visit could not be read back")
+            if queued_at is not None:
+                calendar_events.queue_jobs(connection, [written], JobKind.DELETE, queued_at)
+            connection.commit()
+        return found
 
     def edit(
         self,

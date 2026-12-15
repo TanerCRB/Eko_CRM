@@ -18,7 +18,7 @@ import { VisitDialog } from "./VisitDialog";
 import { fieldErrors, type Rejection } from "./wallTimeErrors";
 
 type ChangeResult = Awaited<ReturnType<typeof cancelVisit>>;
-type Failure = Exclude<ChangeResult, { kind: "changed" } | { kind: "rejected" }>;
+export type Failure = Exclude<ChangeResult, { kind: "changed" } | { kind: "rejected" }>;
 type Outcome =
   | { kind: "none" }
   | { kind: "rejected"; fields: Rejection[] }
@@ -26,7 +26,7 @@ type Outcome =
 
 // Q-5 A: the SPA cannot tell which 403 it got (the client reads no 403 body), so the caller's
 // roles choose the text: holding `manager`, the likely refusal is another rep's visit (A-F01).
-function failureText(result: Failure, holdsAllRecords: boolean): string {
+export function failureText(result: Failure, holdsAllRecords: boolean): string {
   switch (result.kind) {
     case "refused":
       return holdsAllRecords ? messages.visit.changeNotOwn : messages.visit.changeRefused;
@@ -36,6 +36,8 @@ function failureText(result: Failure, holdsAllRecords: boolean): string {
       return messages.visit.changeCancelled;
     case "restoreFirst":
       return messages.visit.changeRestoreFirst;
+    case "notAwaitingDecision":
+      return messages.visit.decisionNotAwaiting;
     case "notFound":
       return messages.visit.changeNotFound;
     case "failed":
@@ -50,6 +52,7 @@ function differsFromScreen(result: Failure): boolean {
     case "held":
     case "cancelled":
     case "restoreFirst":
+    case "notAwaitingDecision":
     case "notFound":
       return true;
     case "refused":
@@ -125,7 +128,7 @@ interface TimesFormProps {
 // The new start and end as a Warsaw date and an `HH:MM` time, sent exactly as typed (ADR-0001
 // Constraint 3); they start from the stored times written back by warsaw.ts. The server judges
 // every value and its 422 is shown at the field it names, with the typed values kept.
-function TimesForm({ visit, withAddress, saveLabel, send, settle, onClose }: TimesFormProps) {
+export function TimesForm({ visit, withAddress, saveLabel, send, settle, onClose }: TimesFormProps) {
   const [startDate, setStartDate] = useState(() => warsawDateOf(visit.starts_at));
   const [startTime, setStartTime] = useState(() => warsawTimeOf(visit.starts_at));
   const [endDate, setEndDate] = useState(() => warsawDateOf(visit.ends_at));

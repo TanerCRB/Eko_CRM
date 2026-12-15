@@ -12,6 +12,7 @@ import { ReconnectNotice } from "./features/calendar/ReconnectNotice";
 import { CUSTOMERS_PATH } from "./features/customers/paths";
 import { findCustomer, useSearchFocusExpiry } from "./features/customers/searchFocus";
 import { holdsRep, useSession } from "./features/session/sessionContext";
+import { DecisionPrompt } from "./features/visits/DecisionPrompt";
 import { isVisitsPath, MY_DAY_PATH, VISITS_PATH } from "./features/visits/paths";
 import { navigateTo, useLocationPath } from "./routing/location";
 
@@ -96,7 +97,14 @@ export function App({ account, linkCallback = null }: AppProps = {}) {
       }}
       account={account}
       notice={
-        accessLost(linkStatus) ? <ReconnectNotice /> : linkHeld(linkStatus) ? <HeldNotice /> : null
+        <>
+          {accessLost(linkStatus) ? (
+            <ReconnectNotice />
+          ) : linkHeld(linkStatus) ? (
+            <HeldNotice />
+          ) : null}
+          <DecisionPrompt />
+        </>
       }
     >
       {dashboardActive ? (

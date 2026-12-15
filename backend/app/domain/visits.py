@@ -14,6 +14,10 @@ Since EKO-5-03 (C-1 A, C-5 A; its addendum draft, section 1) Awaiting decision i
 set by the worker when the event of a Planned visit is found deleted in its owner's calendar; the
 state reported is, in this order, Cancelled, Awaiting decision whatever the clock, Held from the
 end on, Planned.
+
+Since EKO-5-04 (VIS-11; its addendum draft, Q-A1 A, Q-A6 A) only the owner's decision leaves
+Awaiting decision: a reschedule (new times, Moved, Planned again) or a cancel for good; a decision
+on a visit that is not Awaiting decision is refused.
 """
 
 from dataclasses import dataclass
@@ -73,6 +77,21 @@ class NotChanged(Enum):
     MISSING = "missing"
     CANCELLED = "cancelled"
     HELD = "held"
+    ARCHIVED = "archived"
+
+
+class NotAwaitingDecision(Exception):
+    """The caller's own visit is not Awaiting decision (Planned, Held, Cancelled or already
+    decided): a decision is refused and nothing changes (EKO-5-04, Q-A6 A). HTTP 409."""
+
+
+class NotDecided(Enum):
+    """Why a decision wrote nothing once its body passed, judged in this order on the row the
+    own-records statement selected: outside the scope or nowhere, not Awaiting decision, or, for
+    a reschedule, its customer archived (scope before state)."""
+
+    MISSING = "missing"
+    NOT_AWAITING = "not_awaiting"
     ARCHIVED = "archived"
 
 

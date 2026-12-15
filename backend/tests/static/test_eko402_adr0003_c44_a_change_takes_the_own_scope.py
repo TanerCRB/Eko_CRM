@@ -14,7 +14,8 @@ from tests.support.repo import REPO_ROOT
 
 VISITS = "backend/app/data/visits.py"
 SERVICE = "backend/app/services/visits.py"
-CHANGES = ("edit", "reschedule", "cancel")
+# EKO-5-04 (the addendum's ADR-0003-C57): the owner's two decisions are changes of a visit too.
+CHANGES = ("edit", "reschedule", "cancel", "decide_reschedule", "decide_cancel")
 
 
 def scope_annotations(source: str) -> dict[str, str]:
@@ -51,7 +52,10 @@ def test_c44_every_change_of_a_visit_takes_the_own_records_scope() -> None:
 
 def test_c44_the_service_takes_the_change_scope_from_the_rep_requirement() -> None:
     called = change_scope_calls((REPO_ROOT / SERVICE).read_text(encoding="utf-8"))
-    for name in ("edit_visit", "reschedule_visit", "cancel_visit"):
+    for name in (
+        "edit_visit", "reschedule_visit", "cancel_visit", "decide_reschedule_visit",
+        "decide_cancel_visit",
+    ):  # fmt: skip
         assert f"{name}:visit_change_scope" in called, sorted(called)
         assert f"{name}:visibility_scope" not in called
 

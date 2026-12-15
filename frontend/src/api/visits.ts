@@ -90,7 +90,8 @@ type PlanRejection =
   | { field: "ownAddress" }
   | { field: "request" };
 
-// What an edit, a reschedule or a cancel answered; `refused` is any 403, told apart by the screen.
+// What an edit, a reschedule, a cancel or a decision answered; `refused` is any 403, told apart by
+// the screen. `notAwaitingDecision` comes from a decision only (EKO-5-04 Q-A6 A).
 type ChangeResult =
   | { kind: "changed"; visit: Visit }
   | { kind: "rejected"; fields: PlanRejection[] }
@@ -98,6 +99,7 @@ type ChangeResult =
   | { kind: "held" }
   | { kind: "cancelled" }
   | { kind: "restoreFirst" }
+  | { kind: "notAwaitingDecision" }
   | { kind: "refused" }
   | { kind: "failed" };
 
@@ -115,6 +117,7 @@ const AMBIGUOUS_TYPE = "ambiguous_local_time";
 const RESTORE_FIRST_DETAIL = "restore it first";
 const HELD_DETAIL = "visit held";
 const CANCELLED_DETAIL = "visit cancelled";
+const NOT_AWAITING_DECISION_DETAIL = "not awaiting decision";
 const STATES: readonly Visit["state"][] = ["planned", "held", "cancelled", "awaiting_decision"];
 const ADDRESS_PARTS = ["street", "postal_code", "town", "voivodeship", "county"] as const;
 
@@ -319,9 +322,12 @@ export async function planVisit(input: VisitInput): Promise<PlanResult> {
   return { kind: "failed" };
 }
 
-// The three 409 texts of a change, compared byte for byte; any other is a failure.
+// The four 409 texts of a change or a decision, compared byte for byte; any other is a failure.
 function conflict(body: unknown): ChangeResult {
   const detail = isRecord(body) ? body["detail"] : undefined;
+  if (detail === NOT_AWAITING_DECISION_DETAIL) {
+    return { kind: "notAwaitingDecision" };
+  }
   if (detail === HELD_DETAIL) {
     return { kind: "held" };
   }
@@ -380,4 +386,27 @@ export function cancelVisit(id: string): Promise<ChangeResult> {
     return Promise.resolve({ kind: "notFound" });
   }
   return change(`/api/visits/${id}/cancel`, "POST");
+}
+
+// EKO-5-04 (ADR-0003-C57): the caller's own Awaiting-decision visits its decision could write,
+// in start order; asked only by a session holding `rep`, which the server requires.
+export function listAwaitingDecision(): Promise<VisitsResult> {
+  return readList("/api/visits/awaiting-decision");
+}
+
+// The owner's decision on an Awaiting-decision visit (EKO-5-04, Q-A1 A): the new times exactly as
+// the VIS-10 reschedule's body. Whether it sets Moved and leaves Awaiting decision is the server's.
+export function decideReschedule(id: string, input: VisitTimesInput): Promise<ChangeResult> {
+  if (!isCustomerId(id)) {
+    return Promise.resolve({ kind: "notFound" });
+  }
+  return change(`/api/visits/${id}/decision/reschedule`, "POST", input);
+}
+
+// Cancel for good, with no body; a repeat is refused `not awaiting decision` and changes nothing.
+export function decideCancel(id: string): Promise<ChangeResult> {
+  if (!isCustomerId(id)) {
+    return Promise.resolve({ kind: "notFound" });
+  }
+  return change(`/api/visits/${id}/decision/cancel`, "POST");
 }

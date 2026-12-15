@@ -52,6 +52,11 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
         "start": {"date": "2026-11-30", "time": "12:00"},
         "end": {"date": "2026-11-30", "time": "13:00"},
     },
+    # EKO-5-04: a valid reschedule decision body; no refused caller reaches the visit.
+    ("POST", "/api/visits/{visit_id}/decision/reschedule"): {
+        "start": {"date": "2026-11-30", "time": "12:00"},
+        "end": {"date": "2026-11-30", "time": "13:00"},
+    },
     # EKO-4-03: a valid note text for each note create and the edit; no refused caller reaches it.
     ("POST", "/api/visits/{visit_id}/notes"): {"text": "Notatka Odmowa"},
     ("POST", f"{CUSTOMERS}/{{customer_id}}/notes"): {"text": "Notatka Odmowa"},
