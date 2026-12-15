@@ -2028,3 +2028,83 @@ at gate 1 of EKO-5-02 on 2026-12-07 (Issue #329: Q-A1 A and Q-A10 A); the text i
 |---|---|
 | ADR-0003-C35 (restated) | Every function under `backend/app/data/` that reads or changes rows of an owned table takes a visibility scope as a required parameter with no default, or is on the closed system-read list or the closed calendar-sync read list held in the check; each list in the check equals the list held in the test; a fixture function on an owned table with none fails; a system-read function returning a column of an owned table fails; a calendar-sync function that writes an owned row, or returns a column outside its stated set, fails; a calendar-sync function that reads a whole table fails unless it is `end_stopped_jobs` or `queue_unmirrored_visits`; a function on the calendar-sync list beyond `read_sync_visit`, `end_stopped_jobs` and `queue_unmirrored_visits` fails; `end_stopped_jobs` or `queue_unmirrored_visits` returning anything but a count or identifiers fails (carrier: `backend/tests/static/test_eko502_adr0003_c35_calendar_sync_list.py`); a function of either list imported by a module under `backend/app/api/` or `backend/app/auth/` or by a request-reached service fails; no module outside `backend/app/data/` refers to an owned table. |
 | ADR-0003-C55 | After `alembic upgrade head`, neither the event record table nor the per-visit flag table is in the owned-table set of the check; the worker's job code builds no `OwnedBy` or `AllRecords`; a planted `OwnedBy(...)` in the worker's job code fails. |
+
+### 2026-12-14 — The worker applies Google changes to visits; the page-open read needs `rep`; ADR-0003-C35 restated
+
+**Status:** Accepted 2026-12-14 (gate 1 of EKO-5-03, Issue #377). Amended at gate 2 of EKO-5-03
+on 2026-12-15 (Security Auditor finding S-01).
+
+**What it restates.** The closed calendar-sync read list of the addendum of 2026-12-07 gains
+three functions, reached only from the worker's job code: one read by one owner's subject,
+returning for each confirmed event record of that owner the visit identifier, its times,
+cancelled, Moved and Awaiting-decision state and the record's synchronised and own-write
+columns, and no customer value; and two writes by one visit's identifier, each under that
+visit's row lock and only while the visit is Planned, one writing its start, end and Moved with
+the record's last synchronised values, the other writing Awaiting decision with the record's
+state `deleted`. The sentence "No function on the list writes an owned row" reads "No function
+on the list writes an owned row, except the two writes of the addendum of 2026-12-14, each
+writing only the columns it names". Each of the two writes writes only while, judged on the
+visit row it has locked first (before the event record), the visit's owner equals the owner its
+event record names and no transfer mark of the visit exists; in that condition only it may name
+the visit's owner and the transfer table, and it writes and returns neither. `OwnedBy` and
+`AllRecords` stay built only from a caller value. The page-open read needs `rep` and is CRM-data
+class. ADR-0003-C35 is restated, and ADR-0003-C56 is added.
+
+**As built.** The three functions are `read_owner_events`, `apply_provider_times` and
+`record_awaiting_decision` in `backend/app/data/calendar_events.py`, reached from
+`backend/app/services/calendar_poll.py` and `backend/app/services/calendar_sync.py`:
+
+- `read_owner_events` selects the records by the record's owner (`calendar_event.owner_subject`)
+  in state `confirmed`. Beside the columns above it returns, for each record, one boolean: the
+  visit is still that owner's and carries no transfer mark. It names the visit's `owner_subject`
+  and the transfer table for that boolean only, and returns neither. This is the poll's exclusion
+  of the visit (ADR-0006 addendum of 2026-12-14, *The transfer mark*).
+- Under the visit's row lock, both writes also require that the visit is not Awaiting decision
+  and ends after the caller's instant. `apply_provider_times` also requires that the record is
+  still `confirmed` and still holds the synchronised, own-write and in-flight values the caller
+  compared. It answers "application wins", writing nothing, when an update of the record
+  committed at or after Google's `updated` instant is queued. It sets Moved only when the start
+  changes. `record_awaiting_decision` accepts a record `pending` or `confirmed`, because a
+  retried create answered "already exists" for a cancelled event reaches it before its record
+  is confirmed.
+- Lock order: the visit row, then the event record, both `FOR UPDATE`. The record's owner in the
+  visit's condition is read by a subquery that takes no lock, and the transfer mark is tested for
+  existence. A reassignment writes the visit's owner and inserts the mark in one transaction and
+  locks no event record, so no cycle arises.
+- The page-open read is `POST /api/calendar-link/read` on the calendar-link router, with the
+  access-first route class. It reaches its owner only through the shared link-owner dependency
+  (the session's subject, once the caller holds `rep`), and its body and query declare no field.
+
+**Corrections before acceptance into this text.** The draft's text did not say that the by-owner
+read returns the owner-and-mark boolean, so it did not say that this read names the visit's owner
+column and the transfer table. It also did not say that `record_awaiting_decision` accepts a
+pending record, or that `apply_provider_times` has the further conditions above. The merged code
+of PR #386 and its C35 check (`backend/tests/support/ownership_checks.py`, `BY_OWNER_READS`)
+do all of this, and the text follows them. ADR-0003-C35 below names the columns the by-owner read
+may name, as the check holds them. The rest is the draft's text as amended on 2026-12-14.
+
+**Residual, accepted at gate 2.** The C35 check collects only `<owned model>.<column>` names, and
+the transfer table is not an owned table. So the check does not see a write to the transfer table,
+and it does not see the transfer table named in either write's condition. ADR-0006-C43 holds at
+runtime that the two writes leave the transfer mark byte-equal.
+
+**Numbering.** This addendum is appended after the addendum of 2026-12-07 on the calendar-sync
+read list (ADR-0003-C55). It keeps the number C56 that the draft, the EKO-5-03 code and its tests
+use.
+
+**Why.** Applying a Google time change and recording a deletion in Google write the visit with
+no caller. The owner and transfer-mark condition under the lock was added at gate 2 (Security
+Auditor finding S-01). Without it, a reassignment committed between the worker's read and its
+write would let the previous owner's calendar change the new owner's visit. Restating an accepted
+rule and control is a declared deviation, following the addendum of 2026-11-22. Approved by the
+human at gate 1 of EKO-5-03 on 2026-12-14. The S-01 amendment was approved at gate 2 on
+2026-12-15. The text is that of
+[`EKO-5-03-google-changes-back-adr0006-adr0003-addendum-draft-2026-12-14.md`](EKO-5-03-google-changes-back-adr0006-adr0003-addendum-draft-2026-12-14.md),
+as corrected above.
+
+**ADR-0003-C35 (restated) and ADR-0003-C56.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0003-C35 (restated) | As restated by the addendum of 2026-12-07, with: the calendar-sync list in the check holds exactly `read_sync_visit`, `end_stopped_jobs`, `queue_unmirrored_visits` and the three functions of the addendum of 2026-12-14, and equals the list held in the test; a calendar-sync function that writes an owned row fails unless it is one of the two named writes, and either of them writing a column beyond those it names fails (writing the visit's `owner_subject` included); either of them naming an owned column other than the visit's `id`, `cancelled`, `awaiting_decision`, `starts_at`, `ends_at`, `moved` and `owner_subject` fails, `owner_subject` being allowed to be named and never written; the by-owner read naming an owned column other than the visit's `id`, `owner_subject`, `starts_at`, `ends_at`, `cancelled`, `moved` and `awaiting_decision`, or reading without a filter on one owner's subject, fails, so it returns no customer column; a function of the list imported by a module under `backend/app/api/` or `backend/app/auth/` or by a request-reached service fails. |
+| ADR-0003-C56 | Static and runtime: the page-open route uses the access-first route class, requires `rep`, takes the owner from the session only, and is reached by no other route; a planted route without the `rep` requirement fails. |
