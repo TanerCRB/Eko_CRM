@@ -71,6 +71,8 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
     # EKO-5-01: a link start and a completion; no refused caller reaches them.
     ("POST", "/api/calendar-link/start"): {},
     ("POST", "/api/calendar-link/complete"): {"code": "code-odmowa", "state": "state-odmowa"},
+    # EKO-5-03: the page-open read; no refused caller reaches it.
+    ("POST", "/api/calendar-link/read"): {},
 }
 BODIES: dict[str, dict[str, Any]] = {
     "not-json": {
