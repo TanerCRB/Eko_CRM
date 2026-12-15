@@ -40,7 +40,9 @@ Since EKO-5-04 the owner's decision is the one way out of that state (the addend
 1 to 3; Q-A1 A, Q-A2 A, Q-A3 A, Q-A6 A). Each decision is one `UPDATE` under the own-records scope
 and the customer condition that also requires the visit Awaiting decision and not cancelled, so
 two decisions on one visit serialise on its row and the second selects nothing. The reschedule
-writes the times, Moved and clears the state, then, in the same transaction, a new event record
+first locks the visit's customer `FOR SHARE`, so it serialises with an archive or a reassignment
+of that customer, which never select an ended visit. It writes the times, Moved and clears the
+state, then, in the same transaction, a new event record
 with its create under a new identifier; the "deleted" record is left as it is and gets no job.
 The cancel writes `cancelled` only and queues what a cancel queues, which for a "deleted" record
 is nothing. The prompt read selects exactly what a decision could write, never under the
@@ -466,11 +468,24 @@ class VisitStore:
         """The owner's reschedule decision: the new times, Moved set and Awaiting decision
         cleared, only while the visit is decidable and its customer active; its stored times are
         not judged against the clock. Then, in the same transaction, a new event record and its
-        create under a new identifier (ADR-0006-C16); the "deleted" record is left untouched."""
+        create under a new identifier (ADR-0006-C16); the "deleted" record is left untouched.
+
+        The visit's customer row is locked `FOR SHARE` first, the lock order of an archive and a
+        reassignment (customer, then visits): neither selects an ended visit, so the visit row
+        alone does not serialise the decision with them, and `FOR KEY SHARE` would not wait for
+        an archive's `UPDATE` of a non-key column. The writing `UPDATE` is a later statement, so
+        it judges the customer as that archive or reassignment committed it (Reviewer R-01 of
+        EKO-5-04)."""
         if now.utcoffset() is None:
             raise ValueError("an instant needs its offset")
         queued_at = self._queued_at(now)
         with self._connection() as connection:
+            connection.execute(
+                select(CustomerRow.id)
+                .join(VisitRow, VisitRow.customer_id == CustomerRow.id)
+                .where(VisitRow.id == visit_id, VisitRow.owner_subject == scope.subject)
+                .with_for_update(read=True, of=CustomerRow)
+            )
             written = connection.execute(
                 update(VisitRow)
                 .where(VisitRow.id == visit_id, _decidable(scope, customer), _ACTIVE_CUSTOMER)

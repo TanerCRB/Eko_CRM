@@ -209,6 +209,59 @@ def waiting_on_rows(pg: Postgres, at_least: int) -> None:
     raise AssertionError(f"fewer than {at_least} application backends waited on a row lock")
 
 
+def _row_lock_waiters(pg: Postgres) -> int:
+    [(count,)] = pg.rows(
+        "SELECT count(*) FROM pg_stat_activity WHERE usename = 'eko_app' "
+        "AND wait_event_type = 'Lock' AND wait_event = ANY(%s)",
+        (list(ROW_LOCK_WAITS),),
+    )
+    return int(count)
+
+
+def behind(
+    pg: Postgres,
+    held_visit_id: str,
+    first: Callable[[], httpx.Response],
+    second: Callable[[], httpx.Response],
+) -> tuple[httpx.Response, httpx.Response, bool]:
+    """`first` started while a test transaction holds the visit row `held_visit_id`, so it stops
+    on that row inside its own transaction; `second` started only once `first` waits there; the
+    row released once `second` has returned or waits on a row lock too. Both answers, and whether
+    `second` was still waiting when the row was released."""
+    holder = pg.connect(autocommit=False)
+    holder.execute("SELECT id FROM visit WHERE id = %s FOR UPDATE", (held_visit_id,))
+    answers: list[httpx.Response | None] = [None, None]
+
+    def run(index: int, call: Callable[[], httpx.Response]) -> None:
+        answers[index] = call()
+
+    threads = [
+        threading.Thread(target=run, args=(0, first)),
+        threading.Thread(target=run, args=(1, second)),
+    ]
+    waited = False
+    try:
+        threads[0].start()
+        waiting_on_rows(pg, 1)
+        threads[1].start()
+        deadline = time.monotonic() + WAIT_SECONDS
+        while threads[1].is_alive():
+            if _row_lock_waiters(pg) >= 2:
+                waited = True
+                break
+            if time.monotonic() >= deadline:
+                raise AssertionError("the second call neither returned nor waited on a row lock")
+            time.sleep(0.05)
+    finally:
+        holder.commit()
+        holder.close()
+    for thread in threads:
+        thread.join(WAIT_SECONDS)
+    first_answer, second_answer = answers
+    assert first_answer is not None and second_answer is not None, "a call did not return"
+    return first_answer, second_answer, waited
+
+
 def at_once(
     pg: Postgres, visit_id: str, calls: list[Callable[[], httpx.Response]]
 ) -> list[httpx.Response]:
