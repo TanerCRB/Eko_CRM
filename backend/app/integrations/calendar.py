@@ -11,7 +11,9 @@ A credential is the long-lived secret a grant leaves with the application; it re
 database only sealed, and nothing here logs or returns it.
 
 EKO-5-02 adds, additively (C-1 A; its ADR-0006 addendum draft, section 6), the four neutral outcomes
-only the event operations raise; the link, refresh and revocation keep their two.
+only the event operations raise; the link, refresh and revocation keep their two. EKO-5-03 appends
+one field to `ProviderEvent`, telling an all-day event (its ADR-0006 addendum draft, section 4,
+Q-A2 A; ADR-0006-C36 restated), and fills in `list_events`.
 """
 
 from dataclasses import dataclass
@@ -91,6 +93,9 @@ class ProviderEvent:
     cancelled: bool
     updated_at: datetime
     marker: str | None
+    # EKO-5-03: the start or the end is a date without a time; its instants are then that date's
+    # local midnight and are never a time the visit can hold.
+    all_day: bool
 
 
 class CalendarProvider(Protocol):
@@ -131,6 +136,12 @@ class CalendarProvider(Protocol):
 
     def read_event(self, credential: str, event_id: str) -> ProviderEvent | None: ...
 
-    def list_events(self, credential: str, marker: str) -> list[ProviderEvent]:
-        """The live events carrying this environment's marker (EKO-5-03)."""
+    def list_events(
+        self, credential: str, marker: str, *, ends_after: datetime
+    ) -> list[ProviderEvent]:
+        """The live events carrying this environment's marker and ending after `ends_after`, every
+        page of that window read (EKO-5-03; the amendment of 2026-12-14): `marker` is the
+        environment identifier the environment key holds; `ends_after` is an instant with its
+        offset, the same bound on every page. A list that fails, or that the provider answers
+        "not found", raises `ProviderUnavailable`, never an empty list."""
         ...

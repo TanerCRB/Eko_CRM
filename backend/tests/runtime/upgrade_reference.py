@@ -7,6 +7,7 @@ a database of its own at head; what head code answers on that database is what i
 the upgraded one. Every value is synthetic (ADR-0005).
 """
 
+import json
 from typing import Any
 
 from psycopg import sql
@@ -30,8 +31,13 @@ def head_twin(pg: Postgres, name: str, rows: dict[str, list[tuple[Any, ...]]]) -
     assert not unknown, unknown
     with connect_to(pg, name) as connection:
         for table in (t for t in RESTORE_ORDER if t in rows):
-            statement = sql.SQL(
-                "INSERT INTO {table} SELECT * FROM jsonb_populate_record(NULL::{table}, %s::jsonb)"
-            ).format(table=sql.Identifier(table))
             for row in rows[table]:
+                # Only the columns the snapshot holds: a column a later revision added takes its
+                # default, as the upgrade gave it (since EKO-5-03, revision 0017's
+                # `visit.awaiting_decision`).
+                columns = sql.SQL(", ").join(map(sql.Identifier, json.loads(row[1])))
+                statement = sql.SQL(
+                    "INSERT INTO {table} ({columns}) SELECT {columns} "
+                    "FROM jsonb_populate_record(NULL::{table}, %s::jsonb)"
+                ).format(table=sql.Identifier(table), columns=columns)
                 connection.execute(statement, (row[1],))

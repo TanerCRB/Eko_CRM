@@ -9,6 +9,11 @@ and "now", never stored: Planned until the end, Held from the end on (P2 `stateO
 Moved is a stored flag, set by the first change of the start instant and never cleared. Its own
 address, when given, is shown instead of the customer's; it holds no copy of a customer value, so
 the customer's current address shows through (G-8 A).
+
+Since EKO-5-03 (C-1 A, C-5 A; its addendum draft, section 1) Awaiting decision is a stored state,
+set by the worker when the event of a Planned visit is found deleted in its owner's calendar; the
+state reported is, in this order, Cancelled, Awaiting decision whatever the clock, Held from the
+end on, Planned.
 """
 
 from dataclasses import dataclass
@@ -25,18 +30,25 @@ END_NOT_AFTER_START = "the end is not after the start"
 
 
 class VisitState(StrEnum):
-    """The states the application reaches; Awaiting decision is EKO-5's."""
+    """The states the application reaches."""
 
     PLANNED = "planned"
     HELD = "held"
     CANCELLED = "cancelled"
+    # EKO-5-03: the event of a Planned visit found deleted in the calendar, until a decision
+    # (EKO-5-04).
+    AWAITING_DECISION = "awaiting_decision"
 
 
-def state_at(ends_at: datetime, now: datetime, cancelled: bool = False) -> VisitState:
-    """Cancelled whatever the clock; else Held from the end instant itself on, Planned before it,
-    a visit in progress included."""
+def state_at(
+    ends_at: datetime, now: datetime, cancelled: bool = False, awaiting_decision: bool = False
+) -> VisitState:
+    """Cancelled whatever the clock; else Awaiting decision whatever the clock (C-5 A); else Held
+    from the end instant itself on, Planned before it, a visit in progress included."""
     if cancelled:
         return VisitState.CANCELLED
+    if awaiting_decision:
+        return VisitState.AWAITING_DECISION
     return VisitState.HELD if ends_at <= now else VisitState.PLANNED
 
 
@@ -151,6 +163,9 @@ class Visit:
     # Whether the visit's change could not yet be carried to its owner's calendar (VIS-7,
     # glossary *Unsynchronised*); set and cleared only by the worker (EKO-5-02, Q-A3 A).
     unsynchronised: bool = False
+    # Its event was found deleted in the calendar while the visit was Planned (EKO-5-03); set
+    # only by the worker, kept by every change.
+    awaiting_decision: bool = False
 
 
 @dataclass(frozen=True)
@@ -162,4 +177,4 @@ class ShownVisit:
 
 
 def shown(visit: Visit, now: datetime) -> ShownVisit:
-    return ShownVisit(visit, state_at(visit.ends_at, now, visit.cancelled))
+    return ShownVisit(visit, state_at(visit.ends_at, now, visit.cancelled, visit.awaiting_decision))

@@ -50,8 +50,8 @@ export interface VisitCustomer {
 }
 
 // `starts_at`/`ends_at` are RFC 3339 instants, shown only through `time/warsaw.ts`; `state` is the
-// server's, `cancelled` a stored fact and the others derived from its clock, never recomputed
-// here. `moved`: the start was changed at least once (glossary "Moved"). `unsynchronised`: the
+// server's, `cancelled` and `awaiting_decision` (EKO-5-03: the event was deleted in the owner's
+// calendar) stored facts and the others derived from its clock, never recomputed here. `moved`: the start was changed at least once (glossary "Moved"). `unsynchronised`: the
 // visit's latest change has not been confirmed by the owner's calendar (glossary "Unsynchronised").
 export interface Visit {
   id: string;
@@ -59,7 +59,7 @@ export interface Visit {
   starts_at: string;
   ends_at: string;
   own_address: string | null;
-  state: "planned" | "held" | "cancelled";
+  state: "planned" | "held" | "cancelled" | "awaiting_decision";
   moved: boolean;
   unsynchronised: boolean;
 }
@@ -115,7 +115,7 @@ const AMBIGUOUS_TYPE = "ambiguous_local_time";
 const RESTORE_FIRST_DETAIL = "restore it first";
 const HELD_DETAIL = "visit held";
 const CANCELLED_DETAIL = "visit cancelled";
-const STATES: readonly Visit["state"][] = ["planned", "held", "cancelled"];
+const STATES: readonly Visit["state"][] = ["planned", "held", "cancelled", "awaiting_decision"];
 const ADDRESS_PARTS = ["street", "postal_code", "town", "voivodeship", "county"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {

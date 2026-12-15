@@ -8,6 +8,13 @@ then needs `rep`: a caller without it is refused with 403 before its request is 
 Q-G3 A). The link is always the caller's own: its subject comes from the session, and no body or
 query names a subject or a provider; any unknown key, `provider` included, is a 422 (C-1 A).
 
+Since EKO-5-03 a fifth operation, `read`, asks the worker for an immediate read of the caller's own
+calendar when a page that shows visits opens (ADR-0006 *When a page is opened*; the EKO-5-03
+addendum draft, section 6): it needs `rep` as the others do, its body is an empty object, and it is
+answered at once, success whether a read was started or not (inside the 30 seconds of an earlier
+request of the same owner, or without a working link); the status read reports when the read
+completed.
+
 `start` answers the provider's consent URL (`consent_url`), the only answer that carries
 `state` and the PKCE challenge. `complete` takes the code and `state` in its body, never in
 the query: the single-page application's callback route replaces its location before it sends
@@ -19,7 +26,7 @@ carries a token, a code or a provider message. Every response carries `Cache-Con
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictStr
 
 from app.api.auth import Problem
 from app.api.customers import RequestModel
@@ -76,6 +83,31 @@ class LinkStatusOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: rules.LinkStatus
+
+
+class LinkStatusReadOut(LinkStatusOut):
+    """The status read (EKO-5-03, Q-A4 A): `last_read_at` is the instant the worker last
+    completed a read of the caller's own calendar, absent before the first one since the link was
+    made; a page that asked for a read reads its visits again once it advances."""
+
+    last_read_at: AwareDatetime | None = None
+
+
+class CalendarReadIn(RequestModel):
+    """An empty object: a read names no subject, owner, visit or provider; any key is a 422."""
+
+
+class CalendarReadOut(BaseModel):
+    """`started` is false when no read was started: the caller asked within the last 30 seconds,
+    from any session, or has no working link. Either way the page goes on. `requested_at` is the
+    instant of the request standing for the caller, this one's or the earlier one's; the read
+    carrying it is done once the status read's `last_read_at` is at or after it. Absent without
+    a working link."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    started: bool
+    requested_at: AwareDatetime | None = None
 
 
 class UnlinkOut(BaseModel):
@@ -177,11 +209,28 @@ def complete(
 @router.get(
     "/calendar-link",
     operation_id="calendar_link_status",
-    response_model=LinkStatusOut,
+    response_model=LinkStatusReadOut,
+    response_model_exclude_none=True,
     responses=_REFUSALS,
 )
-def read_status(owner: Owner, query: NoParameters, store: Store) -> LinkStatusOut:
-    return LinkStatusOut(status=service.status(store, owner))
+def read_status(owner: Owner, query: NoParameters, store: Store) -> LinkStatusReadOut:
+    found = service.status_and_last_read(store, owner)
+    return LinkStatusReadOut(status=found.status, last_read_at=found.last_read_at)
+
+
+@router.post(
+    "/calendar-link/read",
+    operation_id="calendar_link_read",
+    response_model=CalendarReadOut,
+    response_model_exclude_none=True,
+    responses=_REFUSALS,
+)
+def request_read(
+    owner: Owner, query: NoParameters, body: CalendarReadIn, store: Store, clock: CurrentClock
+) -> CalendarReadOut:
+    """An immediate read of the caller's own calendar, by the worker; answered at once."""
+    asked = service.request_read(store, clock, owner)
+    return CalendarReadOut(started=asked.started, requested_at=asked.requested_at)
 
 
 @router.delete(

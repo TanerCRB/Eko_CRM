@@ -92,6 +92,8 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
     # session's is built per call (`link_completion`), and this one serves the refused callers.
     ("POST", "/api/calendar-link/start"): {"json": {}},
     ("POST", "/api/calendar-link/complete"): {"json": {"code": "code-trasa", "state": "trasa"}},
+    # EKO-5-03: the page-open read takes an empty object; an absent body is a 422 (ADR-0005-C2).
+    ("POST", "/api/calendar-link/read"): {"json": {}},
 }
 CUSTOMER_PARAMETER = "{customer_id}"
 # EKO-4-01: a visit's identifier in its path, and the create that names an owned customer.

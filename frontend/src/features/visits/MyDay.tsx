@@ -16,6 +16,7 @@ import {
   warsawDateOf,
 } from "../../time/warsaw";
 import { FollowUpColumn } from "../actions/FollowUpColumn";
+import { useCalendarRead } from "../calendar/useCalendarRead";
 import { useReminders } from "../actions/remindersContext";
 import { customerLabel } from "./customerLabel";
 import { LoadFailed } from "./LoadFailed";
@@ -95,6 +96,8 @@ export function MyDay({ planned }: MyDayProps) {
     day.retry();
     strip.retry();
   };
+  // A completed page-open read may have moved a visit to another day too (EKO-5-03 K-06).
+  useCalendarRead(reread);
 
   return (
     <>

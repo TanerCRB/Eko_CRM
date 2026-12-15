@@ -162,6 +162,9 @@ def test_eko135_k01_checked_set_is_g_c() -> None:
         (CALENDAR_LINK, "LinkStart", "LinkStartOut"),
         (CALENDAR_LINK, "LinkState", "LinkStatusOut"),
         (CALENDAR_LINK, "Unlinked", "UnlinkOut"),
+        # EKO-5-03 (Issue #377): the status read with its last read, and the page-open read.
+        (CALENDAR_LINK, "LinkStatusRead", "LinkStatusReadOut"),
+        (CALENDAR_LINK, "CalendarRead", "CalendarReadOut"),
     }
 
 

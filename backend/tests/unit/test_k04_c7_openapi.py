@@ -48,6 +48,7 @@ def test_k04_c23_api_prefix_holds_exactly_health_the_four_auth_routes_and_custom
         "/api/auth/session",
         "/api/calendar-link",
         "/api/calendar-link/complete",
+        "/api/calendar-link/read",
         "/api/calendar-link/start",
         "/api/customers",
         "/api/customers/reassign",
@@ -105,3 +106,5 @@ def test_k04_c23_api_prefix_holds_exactly_health_the_four_auth_routes_and_custom
     assert sorted(paths["/api/calendar-link"]) == ["delete", "get"]
     assert sorted(paths["/api/calendar-link/start"]) == ["post"]
     assert sorted(paths["/api/calendar-link/complete"]) == ["post"]
+    # EKO-5-03 (Q-A3 A on Issue #377): the page-open read of the caller's own calendar.
+    assert sorted(paths["/api/calendar-link/read"]) == ["post"]

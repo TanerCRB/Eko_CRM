@@ -98,7 +98,10 @@ def test_eko502_k05_exists_with_foreign_or_no_marker_not_taken(mirror: Mirror, c
     assert found is not None and found["state"] == "pending"
 
 
-def test_eko502_k05_exists_but_cancelled_ends_flagged(mirror: Mirror) -> None:
+def test_eko502_k05_exists_but_cancelled_gives_awaiting_decision(mirror: Mirror) -> None:
+    """Rewritten by EKO-5-03 (Definition of done line 10; ADR-0006-C34 restated): an "already
+    exists" answer for a cancelled event is a deletion in Google, so the Planned visit goes into
+    Awaiting decision and its record is "deleted"; nothing is written to the calendar."""
     rep = linked_rep(mirror)
     visit_id = plan(rep, make_customer(rep))
     event_id = event_id_of(mirror.pg, visit_id)
@@ -111,11 +114,11 @@ def test_eko502_k05_exists_but_cancelled_ends_flagged(mirror: Mirror) -> None:
     before = mirror.calendar.snapshot(GRANT)
     mirror.run()
     assert mirror.calendar.snapshot(GRANT) == before
-    assert flag(rep, visit_id) is True
+    assert [r.operation for r in mirror.calendar.writes()] == ["insert"]
     assert jobs_of(mirror.pg, visit_id) == []
     found = record(mirror.pg, visit_id)
-    assert found is not None and found["state"] == "pending"
-    assert read_state(rep, visit_id) == "planned"
+    assert found is not None and found["state"] == "deleted"
+    assert read_state(rep, visit_id) == "awaiting_decision"
 
 
 def read_state(rep: Any, visit_id: str) -> str:

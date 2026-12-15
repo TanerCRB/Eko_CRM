@@ -32,6 +32,10 @@ plan, an update when the times or own address change, a deletion on cancel), thr
 queues nothing. A visit read and list answer the Unsynchronised flag through the visit's own scoped
 statement (the EKO-5-02 addendum draft, section 2). No visit write reads a calendar link.
 
+Since EKO-5-03 a visit read and list answer the stored Awaiting-decision state too. No change here
+writes it: an edit keeps it, and an edit of a visit in that state is accepted after its end as well
+(C-4 A, Q-9 A); its event record is "deleted", so the change queues nothing for the calendar.
+
 A period arrives as two instants, already computed from Europe/Warsaw dates by
 `app.domain.warsaw`; no time-zone arithmetic happens in SQL (ADR-0002-C8). Identifiers are UUIDv4
 values generated here, never by the database (ADR-0006). Nothing here reads a clock: the state is
@@ -52,6 +56,7 @@ from sqlalchemy import (
     Row,
     Select,
     Text,
+    and_,
     case,
     exists,
     false,
@@ -149,6 +154,7 @@ def _shown(scope: VisibilityScope, written: bool = False) -> Select[Any]:
             VisitRow.moved,
             VisitRow.cancelled,
             func.coalesce(VisitCalendarSyncRow.unsynchronised, false()),
+            VisitRow.awaiting_decision,
             CustomerRow.id,
             *(
                 case((held, column), else_=null())
@@ -181,6 +187,7 @@ def _visit(row: Row[Any]) -> Visit:
         moved,
         cancelled,
         unsynchronised,
+        awaiting_decision,
         customer_id,
         name,
         *place,
@@ -194,6 +201,7 @@ def _visit(row: Row[Any]) -> Visit:
         moved=moved,
         cancelled=cancelled,
         unsynchronised=bool(unsynchronised),
+        awaiting_decision=awaiting_decision,
     )
 
 
@@ -216,11 +224,16 @@ def _unchanged(
     customer: OwnCustomer | None,
     visit_id: uuid.UUID,
     now: datetime,
+    after_the_end: bool = False,
 ) -> NotChanged:
     """Why a scoped change wrote nothing, asked under the same scope and customer condition in the
-    same transaction: a visit outside them is missing whatever its state (scope before state)."""
+    same transaction: a visit outside them is missing whatever its state (scope before state).
+    With `after_the_end`, a visit Awaiting decision is not Held (Q-9 A)."""
+    ended = VisitRow.ends_at <= now
+    if after_the_end:
+        ended = and_(ended, VisitRow.awaiting_decision.is_(False))
     row = connection.execute(
-        select(VisitRow.cancelled, VisitRow.ends_at <= now).where(
+        select(VisitRow.cancelled, ended).where(
             VisitRow.id == visit_id,
             VisitRow.owner_subject == scope.subject,
             visit_writable(scope, customer),
@@ -395,13 +408,15 @@ class VisitStore:
         now: datetime,
     ) -> Visit | NotChanged:
         """The visit's times and own address as `change` states them, Moved set when the start
-        instant differs from the stored one and never cleared (glossary "Moved")."""
+        instant differs from the stored one and never cleared (glossary "Moved"). A visit
+        Awaiting decision is changed after its end too and stays Awaiting decision (Q-9 A)."""
         return self._change(
             scope,
             customer,
             visit_id,
             change.times,
             now,
+            after_the_end=True,
             own_address=change.own_address,
             moved=or_(VisitRow.moved, VisitRow.starts_at != change.times.starts_at),
         )
@@ -425,15 +440,20 @@ class VisitStore:
         visit_id: uuid.UUID,
         times: VisitTimes,
         now: datetime,
+        after_the_end: bool = False,
         **values: object,
     ) -> Visit | NotChanged:
         """One `UPDATE` selecting the visit by identifier under the owner scope and the customer
-        condition, and only while it is not cancelled, not Held at `now` (`ends_at <= now`) and
-        its customer is active (G-1 A, G-3 A, Q-4 A). The identifier, customer and owner are
+        condition, and only while it is not cancelled, not Held at `now` (`ends_at <= now`;
+        with `after_the_end`, a visit Awaiting decision is not Held) and its customer is active
+        (G-1 A, G-3 A, Q-4 A). The identifier, customer, owner and Awaiting-decision state are
         never written."""
         if now.utcoffset() is None:
             raise ValueError("an instant needs its offset")
         queued_at = self._queued_at(now)
+        still_open = VisitRow.ends_at > now
+        if after_the_end:
+            still_open = or_(still_open, VisitRow.awaiting_decision)
         with self._connection() as connection:
             row = connection.execute(
                 update(VisitRow)
@@ -442,14 +462,14 @@ class VisitStore:
                     VisitRow.owner_subject == scope.subject,
                     visit_writable(scope, customer),
                     VisitRow.cancelled.is_(False),
-                    VisitRow.ends_at > now,
+                    still_open,
                     _ACTIVE_CUSTOMER,
                 )
                 .values(starts_at=times.starts_at, ends_at=times.ends_at, **values)
                 .returning(VisitRow.id, _OLD_STARTS, _OLD_ENDS, _OLD_OWN_ADDRESS)
             ).one_or_none()
             if row is None:
-                return _unchanged(connection, scope, customer, visit_id, now)
+                return _unchanged(connection, scope, customer, visit_id, now, after_the_end)
             written, old_starts, old_ends, old_own_address = row
             # Only what the event holds counts: the times and, for an edit, the own address.
             held_changed = (old_starts, old_ends) != (times.starts_at, times.ends_at) or (

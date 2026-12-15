@@ -19,7 +19,15 @@ import pytest
 
 from tests.runtime.eko301.conftest import REP_A, REP_B
 from tests.runtime.eko501.conftest import OTHER_KEY, TOKEN_KEY, unlink
-from tests.runtime.eko502.conftest import Mirror, jobs_of, make_customer, plan, record, sealer
+from tests.runtime.eko502.conftest import (
+    ENVIRONMENT,
+    Mirror,
+    jobs_of,
+    make_customer,
+    plan,
+    record,
+    sealer,
+)
 
 pytestmark = pytest.mark.runtime
 
@@ -30,16 +38,26 @@ GRANT_B_HELD = "rt-eko508-qa-fix1-b-held"
 
 
 def link_pass(mirror: Mirror, key: str) -> None:
-    """One pass of the worker's link jobs at the test's instant, with the token key `key`."""
+    """One pass of the worker's link jobs at the test's instant, with the token key `key`; since
+    EKO-5-03 (Q-7 A) the link check is the worker's calendar poll, so the pass runs it after the
+    link jobs, as `app/worker.py` composes them."""
+    from app.data.calendar_events import CalendarEventStore
     from app.data.calendar_links import CalendarLinkStore
     from app.services.calendar_link_jobs import LinkJobs
+    from app.services.calendar_poll import CalendarPolls
 
-    jobs = LinkJobs(
-        CalendarLinkStore(mirror.app.state.database),
-        mirror.app.state.calendar_provider,
-        sealer(key),
-    )
+    database = mirror.app.state.database
+    provider = mirror.app.state.calendar_provider
+    jobs = LinkJobs(CalendarLinkStore(database), provider, sealer(key))
     jobs.run_once(mirror.clock.now())
+    polls = CalendarPolls(
+        CalendarLinkStore(database),
+        CalendarEventStore(database, ENVIRONMENT),
+        provider,
+        sealer(key),
+        ENVIRONMENT,
+    )
+    polls.run_once(mirror.clock.now())
 
 
 def link_state(mirror: Mirror, owner: str) -> str:

@@ -14,6 +14,7 @@ import {
 import { LoadFailed } from "./LoadFailed";
 import { PlanLink } from "./PlanLink";
 import { RefusalScope } from "./RefusalScope";
+import { useCalendarRead } from "../calendar/useCalendarRead";
 import { useVisits } from "./useVisits";
 import { VisitItem } from "./VisitItem";
 
@@ -69,9 +70,15 @@ function Day({ heading, visits, today, onChanged }: DayProps) {
   );
 }
 
-function Week({ today }: { today: string }) {
+interface ListProps {
+  today: string;
+  // Raised when a page-open read completed, so the list is read again.
+  refresh: number;
+}
+
+function Week({ today, refresh }: ListProps) {
   const week = weekOf(today);
-  const { state, retry } = useVisits(week);
+  const { state, retry } = useVisits(week, refresh);
   const days = state.kind === "listed" ? byWarsawDay(state.visits) : new Map<string, Visit[]>();
   return (
     <>
@@ -103,8 +110,8 @@ function Week({ today }: { today: string }) {
   );
 }
 
-function AllVisits({ today }: { today: string }) {
-  const { state, retry } = useVisits(null);
+function AllVisits({ today, refresh }: ListProps) {
+  const { state, retry } = useVisits(null, refresh);
   return (
     <section role="region" aria-label={messages.visit.all}>
       <RefusalScope visits={state.kind === "listed" ? state.visits : null}>
@@ -139,6 +146,11 @@ function AllVisits({ today }: { today: string }) {
 export function VisitSchedule() {
   const today = useWarsawToday();
   const [layout, setLayout] = useState<Layout>("week");
+  // Held by the page, not by either layout: switching the layout is not a page open (K-06).
+  const [refresh, setRefresh] = useState(0);
+  useCalendarRead(() => {
+    setRefresh((count) => count + 1);
+  });
   return (
     <>
       <div className="page-heading">
@@ -163,7 +175,11 @@ export function VisitSchedule() {
           ))}
         </div>
       </div>
-      {layout === "week" ? <Week today={today} /> : <AllVisits today={today} />}
+      {layout === "week" ? (
+        <Week today={today} refresh={refresh} />
+      ) : (
+        <AllVisits today={today} refresh={refresh} />
+      )}
     </>
   );
 }

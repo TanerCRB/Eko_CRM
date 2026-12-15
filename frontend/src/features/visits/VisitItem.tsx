@@ -1,5 +1,5 @@
 import type { Visit } from "../../api/visits";
-import { StatusBadge } from "../../components/StatusBadge";
+import { StatusBadge, type VisitState } from "../../components/StatusBadge";
 import { messages } from "../../i18n/pl";
 import { followLink } from "../../routing/location";
 import { formatInstantTime } from "../../time/warsaw";
@@ -29,11 +29,16 @@ export function timeRange(visit: Visit): string {
   );
 }
 
+// The server's state as the P2 badge names it: Awaiting decision is the existing "decision" badge.
+function badgeOf(state: Visit["state"]): VisitState {
+  return state === "awaiting_decision" ? "decision" : state;
+}
+
 // The P2 Moved mark: a flag beside the state, never a state of its own (glossary "Moved").
 export function VisitFlags({ visit }: { visit: Visit }) {
   return (
     <div className="visit-flags">
-      <StatusBadge state={visit.state} />
+      <StatusBadge state={badgeOf(visit.state)} />
       {visit.moved ? <StatusBadge state="moved" presentation="flag" /> : null}
     </div>
   );

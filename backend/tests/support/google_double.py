@@ -1,6 +1,8 @@
 """A local stand-in for Google's OAuth 2.0 endpoints in the EKO-5-01 carriers (ADR-0006 *OAuth
 flow and scope*, *Token storage*; the criteria's "Google test double"), and, since EKO-5-02, for
-the Calendar API's event endpoints of each grant's primary calendar (see `Calendar` below).
+the Calendar API's event endpoints of each grant's primary calendar (see `Calendar` below), and,
+since EKO-5-03, for its list of events: the private-extended-property filter, the field selection
+and paging, with a "leaky" mode in which the filter is not applied.
 
 It serves the token endpoint (authorization-code exchange and refresh) and the revocation
 endpoint. A code is issued by the test for an S256 challenge it read from the authorization URL
@@ -23,9 +25,11 @@ import threading
 import time
 import urllib.parse
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as wall_time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from zoneinfo import ZoneInfo
 
 CLIENT_ID = "synthetic-calendar-client-501.apps.invalid"
 CLIENT_SECRET = "synthetic-calendar-client-secret-501"
@@ -318,8 +322,9 @@ QUOTA_403 = "quota_403"  # reason `quotaExceeded`
 # R-03: answers no operation of the double gives on its own, for any operation.
 NOT_FOUND = "not_found"  # 404, reason `notFound`
 CONFLICT = "conflict"  # 409, reason `duplicate`
+GONE = "gone"  # 410, reason `deleted` (EKO-5-03: a direct read Google answers "deleted")
 CHANGED_BEFORE_WRITE = "changed_before_write"  # someone writes the event first: 412 on If-Match
-OPERATIONS = ("insert", "get", "patch", "delete")
+OPERATIONS = ("insert", "get", "patch", "delete", "list")
 # EKO-5-07: a Google Cloud project without the Calendar API (observed 2026-12-09, F-1), and the
 # test-only refusals its contrasts need; the case twin, the unknown and the empty reason are not
 # Google answers anyone has observed.
@@ -399,14 +404,24 @@ class Calendar:
     slow_seconds: float = 1.5
     lock: threading.Lock = field(default_factory=threading.Lock)
     _tick: int = 0
+    # EKO-5-03: the most events one list answer holds; a later page is named by `nextPageToken`.
+    page_size: int = 250
+    # EKO-5-03: a list that ignores its `privateExtendedProperty` filter, so a test sees what the
+    # application does with events a filtering Google would never have returned (K-01).
+    leaky: bool = False
+    # EKO-5-03: `updated` instants used once each, in order, before the strictly increasing ones,
+    # so a test sets when a write lands against the backend's clock (K-03).
+    stamps: list[datetime] = field(default_factory=list)
 
     def forget(self) -> None:
         with self.lock:
             self.requests.clear()
 
     def now(self) -> datetime:
-        """A strictly increasing `updated` instant."""
+        """A strictly increasing `updated` instant, or the next one a test queued in `stamps`."""
         with self.lock:
+            if self.stamps:
+                return self.stamps.pop(0)
             self._tick += 1
             tick = self._tick
         return datetime(2026, 11, 1, tzinfo=UTC) + timedelta(milliseconds=tick)
@@ -450,14 +465,25 @@ class Calendar:
         self.of(grant)[event_id] = stored
         return stored
 
-    def edit(self, grant: str, event_id: str, **changes: Any) -> None:
+    def edit(
+        self, grant: str, event_id: str, *, at: datetime | None = None, **changes: Any
+    ) -> None:
+        """A change made in Google; `at` is its `updated` instant when the test names one."""
         stored = self.of(grant)[event_id]
         stored.body.update(changes)
-        stored.etag, stored.updated = _etag(), self.now()
+        stored.etag, stored.updated = _etag(), at or self.now()
 
     def cancel(self, grant: str, event_id: str) -> None:
         stored = self.of(grant)[event_id]
         stored.status, stored.etag, stored.updated = "cancelled", _etag(), self.now()
+
+    def lists(self) -> list[CalendarRequest]:
+        """Every list request, every page counted (EKO-5-03)."""
+        return self.all("list")
+
+    def direct_reads(self, event_id: str | None = None) -> list[CalendarRequest]:
+        """Every read of one event by its identifier (EKO-5-03)."""
+        return [r for r in self.all("get") if event_id is None or r.path.endswith(f"/{event_id}")]
 
     def remove(self, grant: str, event_id: str) -> None:
         self.of(grant).pop(event_id, None)
@@ -512,6 +538,7 @@ def _calendar(handler: BaseHTTPRequestHandler, double: Double, method: str) -> N
     event_id = urllib.parse.unquote(rest.removeprefix("/")) if rest.startswith("/") else None
     operation = {
         ("POST", None): "insert",
+        ("GET", None): "list",
         ("GET", "id"): "get",
         ("PATCH", "id"): "patch",
         ("PUT", "id"): "patch",
@@ -554,7 +581,7 @@ def _calendar(handler: BaseHTTPRequestHandler, double: Double, method: str) -> N
         return
     if mode in (
         DROP, SERVER_ERROR, RATE_LIMIT, BAD_REQUEST, FORBIDDEN, RATE_LIMIT_403,
-        DAILY_LIMIT_403, USER_RATE_LIMIT_403, QUOTA_403, NOT_FOUND, CONFLICT,
+        DAILY_LIMIT_403, USER_RATE_LIMIT_403, QUOTA_403, NOT_FOUND, CONFLICT, GONE,
     ):  # fmt: skip
         if mode == DROP:
             handler.close_connection = True
@@ -571,6 +598,7 @@ def _calendar(handler: BaseHTTPRequestHandler, double: Double, method: str) -> N
             QUOTA_403: (403, "quotaExceeded"),
             NOT_FOUND: (404, "notFound"),
             CONFLICT: (409, "duplicate"),
+            GONE: (410, "deleted"),
         }[mode]
         _calendar_error(handler, status, reason, double)
         return
@@ -599,6 +627,8 @@ def _carry_out(
     mode: str,
 ) -> tuple[int, Any]:
     events = calendar.of(grant)
+    if operation == "list":
+        return 200, _list_answer(calendar, events, request.params)
     if operation == "insert":
         chosen = body.get("id") if isinstance(body, dict) else None
         if not isinstance(chosen, str) or not EVENT_ID.fullmatch(chosen):
@@ -639,6 +669,70 @@ def _carry_out(
                 stored_event.body[key] = value
     stored_event.etag, stored_event.updated = _etag(), calendar.now()
     return 200, _event_answer(event_id, stored_event)
+
+
+def _matches(stored: StoredEvent, filters: list[str]) -> bool:
+    """Google's `privateExtendedProperty=key=value`: every filter names one private property whose
+    whole value equals the one given."""
+    private = (stored.body.get("extendedProperties") or {}).get("private") or {}
+    for wanted in filters:
+        key, separator, value = wanted.partition("=")
+        if not separator or private.get(key) != value:
+            return False
+    return True
+
+
+# An all-day event's end date is read at midnight in the application's zone (EKO-5-03, R-03).
+_DAY_ZONE = ZoneInfo("Europe/Warsaw")
+
+
+def _end_of(stored: StoredEvent) -> datetime | None:
+    """The stored event's end as an instant: a `dateTime` with its offset, or a `date` at
+    Warsaw midnight; None when it holds neither."""
+    end = stored.body.get("end")
+    if not isinstance(end, dict):
+        return None
+    if isinstance(end.get("dateTime"), str):
+        return datetime.fromisoformat(end["dateTime"])
+    if isinstance(end.get("date"), str):
+        return datetime.combine(date.fromisoformat(end["date"]), wall_time(), _DAY_ZONE)
+    return None
+
+
+def _ends_after(stored: StoredEvent, params: dict[str, list[str]]) -> bool:
+    """Google's `timeMin`: an event ending after the bound, exclusive; no bound lists every one."""
+    bound = params.get("timeMin")
+    if not bound:
+        return True
+    end = _end_of(stored)
+    return end is None or end > datetime.fromisoformat(bound[-1])
+
+
+def _list_answer(
+    calendar: Calendar, events: dict[str, StoredEvent], params: dict[str, list[str]]
+) -> dict[str, Any]:
+    """One page of the grant's live events (the cancelled ones too with `showDeleted=true`), in
+    identifier order, filtered on the private properties and on `timeMin` unless the calendar is
+    leaky."""
+    shown_deleted = params.get("showDeleted", ["false"])[-1] == "true"
+    filters = params.get("privateExtendedProperty", [])
+    found = [
+        (event_id, stored)
+        for event_id, stored in sorted(events.items())
+        if (stored.live or shown_deleted)
+        and (calendar.leaky or (_matches(stored, filters) and _ends_after(stored, params)))
+    ]
+    size = calendar.page_size
+    raw_size = params.get("maxResults", [""])[-1]
+    if raw_size.isdigit() and int(raw_size) > 0:
+        size = min(size, int(raw_size))
+    token = params.get("pageToken", ["0"])[-1]
+    start = int(token) if token.isdigit() else 0
+    page = found[start : start + size]
+    answer: dict[str, Any] = {"items": [_event_answer(k, v) for k, v in page]}
+    if start + size < len(found):
+        answer["nextPageToken"] = str(start + size)
+    return answer
 
 
 class _Server(ThreadingHTTPServer):

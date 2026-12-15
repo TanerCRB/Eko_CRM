@@ -98,10 +98,12 @@ def point_at(app: FastAPI, double: gd.Double) -> None:
 
     provider = getattr(app.state, "calendar_provider", None)
     if provider is not None:
+        # The Calendar API too: since EKO-5-03 the worker's poll lists the calendar (Q-7 A).
         provider.endpoints = Endpoints(
             authorization=double.authorization_endpoint,
             exchange_endpoint=double.token_endpoint,
             revocation=double.revocation_endpoint,
+            calendar=double.calendar_endpoint,
         )
 
 
@@ -124,34 +126,52 @@ class Links:
     def login(self, subject: str, roles: list[Any]) -> Browser:
         return self.crm.login(subject, roles)
 
-    def worker_jobs(self, key: str = TOKEN_KEY) -> Any:
-        """One `LinkJobs` as the worker holds it across passes: its in-memory state survives
-        between `run_once` calls, which `worker_step` (a new instance per pass) never shows."""
-        from app.core.crypto import Sealer
-        from app.data.calendar_links import CalendarLinkStore
-        from app.services.calendar_link_jobs import LinkJobs
-
-        return LinkJobs(
-            CalendarLinkStore(self.app.state.database),
-            self.app.state.calendar_provider,
-            Sealer(base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))),
-        )
-
-    def worker_step(self, key: str = TOKEN_KEY, provider: Any = None) -> float | None:
-        """One pass of the worker's calendar jobs at the test's instant; None before it exists."""
-        if importlib.util.find_spec("app.services.calendar_link_jobs") is None:
-            return None
+    def worker_jobs(self, key: str = TOKEN_KEY, provider: Any = None) -> "WorkerCalendar":
+        """The worker's calendar jobs as the worker holds them across passes: its in-memory state
+        survives between `run_once` calls, which `worker_step` (a new instance per pass) never
+        shows. Since EKO-5-03 the link check is the worker's calendar poll (Q-7 A), so the runner
+        holds the link jobs and the poll, as `app/worker.py` composes them."""
         from app.core.crypto import Sealer
         from app.data.calendar_links import CalendarLinkStore
         from app.services.calendar_link_jobs import LinkJobs
 
         chosen = provider if provider is not None else self.app.state.calendar_provider
-        jobs = LinkJobs(
-            CalendarLinkStore(self.app.state.database),
+        sealer = Sealer(base64.urlsafe_b64decode(key + "=" * (-len(key) % 4)))
+        database = self.app.state.database
+        jobs = LinkJobs(CalendarLinkStore(database), chosen, sealer)
+        if importlib.util.find_spec("app.services.calendar_poll") is None:
+            return WorkerCalendar(jobs, None)
+        from app.data.calendar_events import CalendarEventStore
+        from app.services.calendar_poll import CalendarPolls
+
+        environment = self.app.state.calendar_queue.environment
+        polls = CalendarPolls(
+            CalendarLinkStore(database),
+            CalendarEventStore(database, environment),
             chosen,
-            Sealer(base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))),
+            sealer,
+            environment,
         )
-        wait: float = jobs.run_once(self.clock.now())
+        return WorkerCalendar(jobs, polls)
+
+    def worker_step(self, key: str = TOKEN_KEY, provider: Any = None) -> float | None:
+        """One pass of the worker's calendar jobs at the test's instant; None before it exists."""
+        if importlib.util.find_spec("app.services.calendar_link_jobs") is None:
+            return None
+        return self.worker_jobs(key, provider).run_once(self.clock.now())
+
+
+@dataclass
+class WorkerCalendar:
+    """The link jobs and the calendar poll of one worker, one pass of each at an instant."""
+
+    jobs: Any
+    polls: Any
+
+    def run_once(self, now: Any) -> float:
+        wait: float = self.jobs.run_once(now)
+        if self.polls is not None:
+            wait = min(wait, self.polls.run_once(now))
         return wait
 
 

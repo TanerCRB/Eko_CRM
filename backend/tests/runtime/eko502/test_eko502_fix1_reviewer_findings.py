@@ -16,7 +16,7 @@ Runtime, on real PostgreSQL 18, the OIDC stub and the Google test double; every 
 import logging
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -34,6 +34,7 @@ from tests.runtime.eko502.conftest import (
     jobs_of,
     make_customer,
     plan,
+    read,
     record,
     stored_flag,
 )
@@ -87,9 +88,12 @@ def test_eko502_r01_a_lost_update_answer_is_the_applications_own_write(mirror: M
     assert flag(rep, visit_id) is False
 
 
-def test_eko502_r01_contrast_a_google_change_after_a_lost_answer_still_stops(
+def test_eko502_r01_contrast_a_google_change_after_a_lost_answer_is_googles(
     mirror: Mirror,
 ) -> None:
+    """Rewritten by EKO-5-03 (Definition of done line 10; ADR-0006-C34 restated): the change made
+    in Google after the lost answer is still taken for Google's, not adopted as the application's
+    own write; since the interim is lifted it is applied, being later than the edit."""
     rep, visit_id = mirrored(mirror)
     mirror.calendar.script["patch"] = [gd.STORE_AND_DROP]
     edit(rep, visit_id, start=("2026-11-30", "12:00"), end=("2026-11-30", "13:00"))
@@ -98,6 +102,8 @@ def test_eko502_r01_contrast_a_google_change_after_a_lost_answer_still_stops(
         GRANT,
         event_id_of(mirror.pg, visit_id),
         start={"dateTime": "2026-11-30T16:00:00+01:00", "timeZone": "Europe/Warsaw"},
+        end={"dateTime": "2026-11-30T17:00:00+01:00", "timeZone": "Europe/Warsaw"},
+        at=mirror.clock.now() + timedelta(seconds=1),
     )
     at_google = mirror.calendar.snapshot(GRANT)
     mirror.clock.advance(seconds=30)
@@ -108,7 +114,8 @@ def test_eko502_r01_contrast_a_google_change_after_a_lost_answer_still_stops(
     assert [r.operation for r in mirror.calendar.all()] == ["get"]
     assert mirror.calendar.snapshot(GRANT) == at_google
     assert jobs_of(mirror.pg, visit_id) == []
-    assert stored_flag(mirror.pg, visit_id) is True
+    assert stored_flag(mirror.pg, visit_id) is False
+    assert read(rep, visit_id)["starts_at"] == "2026-11-30T15:00:00Z"
 
 
 def test_eko502_r01_an_answered_update_the_worker_could_not_record_is_adopted(

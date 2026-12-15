@@ -13,7 +13,12 @@ kinds of function live here:
   and its customer by the visit a job's event record names, and are on the closed calendar-sync
   read list (ADR-0003-C35 as restated, Q-A1 A): `read_sync_visit`, `end_stopped_jobs` and
   `queue_unmirrored_visits`. They take no scope, write no owned row, and are reached only from the
-  worker's job code (`app.services.calendar_sync`).
+  worker's job code (`app.services.calendar_sync`). Since EKO-5-03 the list holds three more (the
+  EKO-5-03 addendum draft, section 9, Q-A7 A), reached only from the worker's job code
+  (`app.services.calendar_sync`, `app.services.calendar_poll`): `read_owner_events`, by one
+  owner's subject, reads no customer value; `apply_provider_times` and `record_awaiting_decision`,
+  by one visit's identifier, under that visit's row lock and only while it is Planned, each write
+  only the visit columns they name, with the event record's in the same transaction.
 
 A job names its event record by identifier and holds its retry schedule, never a customer value,
 event content or a provider message. A visit's jobs are ordered by `position`, computed under the
@@ -237,6 +242,60 @@ class ClaimedJob:
 _PrimaryPhone = aliased(CustomerContactRow)
 
 
+@dataclass(frozen=True)
+class SyncSeen:
+    """What a poll or a job compared a change made in the provider against: the record's last
+    synchronised times, the `updated` of the application's own last write and the times of an
+    update in flight. A write applying the change goes ahead only while the record still holds
+    them, so an update sent after the comparison read is never taken for the provider's change."""
+
+    synced_starts_at: datetime | None
+    synced_ends_at: datetime | None
+    written_updated_at: datetime | None
+    sending_starts_at: datetime | None
+    sending_ends_at: datetime | None
+
+
+@dataclass(frozen=True)
+class TrackedEvent:
+    """A confirmed event record of one owner and its visit, as a poll compares it (the by-owner
+    read of the calendar-sync list, the EKO-5-03 addendum draft, section 9): no customer value."""
+
+    record_id: uuid.UUID
+    visit_id: uuid.UUID
+    event_id: str
+    synced_starts_at: datetime | None
+    synced_ends_at: datetime | None
+    written_updated_at: datetime | None
+    sending_starts_at: datetime | None
+    sending_ends_at: datetime | None
+    starts_at: datetime
+    ends_at: datetime
+    cancelled: bool
+    moved: bool
+    awaiting_decision: bool
+    # The visit is still owned by the record's owner and carries no transfer mark.
+    takes_changes: bool
+
+    @property
+    def seen(self) -> SyncSeen:
+        return SyncSeen(
+            self.synced_starts_at, self.synced_ends_at, self.written_updated_at,
+            self.sending_starts_at, self.sending_ends_at,
+        )  # fmt: skip
+
+
+class Applied(Enum):
+    """What a write of a time change made in the provider did (the EKO-5-03 addendum draft,
+    section 9)."""
+
+    APPLIED = "applied"
+    # The visit's pending change is as late as the provider's or later: the application wins.
+    APPLICATION_WINS = "application_wins"
+    # The visit is not Planned any more, or the record moved on since it was read.
+    NOT_APPLIED = "not_applied"
+
+
 class CalendarEventStore:
     def __init__(self, database: Database, environment: str) -> None:
         self._engine = database.engine
@@ -387,7 +446,199 @@ class CalendarEventStore:
             connection.commit()
         return len(found)
 
+    def read_owner_events(self, owner_subject: str) -> list[TrackedEvent]:
+        """Every confirmed event record of the owner, with its visit's times, cancelled, Moved and
+        Awaiting-decision state, and whether the visit is still that owner's with no transfer
+        mark: what a poll compares (the EKO-5-03 addendum draft, section 9). No customer value.
+        Reads only; in record order."""
+        statement = (
+            select(
+                CalendarEventRow.id,
+                CalendarEventRow.visit_id,
+                CalendarEventRow.event_id,
+                CalendarEventRow.synced_starts_at,
+                CalendarEventRow.synced_ends_at,
+                CalendarEventRow.written_updated_at,
+                CalendarEventRow.sending_starts_at,
+                CalendarEventRow.sending_ends_at,
+                VisitRow.starts_at,
+                VisitRow.ends_at,
+                VisitRow.cancelled,
+                VisitRow.moved,
+                VisitRow.awaiting_decision,
+                and_(
+                    VisitRow.owner_subject == CalendarEventRow.owner_subject,
+                    not_(exists().where(VisitCalendarTransferRow.visit_id == VisitRow.id)),
+                ),
+            )
+            .join(VisitRow, VisitRow.id == CalendarEventRow.visit_id)
+            .where(
+                CalendarEventRow.owner_subject == owner_subject,
+                CalendarEventRow.state == EventState.CONFIRMED.value,
+            )
+            .order_by(CalendarEventRow.id)
+        )
+        with self._connection() as connection:
+            rows = connection.execute(statement).all()
+            connection.commit()
+        return [TrackedEvent(*row) for row in rows]
+
+    def apply_provider_times(
+        self,
+        visit_id: uuid.UUID,
+        record_id: uuid.UUID,
+        starts_at: datetime,
+        ends_at: datetime,
+        provider_updated_at: datetime,
+        now: datetime,
+        seen: SyncSeen,
+    ) -> Applied:
+        """A time change made in the provider at `provider_updated_at`, written to the visit: its
+        start and end, and Moved when the start differs; the record's last synchronised times in
+        the same transaction (R-11). Under the visit's row lock, and only while the visit is
+        Planned at `now`, the record is confirmed and still holds `seen`, and no update of the
+        record was committed at or after the provider's instant (ADR-0006 *Conflict rule*: the
+        later change wins, the application a tie). The visit must still be the record's owner's
+        and carry no transfer mark, judged under that lock, not when the poll or job read it."""
+        with self._connection() as connection:
+            # Owner and transfer mark judged under this lock, not when the poll or job read them:
+            # a reassignment writes both on this row in one transaction (S-01).
+            planned = connection.execute(
+                select(VisitRow.id)
+                .where(
+                    VisitRow.id == visit_id,
+                    VisitRow.cancelled.is_(False),
+                    VisitRow.awaiting_decision.is_(False),
+                    VisitRow.ends_at > now,
+                    VisitRow.owner_subject
+                    == select(CalendarEventRow.owner_subject)
+                    .where(CalendarEventRow.id == record_id)
+                    .scalar_subquery(),
+                    not_(exists().where(VisitCalendarTransferRow.visit_id == VisitRow.id)),
+                )
+                .with_for_update()
+            ).scalar_one_or_none()
+            held = connection.execute(
+                select(
+                    CalendarEventRow.synced_starts_at,
+                    CalendarEventRow.synced_ends_at,
+                    CalendarEventRow.written_updated_at,
+                    CalendarEventRow.sending_starts_at,
+                    CalendarEventRow.sending_ends_at,
+                )
+                .where(
+                    CalendarEventRow.id == record_id,
+                    CalendarEventRow.visit_id == visit_id,
+                    CalendarEventRow.state == EventState.CONFIRMED.value,
+                )
+                .with_for_update()
+            ).one_or_none()
+            if planned is None or held is None or SyncSeen(*held) != seen:
+                connection.rollback()
+                return Applied.NOT_APPLIED
+            later = connection.execute(
+                select(
+                    exists().where(
+                        BackgroundJobRow.record_id == record_id,
+                        BackgroundJobRow.kind == JobKind.UPDATE.value,
+                        BackgroundJobRow.created_at >= provider_updated_at,
+                    )
+                )
+            ).scalar_one()
+            if later:
+                connection.rollback()
+                return Applied.APPLICATION_WINS
+            connection.execute(
+                update(VisitRow)
+                .where(VisitRow.id == visit_id)
+                .values(
+                    starts_at=starts_at,
+                    ends_at=ends_at,
+                    moved=or_(VisitRow.moved, VisitRow.starts_at != starts_at),
+                )
+            )
+            connection.execute(
+                update(CalendarEventRow)
+                .where(CalendarEventRow.id == record_id)
+                .values(synced_starts_at=starts_at, synced_ends_at=ends_at)
+            )
+            connection.commit()
+        return Applied.APPLIED
+
+    def record_awaiting_decision(
+        self, visit_id: uuid.UUID, record_id: uuid.UUID, now: datetime
+    ) -> bool:
+        """A deletion in the provider, confirmed by a read answered "deleted or absent": the visit
+        Awaiting decision and its record "deleted", so it is neither compared nor read again, in
+        one transaction under the visit's row lock, and only while the visit is Planned at `now`
+        and the record pending or confirmed, and while the visit is still the record's owner's with
+        no transfer mark (the EKO-5-03 addendum draft, sections 1, 2 and 8). Whether it was
+        recorded."""
+        with self._connection() as connection:
+            # Owner and transfer mark judged under this lock, not when the poll or job read them:
+            # a reassignment writes both on this row in one transaction (S-01).
+            planned = connection.execute(
+                select(VisitRow.id)
+                .where(
+                    VisitRow.id == visit_id,
+                    VisitRow.cancelled.is_(False),
+                    VisitRow.awaiting_decision.is_(False),
+                    VisitRow.ends_at > now,
+                    VisitRow.owner_subject
+                    == select(CalendarEventRow.owner_subject)
+                    .where(CalendarEventRow.id == record_id)
+                    .scalar_subquery(),
+                    not_(exists().where(VisitCalendarTransferRow.visit_id == VisitRow.id)),
+                )
+                .with_for_update()
+            ).scalar_one_or_none()
+            live = connection.execute(
+                select(CalendarEventRow.id)
+                .where(
+                    CalendarEventRow.id == record_id,
+                    CalendarEventRow.visit_id == visit_id,
+                    CalendarEventRow.state.in_(_LIVE),
+                )
+                .with_for_update()
+            ).scalar_one_or_none()
+            if planned is None or live is None:
+                connection.rollback()
+                return False
+            connection.execute(
+                update(VisitRow).where(VisitRow.id == visit_id).values(awaiting_decision=True)
+            )
+            connection.execute(
+                update(CalendarEventRow)
+                .where(CalendarEventRow.id == record_id)
+                .values(state=EventState.DELETED.value)
+            )
+            connection.commit()
+        return True
+
     # Jobs and records ------------------------------------------------------------------------
+
+    def queue_update(self, record_id: uuid.UUID, now: datetime) -> bool:
+        """One update of a confirmed record, unless a job of the record is left already: the
+        write-back of a time the visit cannot hold, or the rewrite of an event written before the
+        environment key (EKO-5-03). Whether it was queued."""
+        with self._connection() as connection:
+            confirmed = connection.execute(
+                select(CalendarEventRow.id)
+                .where(
+                    CalendarEventRow.id == record_id,
+                    CalendarEventRow.state == EventState.CONFIRMED.value,
+                )
+                .with_for_update()
+            ).scalar_one_or_none()
+            left = connection.execute(
+                select(exists().where(BackgroundJobRow.record_id == record_id))
+            ).scalar_one()
+            if confirmed is None or left:
+                connection.commit()
+                return False
+            _append(connection, [record_id], JobKind.UPDATE, now, now)
+            connection.commit()
+        return True
 
     def flag_waiting(self, now: datetime) -> None:
         """Flags every visit with a job whose record's owner has no working link, or a job not

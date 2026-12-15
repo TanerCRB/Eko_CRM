@@ -6,6 +6,9 @@ export type LinkStatusState = { kind: "loading" } | StatusResult;
 
 export interface LinkStatus {
   state: LinkStatusState;
+  // True once `state` answers the read of the current location and change, false while the last
+  // answer shown is an earlier page's (EKO-5-03: the page-open read waits for this arrival's).
+  current: boolean;
   // Reads the status again: after a link, an unlink or a retry made in this SPA.
   changed: () => void;
 }

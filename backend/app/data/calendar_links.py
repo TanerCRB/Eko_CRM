@@ -7,6 +7,12 @@ subject as a required parameter and applies it in its statement, so a request va
 another staff member's row. The worker's functions serve no request and read across links. This
 module sees credentials and verifiers only sealed; it never logs a row value. Every write is its
 own short transaction; no transaction stays open while a provider is called.
+
+Since EKO-5-03 the page-open read is a `read_calendar` job naming the link by record identifier
+(the EKO-5-03 addendum draft, section 6): the request queues it for the caller's own working link,
+at most once per owner in any 30 seconds, and the worker carries it out with the link's poll; the
+row is kept until the 30 seconds pass, as the instant of the owner's last request. The link row
+itself gains nothing.
 """
 
 import logging
@@ -30,6 +36,8 @@ from app.domain.calendar_link import LinkState
 logger = logging.getLogger(__name__)
 
 REVOKE_LINK = "revoke_link"
+# EKO-5-03: a page-open read of the link's calendar, carried out by the worker's poll.
+READ_CALENDAR = "read_calendar"
 # How long a claimed job stays out of other claims if its worker dies before it reports back.
 CLAIM_LEASE = timedelta(seconds=60)
 
@@ -46,6 +54,8 @@ class StoredLink:
     id: uuid.UUID
     state: LinkState
     has_credential: bool
+    # The instant the link was last used successfully: the last completed poll (EKO-5-03).
+    last_used_at: datetime | None = None
 
 
 class UnlinkStart(Enum):
@@ -69,6 +79,17 @@ class WorkingLink:
     credential: bytes
     # The last successful check, or the link instant before the first.
     checked_at: datetime
+
+
+@dataclass(frozen=True)
+class ReadRequest:
+    """A page-open read asked for: whether this request started it, and the instant of the
+    request standing for the owner, this one's or the earlier one inside the limit; None when the
+    owner has no working link. A poll that carries the request started at or after that instant,
+    and its completion is reported at its start, so the page waits for a report at or after it."""
+
+    started: bool
+    requested_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -165,10 +186,13 @@ class CalendarLinkStore:
                     CalendarLinkRow.id,
                     CalendarLinkRow.state,
                     CalendarLinkRow.token.is_not(None),
+                    CalendarLinkRow.last_used_at,
                 ).where(CalendarLinkRow.owner_subject == owner_subject)
             ).one_or_none()
             connection.commit()
-        return None if row is None else StoredLink(row[0], LinkState(row[1]), bool(row[2]))
+        if row is None:
+            return None
+        return StoredLink(row[0], LinkState(row[1]), bool(row[2]), row[3])
 
     def store(
         self, owner_subject: str, credential: bytes, granted_scope: str, now: datetime
@@ -286,7 +310,88 @@ class CalendarLinkStore:
             )
             connection.commit()
 
+    # The page-open read (EKO-5-03; the addendum draft, section 6, Q-A3 A) ---------------------
+
+    def request_read(self, owner_subject: str, now: datetime, within: timedelta) -> ReadRequest:
+        """A read of the caller's own calendar asked for at `now`: queued for the worker unless
+        the caller has no working link or asked within `within` already. One transaction, the
+        link row locked first, so concurrent requests of one owner, from any session, are
+        decided one after the other."""
+        with self._connection() as connection:
+            link_id = connection.execute(
+                select(CalendarLinkRow.id)
+                .where(
+                    CalendarLinkRow.owner_subject == owner_subject,
+                    CalendarLinkRow.state == LinkState.LINKED.value,
+                    CalendarLinkRow.token.is_not(None),
+                )
+                .with_for_update()
+            ).scalar_one_or_none()
+            if link_id is None:
+                connection.commit()
+                return ReadRequest(started=False, requested_at=None)
+            recent: datetime | None = connection.execute(
+                select(func.max(BackgroundJobRow.created_at)).where(
+                    BackgroundJobRow.kind == READ_CALENDAR,
+                    BackgroundJobRow.record_id == link_id,
+                    BackgroundJobRow.created_at > now - within,
+                )
+            ).scalar_one()
+            if recent is not None:
+                connection.commit()
+                return ReadRequest(started=False, requested_at=recent)
+            connection.execute(_delete_read_jobs(link_id))
+            connection.execute(
+                insert(BackgroundJobRow).values(
+                    id=uuid.uuid4(),
+                    kind=READ_CALENDAR,
+                    record_id=link_id,
+                    attempts=0,
+                    due_at=now,
+                    created_at=now,
+                )
+            )
+            connection.commit()
+        return ReadRequest(started=True, requested_at=now)
+
     # The worker (no request) -------------------------------------------------------------------
+
+    def requested_reads(self, now: datetime) -> frozenset[uuid.UUID]:
+        """The links whose owner asked for a page-open read not carried out yet (EKO-5-03)."""
+        with self._connection() as connection:
+            found = connection.execute(
+                select(BackgroundJobRow.record_id).where(
+                    BackgroundJobRow.kind == READ_CALENDAR,
+                    BackgroundJobRow.attempts == 0,
+                    BackgroundJobRow.due_at <= now,
+                )
+            ).scalars()
+            links = frozenset(found)
+            connection.commit()
+        return links
+
+    def read_carried_out(self, link_id: uuid.UUID, now: datetime, within: timedelta) -> None:
+        """The link's page-open read requested by `now` is carried out: it is kept, no longer due,
+        as the instant of the owner's last request; one older than `within` is removed."""
+        with self._connection() as connection:
+            connection.execute(
+                update(BackgroundJobRow)
+                .where(
+                    BackgroundJobRow.kind == READ_CALENDAR,
+                    BackgroundJobRow.record_id == link_id,
+                    BackgroundJobRow.attempts == 0,
+                    BackgroundJobRow.created_at <= now,
+                )
+                .values(attempts=1)
+            )
+            connection.execute(
+                delete(BackgroundJobRow).where(
+                    BackgroundJobRow.kind == READ_CALENDAR,
+                    BackgroundJobRow.attempts > 0,
+                    BackgroundJobRow.created_at <= now - within,
+                )
+            )
+            connection.commit()
 
     def purge_transactions(self, created_at_or_before: datetime) -> int:
         with self._connection() as connection:
@@ -452,6 +557,12 @@ class CalendarLinkStore:
             ).scalar_one()
             connection.commit()
         return Upcoming(job, created)
+
+
+def _delete_read_jobs(link_id: uuid.UUID) -> Delete:
+    return delete(BackgroundJobRow).where(
+        BackgroundJobRow.kind == READ_CALENDAR, BackgroundJobRow.record_id == link_id
+    )
 
 
 def _delete_revocation_job(link_id: uuid.UUID) -> Delete:
