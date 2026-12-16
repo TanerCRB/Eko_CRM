@@ -127,6 +127,16 @@ export const messages = {
       "Klient tej wizyty jest zarchiwizowany. Przywróć go, aby zmienić termin wizyty.",
     changeNotFound: "Nie znaleziono tej wizyty wśród Twoich wizyt.",
     changeFailed: "Nie udało się zapisać zmiany. Spróbuj ponownie.",
+    // EKO-5-04 (VIS-11): the shell's prompt for a visit whose event was deleted in Google.
+    decisionTitle: "Wizyta usunięta w Kalendarzu Google",
+    decisionBody:
+      "Wydarzenie tej wizyty usunięto w Kalendarzu Google. Przełóż ją na inny termin albo odwołaj na dobre.",
+    decisionCancel: "Odwołaj na dobre",
+    decisionCancelTitle: "Odwołać wizytę na dobre?",
+    decisionCancelQuestion:
+      "Wizyta nie zniknie z historii, ale zostanie odwołana i nie wróci do Kalendarza Google. Tej decyzji nie można cofnąć.",
+    decisionPostpone: "Zdecyduję później",
+    decisionNotAwaiting: "Ta wizyta nie czeka już na decyzję.",
     // EKO-4-03: one visit's own view, where its notes are listed and added.
     open: "Szczegóły i notatki",
     backToVisits: "Wróć do wizyt",

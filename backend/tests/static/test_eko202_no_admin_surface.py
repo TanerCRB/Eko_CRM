@@ -69,7 +69,8 @@ def test_k06_the_only_changing_operations_are_logout_and_customer_create() -> No
     # customers (Issue #318), which changes no account; EKO-5-01 calendar link start, completion
     # and unlink (Issue #328), which create, alter and authenticate no account (ADR-0006 *Who
     # links*); EKO-5-03 the page-open read of the caller's own calendar (Issue #377), which
-    # changes no account.
+    # changes no account; EKO-5-04 the owner's reschedule and cancel decisions (Issue #378), which
+    # change no account.
     assert changing == {
         "POST /api/auth/logout",
         "POST /api/customers",
@@ -80,6 +81,8 @@ def test_k06_the_only_changing_operations_are_logout_and_customer_create() -> No
         "PUT /api/visits/{visit_id}",
         "POST /api/visits/{visit_id}/reschedule",
         "POST /api/visits/{visit_id}/cancel",
+        "POST /api/visits/{visit_id}/decision/reschedule",
+        "POST /api/visits/{visit_id}/decision/cancel",
         "POST /api/visits/{visit_id}/notes",
         "POST /api/customers/{customer_id}/notes",
         "PUT /api/notes/{note_id}",

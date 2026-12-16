@@ -80,6 +80,13 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
             "end": {"date": WALK_DAY, "time": "13:00"},
         }
     },
+    # EKO-5-04: the reschedule decision takes the VIS-10 reschedule's times (Q-A1 A).
+    ("POST", "/api/visits/{visit_id}/decision/reschedule"): {
+        "json": {
+            "start": {"date": WALK_DAY, "time": "12:00"},
+            "end": {"date": WALK_DAY, "time": "13:00"},
+        }
+    },
     # EKO-4-03: a note's text for each note create and for the edit.
     ("POST", "/api/visits/{visit_id}/notes"): {"json": {"text": "Notatka Trasa"}},
     ("POST", "/api/customers/{customer_id}/notes"): {"json": {"text": "Notatka Trasa"}},
@@ -105,6 +112,14 @@ NOTE_PARAMETER = "{note_id}"
 ACTION_PARAMETER = "{action_id}"
 ACTION_CREATE = ("POST", "/api/actions")
 LINK_COMPLETE = ("POST", "/api/calendar-link/complete")
+# EKO-5-04: a decision is the operation's own success only on a visit Awaiting decision, a state
+# the worker alone writes; the walk's visit is put into it directly (synthetic data).
+DECISIONS = frozenset(
+    {
+        ("POST", "/api/visits/{visit_id}/decision/reschedule"),
+        ("POST", "/api/visits/{visit_id}/decision/cancel"),
+    }
+)
 # EKO-3-07: a reassignment of the caller's own customer to the caller itself, whose copy records
 # `rep` from the walk's login: accepted and nothing changes (G-3 A).
 REASSIGN = ("POST", "/api/customers/reassign")
@@ -369,6 +384,11 @@ def test_k01_every_protected_operation_answers_per_session_state(
                 made = browser.send("POST", "/api/visits", **visit_body(owned))
                 assert made.status_code == 201, made.text
                 visit = made.json()["id"]
+            if scenario == "valid" and (method, path) in DECISIONS and visit is not None:
+                with pg.connect() as connection:
+                    connection.execute(
+                        "UPDATE visit SET awaiting_decision = true WHERE id = %s", (visit,)
+                    )
             note = None
             if scenario == "valid" and owned is not None and (needs_note or creates):
                 written = browser.send(

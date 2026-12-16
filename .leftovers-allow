@@ -85,3 +85,6 @@ docs/architecture/decisions/EKO-5-08-visit-job-fairness-adr0006-addendum-draft-2
 # EKO-5-03: the ADR-0006/ADR-0003 google-changes-back addendum keeps "draft" in its name deliberately -
 # the path is quoted in the gate-1 decision on #377 (human, 2026-12-14); same convention as EKO-5-08.
 docs/architecture/decisions/EKO-5-03-google-changes-back-adr0006-adr0003-addendum-draft-2026-12-14.md
+# EKO-5-04: the ADR-0006/ADR-0003 deletion-decision addendum keeps "draft" in its name deliberately -
+# the path is quoted in the gate-1 decision on #378 (human, 2026-12-15); same convention as EKO-5-03.
+docs/architecture/decisions/EKO-5-04-deletion-decision-adr0006-adr0003-addendum-draft-2026-12-15.md

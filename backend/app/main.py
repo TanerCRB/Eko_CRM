@@ -59,7 +59,7 @@ from app.domain.calendar_link import LinkRefused, ProviderDown, TryLater
 from app.domain.customers import CustomerArchived, CustomerNotFound, NipTaken, TargetRefused
 from app.domain.notes import NoteNotFound
 from app.domain.ownership import NotPermitted
-from app.domain.visits import VisitCancelled, VisitHeld, VisitNotFound
+from app.domain.visits import NotAwaitingDecision, VisitCancelled, VisitHeld, VisitNotFound
 from app.integrations.google import GoogleCalendarProvider
 from app.integrations.google import http_client as calendar_http_client
 
@@ -321,6 +321,12 @@ async def _visit_cancelled(request: Request, exc: Exception) -> Response:
     return _problem(409, "visit cancelled")
 
 
+async def _not_awaiting_decision(request: Request, exc: Exception) -> Response:
+    # Only the caller's own visit reaches this (ADR-0003-C44); one detail for every state that is
+    # not Awaiting decision, so the SPA reads the visit again to tell them apart (Q-A6 A).
+    return _problem(409, "not awaiting decision")
+
+
 async def _transition_refused(request: Request, exc: Exception) -> Response:
     # Only an action inside the caller's scope whose target the caller may set reaches this
     # (ADR-0003-C48, Q-C A); the detail names no status.
@@ -493,6 +499,7 @@ def create_app() -> FastAPI:
         app.add_exception_handler(CustomerArchived, _restore_first)
         app.add_exception_handler(VisitHeld, _visit_held)
         app.add_exception_handler(VisitCancelled, _visit_cancelled)
+        app.add_exception_handler(NotAwaitingDecision, _not_awaiting_decision)
         app.add_exception_handler(TransitionRefused, _transition_refused)
         app.add_exception_handler(NipTaken, _nip_taken)
         app.add_exception_handler(TargetRefused, _target_refused)

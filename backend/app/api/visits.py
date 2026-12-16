@@ -23,6 +23,13 @@ the cancel also serves "did not happen". Only the visit's owner changes it: a ca
 is 403, another rep's visit the missing one's 404, and for an all-records caller another owner's
 visit 403 `not permitted`; then an own cancelled visit is 409 `visit cancelled`, an own Held one
 409 `visit held`, and one of an archived customer 409 `restore it first`, except for the cancel.
+
+The owner's decision on a visit Awaiting decision (EKO-5-04; VIS-11; Q-A1 A, Q-A3 A, Q-A6 A) is
+its own pair of operations, `…/decision/reschedule` with the reschedule's body and
+`…/decision/cancel` with none, answering as the changes do, their state answer last: 409 `not
+awaiting decision` for any other state, an already decided visit included, and for the reschedule
+409 `restore it first`. The prompt read, `GET /api/visits/awaiting-decision`, answers only the
+caller's own visits its decision could write; it is declared before the identifier route.
 """
 
 import re
@@ -384,6 +391,18 @@ def list_period(
 
 
 @router.get(
+    "/awaiting-decision",
+    operation_id="visit_awaiting_decision",
+    response_model=VisitList,
+    responses=_REFUSALS,
+)
+def list_awaiting_decision(caller: CurrentCaller, store: Store, clock: CurrentClock) -> VisitList:
+    """The caller's own visits Awaiting decision that its decision could write, for the owner's
+    prompt (VIS-11): in start order, the identifier breaking ties. Needs `rep`; writes nothing."""
+    return VisitList.of(service.list_awaiting_decision(store, caller, clock))
+
+
+@router.get(
     "/{visit_id}",
     operation_id="visit_read",
     response_model=VisitOut,
@@ -435,3 +454,35 @@ def cancel_visit(
     """Cancelled (VIS-10), also "did not happen" on a Held visit (VIS-13); a repeat answers the
     visit unchanged (A-7 A)."""
     return VisitOut.of(service.cancel_visit(store, caller, visit_id, clock))
+
+
+@router.post(
+    "/{visit_id}/decision/reschedule",
+    operation_id="visit_decision_reschedule",
+    response_model=VisitOut,
+    # 409 `not awaiting decision` for an own visit in any other state, or `restore it first`.
+    responses={**_REFUSALS, 404: {"model": Problem}, 409: {"model": Problem}},
+)
+def decide_reschedule(
+    visit_id: UUID, body: VisitTimes, caller: CurrentCaller, store: Store, clock: CurrentClock
+) -> VisitOut:
+    """The owner's reschedule of a visit Awaiting decision: new times, Moved, Planned again, and a
+    new event in the owner's calendar (VIS-11, ADR-0006-C16)."""
+    return VisitOut.of(
+        service.decide_reschedule_visit(store, caller, visit_id, body.times(), clock)
+    )
+
+
+@router.post(
+    "/{visit_id}/decision/cancel",
+    operation_id="visit_decision_cancel",
+    response_model=VisitOut,
+    # 409 `not awaiting decision` for an own visit in any other state, a repeat included.
+    responses={**_REFUSALS, 404: {"model": Problem}, 409: {"model": Problem}},
+)
+def decide_cancel(
+    visit_id: UUID, caller: CurrentCaller, store: Store, clock: CurrentClock
+) -> VisitOut:
+    """The owner's cancel for good of a visit Awaiting decision: Cancelled, Moved unchanged,
+    nothing sent for the deleted event (VIS-11)."""
+    return VisitOut.of(service.decide_cancel_visit(store, caller, visit_id, clock))

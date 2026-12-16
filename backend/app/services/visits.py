@@ -19,6 +19,11 @@ state, judged by the store on the row its scoped statement selected (409).
 Since EKO-5-02 the store, built with the calendar queue, writes the calendar job of a change in the
 change's own transaction, with this operation's instant; nothing here calls the calendar provider
 (ADR-0006 *Background work*: only the worker does).
+
+Since EKO-5-04 the owner's reschedule and cancel decisions on an Awaiting-decision visit answer in
+the same order, their state answer last (409 `not awaiting decision`, and for the reschedule 409
+`restore it first`), and the prompt read selects the caller's own visits under the very scope and
+customer condition the decisions write under, never the visibility scope (ADR-0003-C57).
 """
 
 from uuid import UUID
@@ -38,7 +43,9 @@ from app.domain.ownership import (
     visit_customer_condition,
 )
 from app.domain.visits import (
+    NotAwaitingDecision,
     NotChanged,
+    NotDecided,
     NotPlanned,
     ShownVisit,
     Visit,
@@ -117,6 +124,49 @@ def cancel_visit(store: VisitStore, caller: Caller, visit_id: UUID, clock: Clock
     if cancelled is None:
         raise _missing(store, caller, visit_id)
     return shown(cancelled, now)
+
+
+def list_awaiting_decision(store: VisitStore, caller: Caller, clock: Clock) -> list[ShownVisit]:
+    """The owner's prompt: the caller's own visits its decision could write, in start order, the
+    identifier breaking ties; `rep` needed (Q-A3 A, Q-A4 A)."""
+    scope = visit_change_scope(caller)
+    customer = visit_customer_condition(caller)
+    now = clock.now()
+    return [shown(visit, now) for visit in store.find_awaiting_decision(scope, customer)]
+
+
+def decide_reschedule_visit(
+    store: VisitStore, caller: Caller, visit_id: UUID, times: VisitTimes, clock: Clock
+) -> ShownVisit:
+    """The owner's reschedule decision: new times, Moved, Planned again, a new event (VIS-11)."""
+    scope = visit_change_scope(caller)
+    customer = visit_customer_condition(caller)
+    now = clock.now()
+    decided = store.decide_reschedule(scope, customer, visit_id, times, now)
+    return shown(_decided(store, caller, visit_id, decided), now)
+
+
+def decide_cancel_visit(
+    store: VisitStore, caller: Caller, visit_id: UUID, clock: Clock
+) -> ShownVisit:
+    """The owner's cancel decision: Cancelled for good, Moved unchanged, nothing sent (VIS-11)."""
+    scope = visit_change_scope(caller)
+    customer = visit_customer_condition(caller)
+    now = clock.now()
+    decided = store.decide_cancel(scope, customer, visit_id, now)
+    return shown(_decided(store, caller, visit_id, decided), now)
+
+
+def _decided(
+    store: VisitStore, caller: Caller, visit_id: UUID, result: Visit | NotDecided
+) -> Visit:
+    if result is NotDecided.MISSING:
+        raise _missing(store, caller, visit_id)
+    if result is NotDecided.NOT_AWAITING:
+        raise NotAwaitingDecision
+    if result is NotDecided.ARCHIVED:
+        raise CustomerArchived
+    return result
 
 
 def _changed(

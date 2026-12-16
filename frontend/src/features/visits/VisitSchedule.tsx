@@ -15,6 +15,7 @@ import { LoadFailed } from "./LoadFailed";
 import { PlanLink } from "./PlanLink";
 import { RefusalScope } from "./RefusalScope";
 import { useCalendarRead } from "../calendar/useCalendarRead";
+import { useAfterDecision } from "./decisionContext";
 import { useVisits } from "./useVisits";
 import { VisitItem } from "./VisitItem";
 
@@ -149,6 +150,9 @@ export function VisitSchedule() {
   // Held by the page, not by either layout: switching the layout is not a page open (K-06).
   const [refresh, setRefresh] = useState(0);
   useCalendarRead(() => {
+    setRefresh((count) => count + 1);
+  });
+  useAfterDecision(() => {
     setRefresh((count) => count + 1);
   });
   return (

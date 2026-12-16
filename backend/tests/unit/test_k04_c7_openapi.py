@@ -64,9 +64,12 @@ def test_k04_c23_api_prefix_holds_exactly_health_the_four_auth_routes_and_custom
         "/api/reminders",
         "/api/reps",
         "/api/visits",
+        "/api/visits/awaiting-decision",
         "/api/visits/period",
         "/api/visits/{visit_id}",
         "/api/visits/{visit_id}/cancel",
+        "/api/visits/{visit_id}/decision/cancel",
+        "/api/visits/{visit_id}/decision/reschedule",
         "/api/visits/{visit_id}/notes",
         "/api/visits/{visit_id}/reschedule",
     ]
@@ -88,6 +91,10 @@ def test_k04_c23_api_prefix_holds_exactly_health_the_four_auth_routes_and_custom
     assert sorted(paths["/api/visits/{visit_id}"]) == ["get", "put"]
     assert sorted(paths["/api/visits/{visit_id}/reschedule"]) == ["post"]
     assert sorted(paths["/api/visits/{visit_id}/cancel"]) == ["post"]
+    # EKO-5-04 (Q-A1 A, Q-A3 A on Issue #378): the owner's prompt read and its two decisions.
+    assert sorted(paths["/api/visits/awaiting-decision"]) == ["get"]
+    assert sorted(paths["/api/visits/{visit_id}/decision/reschedule"]) == ["post"]
+    assert sorted(paths["/api/visits/{visit_id}/decision/cancel"]) == ["post"]
     # EKO-4-03 (Issue #296): add and list a visit's and a customer's notes, edit a note; no delete.
     assert sorted(paths["/api/visits/{visit_id}/notes"]) == ["get", "post"]
     assert sorted(paths["/api/customers/{customer_id}/notes"]) == ["get", "post"]

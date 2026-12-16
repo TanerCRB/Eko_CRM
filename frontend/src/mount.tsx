@@ -8,6 +8,7 @@ import { AccountPanel } from "./features/session/AccountPanel";
 import { LOGIN_FAILED_PATH, LoginFailed } from "./features/session/LoginFailed";
 import { SessionGate } from "./features/session/SessionGate";
 import { SessionContext } from "./features/session/sessionContext";
+import { DecisionProvider } from "./features/visits/DecisionProvider";
 
 const ROOT_ID = "root";
 
@@ -29,7 +30,9 @@ export function mount(page: Document): () => void {
             <SessionContext value={session}>
               <RemindersProvider>
                 <LinkStatusProvider>
-                  <App account={<AccountPanel session={session} />} linkCallback={linkCallback} />
+                  <DecisionProvider>
+                    <App account={<AccountPanel session={session} />} linkCallback={linkCallback} />
+                  </DecisionProvider>
                 </LinkStatusProvider>
               </RemindersProvider>
             </SessionContext>

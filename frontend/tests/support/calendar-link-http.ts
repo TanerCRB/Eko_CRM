@@ -9,7 +9,7 @@ import type {
   LinkStatusRead,
   Unlinked,
 } from "../../src/api/calendarLink";
-import type { CustomerList } from "../../src/api/customers";
+import type { CustomerList, ValidationProblem } from "../../src/api/customers";
 import type { RepList } from "../../src/api/reps";
 import type { Visit, VisitList } from "../../src/api/visits";
 import { mount } from "../../src/mount";
@@ -37,6 +37,7 @@ export type CalendarReply =
   | { status: 200; body: ActionReminders }
   | { status: 200; body: RepList }
   | { status: 401 | 403 | 404 | 409 | 422 | 500 | 503; body: Problem }
+  | { status: 422; body: ValidationProblem }
   // A body outside the contract, written as text so no contracts-layer type vouches for it.
   | { status: 200; raw: string }
   | "network-error";

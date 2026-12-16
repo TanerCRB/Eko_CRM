@@ -23,6 +23,7 @@ import { LoadFailed } from "./LoadFailed";
 import { VISITS_PATH } from "./paths";
 import { PlanLink } from "./PlanLink";
 import { RefusalScope } from "./RefusalScope";
+import { useAfterDecision } from "./decisionContext";
 import { useVisits } from "./useVisits";
 import { VisitActions } from "./VisitActions";
 import { OpenVisitLink, shownAddress, timeRange, VisitFlags, VisitItem } from "./VisitItem";
@@ -98,6 +99,8 @@ export function MyDay({ planned }: MyDayProps) {
   };
   // A completed page-open read may have moved a visit to another day too (EKO-5-03 K-06).
   useCalendarRead(reread);
+  // So does a decision taken in the shell's prompt (R-02 of EKO-5-04).
+  useAfterDecision(reread);
 
   return (
     <>

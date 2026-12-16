@@ -3316,3 +3316,17 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   real backend beyond that run. Mutation patches: the two patch-set comments on
   [PR #386](https://github.com/TanerCRB/Eko_CRM/pull/386) (Base `77fe612`, Base `baa17ef`) and the
   QA reports its description cites.
+
+- [ ] **EKO-5-04** — Ask the owner to decide on visits deleted in Google (#378).
+  *Done when:* tests prove: a visit in Awaiting decision shows its owner a prompt on any page after
+  login with reschedule (leaves Awaiting decision, counts as Moved, creates a new Google event) or
+  cancel for good (Cancelled, nothing sent to Google); postponing keeps the visit in Awaiting
+  decision and the prompt returns on every later visit until decided; no other user (another rep,
+  manager, administrator) sees the prompt or can decide; a decision on a visit not in Awaiting
+  decision is refused; a note on such a visit is accepted and survives both choices; EKO-5-03's
+  reads and badge are unchanged.
+  **Out of scope (explicit):** recurring occurrences (EKO-6); detecting the deletion (EKO-5-03,
+  done); loss of access and relink (EKO-5-05); reassignment (EKO-5-06); the "removals not carried
+  out" display (P2 Google Calendar screen task, no number yet; gate-1 G-2); a manager deciding for a
+  rep; notifications outside the app.
+  Req: VIS-11. P2: sync decision notice. After: EKO-5-03.
