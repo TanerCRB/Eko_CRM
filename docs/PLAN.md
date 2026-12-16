@@ -3317,7 +3317,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   [PR #386](https://github.com/TanerCRB/Eko_CRM/pull/386) (Base `77fe612`, Base `baa17ef`) and the
   QA reports its description cites.
 
-- [ ] **EKO-5-04** — Ask the owner to decide on visits deleted in Google (#378).
+- [x] **EKO-5-04** — Ask the owner to decide on visits deleted in Google (#378).
   *Done when:* tests prove: a visit in Awaiting decision shows its owner a prompt on any page after
   login with reschedule (leaves Awaiting decision, counts as Moved, creates a new Google event) or
   cancel for good (Cancelled, nothing sent to Google); postponing keeps the visit in Awaiting
@@ -3330,3 +3330,60 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   out" display (P2 Google Calendar screen task, no number yet; gate-1 G-2); a manager deciding for a
   rep; notifications outside the app.
   Req: VIS-11. P2: sync decision notice. After: EKO-5-03.
+  **Done 2026-12-16:** merged in [PR #390](https://github.com/TanerCRB/Eko_CRM/pull/390) by the
+  human on 2026-12-16 (`main` at `dff2026d158fadba99ebca3cabf93030bdddaea8` after the merge);
+  verified at `475a5e8ece20340415a198af7959fced4b790c04` (the PR head
+  `f15ecef265904f7969afdc2f8cfc652c37bb256f` differs from it only by cost-register rows; every
+  required CI check passed at that head). The SPA
+  shell shows the owner of an Awaiting-decision visit a prompt on every page, one visit at a time,
+  earliest start first, naming the customer and the Warsaw start, read from
+  `GET /api/visits/awaiting-decision` (rep only, the caller's own visits its decision could write).
+  Reschedule (`POST /api/visits/{id}/decision/reschedule`) writes the new times, sets Moved, clears
+  Awaiting decision and writes a new event record whose create reaches Google exactly once under an
+  identifier never used for that visit, the deleted record left untouched; cancel for good
+  (`POST /api/visits/{id}/decision/cancel`, confirmed in a dialog) makes the visit Cancelled, Moved
+  unchanged, and sends nothing; postponing writes nothing, holds in page memory only and returns on a
+  reload, in a new tab and after a new login. Only the owner is prompted or may decide (another rep
+  404, a rep holding `manager` on another's visit, manager-only and administrator-only callers 403);
+  a decision on a visit not in Awaiting decision, a repeated or concurrent one included, is answered
+  409 `not awaiting decision` with nothing changed; the reschedule decision locks the visit's
+  customer `FOR SHARE`, so it is serialised with an archive or a reassignment (fix round 1, Reviewer
+  R-01); the open Wizyty, visit and My day screens re-read after a prompt decision and a VIS-10
+  change re-reads the prompt (Reviewer R-02, C-18). No migration (gate 1 Q-A1..Q-A6 A, G-1..G-5 A,
+  G-6 a B, G-6 b A; the ADR-0006 and ADR-0003 addenda of 2026-12-15 with ADR-0006-C44 and
+  ADR-0003-C57). The criteria are held by `backend/tests/runtime/eko504/` (`test_eko504_k02_*` to
+  `test_eko504_k07_*`, `test_eko504_k02_r01_decision_racing_archive_or_reassignment.py`,
+  `test_eko504_c44_a_job_left_on_the_deleted_record.py`, `test_eko504_a01_*` and QA's
+  `test_eko504_qa_k05_customer_owner_is_not_the_visit_owner.py`),
+  `backend/tests/static/test_eko504_adr0003_c57_prompt_read_takes_the_decision_condition.py` and
+  `frontend/tests/features/visits/` (`eko504-k01-*`, `eko504-k02-*`, `eko504-k04-*`,
+  `eko504-k05-*`, `eko504-a02-*`, `eko504-r02-*` and QA's `eko504-qa-*`), with
+  `frontend/tests/eko142-k06-no-new-requests.test.tsx` amended with the human's approval to count
+  the new shell read. QA's mutations are M-EKO-5-04-01..45 in the mutation register (no -15 was
+  reported): every one is killed except -23, -34 and -36, each a single double-submit guard covered
+  by the other, whose removal together (-28, -35) is killed; -08, -37, -39 and -44 survived the
+  developers' tests first and are killed by QA's added tests. Verdicts: round 0 at `9889055`: QA
+  PROOF HOLDS (at `ed8f1af`), Invariant Guardian PASS (G-01 Low: no two-record test of the leftover
+  job on the deleted record; U-01), Reviewer STOP (R-01 Medium: the reschedule decision was not
+  serialised with an archive or a reassignment of the customer; R-02 Low: visit screens stale after
+  a prompt decision; U-01), Security Auditor PASS; fix round 1 on `9889055..475a5e8`: QA PROOF
+  HOLDS (at `2062539`), Invariant Guardian, Reviewer and Security Auditor PASS with every finding
+  resolved. At gate 2 the human decided Guardian U-01 (C-16: the new owner of a visit that moved
+  with its customer is prompted) and Reviewer U-01 (C-17: a confirmation dialog before cancel for
+  good), and accepted every developer assumption (backend A-01..A-03, frontend A-01, A-02,
+  A-04..A-12), written under the criteria on #378 (scope re-locked, fingerprint
+  `6a17fc28dfcce1444ca63e6f352d3560754ff8a6`); backend A-02 and frontend A-11 have no test yet and
+  are owed by follow-up [#394](https://github.com/TanerCRB/Eko_CRM/issues/394); backend A-03 (the
+  cancel decision takes no customer lock) is accepted without a test, as a decision not to change
+  behaviour. Follow-up risks found during verification, not caused by this change:
+  [#391](https://github.com/TanerCRB/Eko_CRM/issues/391) (a visit create racing an archive),
+  [#392](https://github.com/TanerCRB/Eko_CRM/issues/392) (the VIS-10 edit of an ended
+  Awaiting-decision visit racing an archive or a reassignment) and
+  [#393](https://github.com/TanerCRB/Eko_CRM/issues/393) (no worker-side refusal of a create for an
+  archived or reassigned-away customer); known flake [#389](https://github.com/TanerCRB/Eko_CRM/issues/389)
+  (eko409-qa-r01, frontend). Not proven: anything against real Google (no real-account run was made
+  for this task) or in a real browser against a real backend (reload, new tab and new login are
+  simulated in jsdom); the reverse race order; a cancel decision racing a reassignment; the Polish
+  wording (accepted on the human's reading). Mutation patches: the two QA patch-set
+  comments on [PR #390](https://github.com/TanerCRB/Eko_CRM/pull/390) (round 0, Base `ed8f1af`; fix round 1,
+  Base `2062539`).

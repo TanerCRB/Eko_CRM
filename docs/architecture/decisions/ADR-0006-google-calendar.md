@@ -1396,3 +1396,92 @@ No assumption was found false, so this record changes no rule.
 | ADR-0006-C41 | Against the test double, with the clock fixed: every list request, on every page, names the environment-key filter with this environment's identifier, the lower bound on the event's end equal to the fixed instant less one day, and a field selection without `summary`, `location`, `description`, attendees, creator or organiser, and every page of the window is read; every create and update body holds the environment key; with the double returning events the filter excludes (unmarked, another environment's, a twin, another owner's), none is applied, changed or deleted; a confirmed event written without the key is rewritten once and then found by the list; over three consecutive polls, an event of a Planned visit moved in the double to end two days before the instant is read directly exactly once, its change applied and no update sent for it, an event of a Planned visit inside the window is never read directly, and an event of a Held visit that ended three days before reaches no request. |
 | ADR-0006-C42 | Against the running backend and worker: the page-open request answers 403 to an account without `rep` and to an administrator-only account, with no request at the double and nothing stored; 422 to a body naming any field; from two sessions of one owner, two requests within 30 seconds, and two at the same instant, start one read, and a request at 30 seconds starts a second; rep B's request reads only with B's grant; an owner with no working link gets success and no request at the double; the answer is `started` with, while a request stands, `requested_at` (the standing request's instant inside the 30 seconds), and holds no customer value and no event identifier. |
 | ADR-0006-C43 | Against the test double: a Held, a Cancelled and an Awaiting-decision visit changed in the double by a new time, an all-day value and a deletion are byte-equal afterwards and nothing reaches the double for them; the same visit with its end one second after "now" takes the change; an Awaiting-decision visit whose end has passed reports Awaiting decision, not Held; after `alembic upgrade head` `visit.awaiting_decision` is `NOT NULL` with the constant default `false`; a Planned visit reassigned to another owner after the poll's (and, separately, the update job's) read and before its write, and a Planned visit carrying a transfer mark while its owner equals its record's owner again (A to B to A), each given a Google time change and a deletion, are byte-equal afterwards together with their event record and transfer mark, and nothing reaches the double for them. |
+
+### 2026-12-15 — The owner's decision on a visit deleted in Google: reschedule creates a new event record, cancel sends nothing
+
+**Status:** Accepted 2026-12-15 (gate 1 of EKO-5-04, Issue #378). Amended at gate 2 of EKO-5-04
+on 2026-12-15 and 2026-12-16 (below).
+
+**What it adds.** From this date:
+
+- **The way out of Awaiting decision** is the owner's decision (ADR-0003 addendum of 2026-12-15):
+  reschedule or cancel for good, each accepted only while the visit is Awaiting decision and not
+  cancelled, judged on the visit row in the transaction that writes it. The interim "rescheduling
+  after a deletion (EKO-5-04)" of the addendum of 2026-12-14 is lifted.
+- **Reschedule.** The decision writes the new times, sets Moved and clears Awaiting decision.
+  In the same transaction, after the visit row, it writes a new event record of the visit
+  (`pending`, the visit's owner, a new event identifier chosen as for every create) and its
+  create job. The `deleted` record is kept unchanged and gets no job. No schema change. New times
+  in the past are accepted, as the VIS-10 reschedule's are (G-5 A); the visit's stored times are
+  not judged against the clock.
+- **Cancel for good.** The decision makes the visit Cancelled and queues what a cancel queues;
+  the `deleted` record is not removable, so nothing is sent for the deleted event.
+- **Order of a visit's jobs (a reading, not a deviation).** "Jobs of one visit run one at a time,
+  in the order they were queued" holds per event record. A job of a `deleted` record sends
+  nothing when it runs, so a visit's new record never has a request beside one for the same
+  event.
+- The transfer-mark stop (addendum of 2026-12-07) applies to the new record's jobs.
+
+**As built** (merged code of PR #390):
+
+- The decisions are `VisitStore.decide_reschedule` and `VisitStore.decide_cancel` in
+  `backend/app/data/visits.py`. The reschedule writes the new record with
+  `calendar_events.record_create` under the identifier `new_event_id` chooses, and never queues
+  an update; the cancel calls `calendar_events.queue_jobs` with the deletion kind, whose removable
+  states exclude `deleted`.
+- In `backend/app/services/calendar_sync.py` an update job on a `deleted` record ends unsent and
+  a deletion job on a `deleted` record ends done; these are the guards the reading of the job
+  order rests on.
+- An owner with no working link at the decision gets the decision accepted and the visit flagged
+  Unsynchronised, and nothing reaches Google; when the suspended create runs belongs to EKO-5-05.
+
+**Amended at gate 2 of EKO-5-04 (2026-12-15, 2026-12-16).** The human decided these after
+verification (Reviewer finding R-01, Invariant Guardian finding G-01, Issue #378 C-16..C-18):
+
+- **The reschedule decision is serialised with an archive or a reassignment of the customer.**
+  Before its writing statement it locks the visit's customer row `FOR SHARE` (ADR-0003 addendum
+  of 2026-12-15, *Amended at gate 2*). Without the lock, an ended visit of a customer archived or
+  reassigned away during the decision could become Planned and its create reach Google.
+- **The cancel decision takes no customer lock** (backend assumption A-03, accepted): a cancel
+  racing a reassignment of the customer may land for the previous owner; nothing is sent to
+  Google, because the `deleted` record is not removable.
+- G-01 asked for a test of the clause "a job left on the `deleted` record runs and sends nothing"
+  with two records; the task added it. Neither changes this text.
+
+They restate no accepted text.
+
+**New control ADR-0006-C44** (table below). This adds rules and restates none, so it is not a
+deviation. ADR-0006-C16's reschedule clause is carried by this task's tests; its reassignment
+and relink clauses stay with EKO-5-05 / EKO-5-06.
+
+**Numbering.** This addendum is appended after the addendum of 2026-12-14 (ADR-0006-C41..C43).
+It keeps the number ADR-0006-C44 that the draft, the EKO-5-04 code and its tests use.
+
+**Corrections before acceptance into this text.** The draft's addendum text is followed, with:
+G-5 A (new times in the past accepted) stated, as the draft required before acceptance; the
+"As built" paragraph naming the merged functions and the no-link case (the K-02 edge of Issue
+#378); and the gate-2 amendment above. The control row is the draft's.
+
+**Residual risks accepted at gate 2.**
+
+- No worker-side check refuses a create for a visit whose customer is archived or reassigned away;
+  the protection is the reschedule decision's customer lock only (follow-up
+  [#393](https://github.com/TanerCRB/Eko_CRM/issues/393)).
+- The reverse race order (the decision takes the lock first, an archive or a reassignment commits
+  after) rests on reasoning and the serial tests, not on a race test.
+- Nothing of this addendum has run against real Google: Google's `409 duplicate` for a reused
+  identifier (A-8) was not reached, because the database's unique event identifier refuses the
+  reuse before any request.
+
+**Why.** VIS-11 needs a way out of Awaiting decision; a deleted identifier cannot be used again
+(A-8). The human chose Q-A1..Q-A6 A on Issue #378 (C-10..C-15). Approved by the human at gate 1
+of EKO-5-04 on 2026-12-15; the amendment and the assumptions were approved at gate 2 on
+2026-12-15 and 2026-12-16. The text is that of
+[`EKO-5-04-deletion-decision-adr0006-adr0003-addendum-draft-2026-12-15.md`](EKO-5-04-deletion-decision-adr0006-adr0003-addendum-draft-2026-12-15.md),
+as corrected above.
+
+**New control ADR-0006-C44.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0006-C44 | Against the test double, with the worker running: a visit put into Awaiting decision by a deletion in the double and rescheduled by its owner's decision — also with times equal to the deleted event's, and after its original end — gets, once the worker drains, exactly one create under an identifier the double never held for that visit, with the marker and the environment key, and no request naming the old identifier; the old record is still `deleted` and the new one is confirmed; the next poll leaves the visit out of Awaiting decision; a cancel decision on such a visit gives zero requests for it; two decisions sent at once on one visit give one success and at most one create; a decision on a Planned, a Held, a Cancelled and an already decided visit is refused with the visit row, its event records and the job queue byte-equal and nothing at the double; a job left on the `deleted` record runs and sends nothing; a visit carrying a transfer mark gets its decision's create stopped and is flagged; after `alembic upgrade head` the schema equals that of the release before. |
