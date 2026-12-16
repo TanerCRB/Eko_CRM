@@ -2108,3 +2108,107 @@ as corrected above.
 |---|---|
 | ADR-0003-C35 (restated) | As restated by the addendum of 2026-12-07, with: the calendar-sync list in the check holds exactly `read_sync_visit`, `end_stopped_jobs`, `queue_unmirrored_visits` and the three functions of the addendum of 2026-12-14, and equals the list held in the test; a calendar-sync function that writes an owned row fails unless it is one of the two named writes, and either of them writing a column beyond those it names fails (writing the visit's `owner_subject` included); either of them naming an owned column other than the visit's `id`, `cancelled`, `awaiting_decision`, `starts_at`, `ends_at`, `moved` and `owner_subject` fails, `owner_subject` being allowed to be named and never written; the by-owner read naming an owned column other than the visit's `id`, `owner_subject`, `starts_at`, `ends_at`, `cancelled`, `moved` and `awaiting_decision`, or reading without a filter on one owner's subject, fails, so it returns no customer column; a function of the list imported by a module under `backend/app/api/` or `backend/app/auth/` or by a request-reached service fails. |
 | ADR-0003-C56 | Static and runtime: the page-open route uses the access-first route class, requires `rep`, takes the owner from the session only, and is reached by no other route; a planted route without the `rep` requirement fails. |
+
+### 2026-12-15 — The owner's decision on an Awaiting-decision visit; the prompt read narrowed to the caller's own decidable visits
+
+**Status:** Accepted 2026-12-15 (gate 1 of EKO-5-04, Issue #378). Amended at gate 2 of EKO-5-04
+on 2026-12-15 and 2026-12-16 (Reviewer finding R-01, Invariant Guardian item U-01).
+
+**What it adds.** From this date:
+
+- The reschedule decision and the cancel decision are operations that change a visit named by
+  identifier (addendum of 2026-11-28): they need `rep`, select the visit under `OwnedBy` the
+  caller's subject with the customer condition for a caller holding `rep` without `manager`, in
+  the statement that writes the row, and answer in that addendum's order; their state answer,
+  last, is 409 `not awaiting decision` for a visit that is not Awaiting decision, and, for the
+  reschedule, 409 `restore it first` for an own visit of an archived customer.
+- The prompt read answers the visits the caller could decide: those selected by `OwnedBy` the
+  caller's subject with that customer condition, Awaiting decision and not cancelled, in start
+  order. The selection is the decision's write condition, never a visibility scope and never in
+  its place. It needs `rep` (403 otherwise; 401 without a session), writes no row, and carries no
+  count or trace of any other visit. No function is added to the closed system-read list or the
+  calendar-sync list.
+
+**As built** (merged code of PR #390):
+
+- The routes are `GET /api/visits/awaiting-decision` (declared before `GET /api/visits/{visit_id}`),
+  `POST /api/visits/{visit_id}/decision/reschedule` (the VIS-10 reschedule's body) and
+  `POST /api/visits/{visit_id}/decision/cancel` (no body), on the visits router with the
+  access-first route class. Each takes its scope from `visit_change_scope` and
+  `visit_customer_condition` in `backend/app/services/visits.py`.
+- One condition, `_decidable` in `backend/app/data/visits.py`, is the selection of the prompt read
+  and of both decisions' writing `UPDATE`. It holds owner equality with the caller's subject,
+  the customer condition, Awaiting decision and not cancelled; the reschedule's `UPDATE` adds the
+  active customer. When a decision writes nothing, `_undecided` asks why under the same scope and
+  customer condition in the same transaction, so scope is judged before state.
+- The answers: 404 `not found` to a caller who cannot read the visit; 403 `not permitted` to one
+  who reads it but does not own it; then 409 `not awaiting decision`; then, for the reschedule,
+  409 `restore it first`. An own visit that is not Awaiting decision and whose customer is
+  archived is answered 409 `not awaiting decision`, the VIS-10 order (backend assumption A-01).
+  A body sent with the cancel decision is ignored, as with the VIS-10 cancel (backend assumption
+  A-02).
+- A visit that moved with its customer to a new owner at a reassignment is that owner's visit, so
+  it is prompted to the new owner and decided by them (Issue #378, C-16). A visit that stayed with
+  the previous owner after its end is in no prompt and keeps its badge, until EKO-5-06 (Q-A4 A).
+
+**Amended at gate 2 of EKO-5-04 (2026-12-15, 2026-12-16).**
+
+- **The reschedule decision locks the visit's customer `FOR SHARE` first** (Reviewer finding
+  R-01). Before its writing `UPDATE`, the reschedule decision selects the visit's customer row,
+  joined by the visit identifier and the caller's subject, `FOR SHARE OF customer`. The lock order
+  is the customer, then the visit, the order of an archive (ADR-0003-C51) and of a reassignment.
+  The lock selects nothing for a caller who does not own the visit, so that caller's answers do
+  not change. The writing `UPDATE` is a later statement, so it judges the customer as a waiting
+  archive or reassignment committed it: after an archive, 409 `restore it first`; after a
+  reassignment away, 403 `not permitted`. `FOR KEY SHARE` would not wait for an archive's update
+  of a non-key column.
+- **The cancel decision takes no customer lock** (backend assumption A-03, accepted as a decision
+  not to change behaviour). An ended Awaiting-decision visit is not moved by a reassignment, so
+  the previous owner's cancel may land an instant before the reassignment commits; the visit is
+  then Cancelled and nothing is sent to Google. The Reviewer and the Security Auditor judged this
+  harmless.
+- **Guardian U-01 (C-16).** The approved draft governs: the new owner of a visit that moved with
+  its customer is prompted (above). Only the Issue's Out-of-scope line was corrected.
+
+These narrow when a write lands and restate no accepted text.
+
+**New control ADR-0003-C57** (table below). ADR-0003-C44 applies to the two decisions as written
+("for every operation that changes a visit named by identifier"); its "at this date" list gains
+them. This adds rules and restates none, so it is not a deviation. The session-exempt, role-free
+and non-CRM lists are unchanged.
+
+**Numbering.** This addendum is appended after the addendum of 2026-12-14 (ADR-0003-C56). It
+keeps the number C57 that the draft, the EKO-5-04 code and its tests use.
+
+**Corrections before acceptance into this text.** The draft's addendum text is followed, with
+the "As built" paragraph naming the merged routes, the shared condition and the answers; the
+gate-2 amendment above; and the developers' assumptions the human accepted at gate 2 on
+2026-12-16 (A-01, A-02, A-03 of the backend ledger on Issue #378; A-02 has no test yet, owed by
+follow-up [#394](https://github.com/TanerCRB/Eko_CRM/issues/394)). The control row is the
+draft's.
+
+**Residual, accepted at gate 2.**
+
+- A cancel decision racing a reassignment is not serialised and not tested (A-03, above).
+- Same class, found during verification and not caused by this change: a visit create racing an
+  archive (the create locks the customer `FOR KEY SHARE`, which does not wait for the archive;
+  follow-up [#391](https://github.com/TanerCRB/Eko_CRM/issues/391)), and the VIS-10 edit of an
+  ended Awaiting-decision visit racing an archive or a reassignment (a stale row, nothing sent;
+  follow-up [#392](https://github.com/TanerCRB/Eko_CRM/issues/392)).
+- At runtime the prompt read's owner condition is told apart from visibility only in the
+  reassigned-customer scenario. The static test of ADR-0003-C57 was not mutation-run.
+
+**Why.** VIS-11: only the owner sees the prompt and decides. A caller holding `rep` and `manager`
+reads other reps' visits, so the prompt cannot be the visibility scope; a visit the decision may
+not write must not be prompted. The customer lock was added at gate 2 so that a decision cannot
+make a visit of a customer archived or reassigned away Planned again. Approved by the human at
+gate 1 of EKO-5-04 on 2026-12-15; the amendment and the assumptions were approved at gate 2 on
+2026-12-15 and 2026-12-16. The text is that of
+[`EKO-5-04-deletion-decision-adr0006-adr0003-addendum-draft-2026-12-15.md`](EKO-5-04-deletion-decision-adr0006-adr0003-addendum-draft-2026-12-15.md),
+as corrected above.
+
+**New control ADR-0003-C57.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0003-C57 | Static and runtime: the two decision routes and the prompt read use the access-first route class and require `rep`; with Awaiting-decision visits of reps A and B stored, one of A on a customer reassigned to B after the visit ended, and a caller M holding `rep` and `manager` with one of its own: the prompt read answers each caller exactly its own Awaiting-decision, not cancelled visits that its decision could write, in start order then identifier, so M's answer holds only M's visit, and A's answer omits the visit of the reassigned customer; M's decisions on A's visit answer 403 `{"detail":"not permitted"}`, rep B's answer equals that for a visit identifier that exists nowhere, `manager`-only, administrator-only and role-less callers get 403 and a request without a session 401, each with every table byte-equal; a request value naming a subject, an owner or a state changes no answer; removing the owner condition from the prompt read's statement, replacing it with the visibility scope, or removing the Awaiting-decision condition from a decision's writing statement fails a test. |
