@@ -33,6 +33,8 @@ CALENDAR_SYNC_READS = frozenset(
 WORKER_JOB_CODE = (
     "backend/app/services/calendar_sync.py",
     "backend/app/services/calendar_poll.py",
+    # EKO-5-05: the relink comparison, which reaches the poll's listed functions.
+    "backend/app/services/calendar_relink.py",
     "backend/app/worker.py",
 )
 

@@ -366,15 +366,34 @@ def test_eko502_k04_relink_with_confirmed_event_keeps_jobs_suspended(mirror: Mir
     mirror.double.forget()
     mirror.run()
     mirror.clock.advance(minutes=5)
+    from app.data.calendar_events import CalendarEventStore
     from app.data.calendar_links import CalendarLinkStore
     from app.services.calendar_link_jobs import LinkJobs
+    from app.services.calendar_relink import LinkComparisons
 
-    LinkJobs(
-        CalendarLinkStore(mirror.app.state.database), mirror.app.state.calendar_provider, sealer()
-    ).run_once(mirror.clock.now())
-    mirror.run()
+    database = mirror.app.state.database
+    provider = mirror.app.state.calendar_provider
+    jobs = LinkJobs(CalendarLinkStore(database), provider, sealer())
+    # EKO-5-05 (C-12 A on #379): the worker's relink comparison runs too; the new grant reaches a
+    # new account's empty calendar, which holds none of the owner's confirmed events.
+    comparisons = LinkComparisons(
+        CalendarLinkStore(database),
+        CalendarEventStore(database, ENVIRONMENT),
+        provider,
+        sealer(),
+        ENVIRONMENT,
+    )
+    for _ in range(2):
+        jobs.run_once(mirror.clock.now())
+        comparisons.run_once(mirror.clock.now())
+        mirror.run()
+        mirror.clock.advance(minutes=5)
 
-    assert mirror.calendar.all() == []
-    assert mirror.double.refreshes() == [], "a held link is not checked"
+    # Amended by declaration at gate 1 of EKO-5-05 (C-12 A on #379): "no request at all" reads
+    # "no write; the comparison's refresh and one list only".
+    assert mirror.calendar.writes() == []
+    assert [r.operation for r in mirror.calendar.all()] == ["list"]
+    assert {r.form.get("refresh_token") for r in mirror.double.refreshes()} == {"rt-k04-relink"}
+    assert found == link_of(mirror.pg, REP_A), "the held link is not checked or used"
     assert (flag(rep, first), flag(rep, second)) == (True, True)
     assert jobs_of(mirror.pg, first) != [] and jobs_of(mirror.pg, second) != []

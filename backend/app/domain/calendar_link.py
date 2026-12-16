@@ -22,8 +22,10 @@ class LinkState(StrEnum):
     # From an unlink until the provider confirms the revocation: the token is held for the
     # revocation only (the addendum draft, section 3).
     UNLINKED = "unlinked"
-    # EKO-5-02 (C-3 A, Q-A5 A): a link completed by an owner with a confirmed event record, kept
-    # unused until the relink comparison exists (EKO-5-05/EKO-5-06): never checked, never used.
+    # EKO-5-02 (C-3 A, Q-A5 A): a link completed by an owner with a confirmed event record, never
+    # polled or used. Since EKO-5-05 (C-6 A on #379) it gets no request but its relink
+    # comparison's, which stores it "linked" when it finds some of the owner's confirmed events,
+    # and leaves it held when it finds none (until EKO-5-09).
     HELD_UNUSED = "held_unused"
 
 
@@ -66,7 +68,8 @@ CHECK_BOUND = timedelta(minutes=2)
 # ADR-0006 *When a page is opened* (EKO-5-03, Q-A3 A): at most one page-open read is started per
 # owner in any 30 seconds, whatever the number of sessions.
 READ_LIMIT = timedelta(seconds=30)
-# ADR-0006 *Retry* cadence for a revocation (the addendum draft, section 4).
+# ADR-0006 *Retry* cadence for a revocation (the addendum draft, section 4) and, since EKO-5-05
+# (C-5 A on #379), for a relink comparison that failed.
 FIRST_RETRY = timedelta(seconds=30)
 LONGEST_RETRY = timedelta(minutes=15)
 

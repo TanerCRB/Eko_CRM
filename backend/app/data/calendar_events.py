@@ -285,6 +285,16 @@ class TrackedEvent:
         )  # fmt: skip
 
 
+@dataclass(frozen=True)
+class ComparedRecord:
+    """A record a relink comparison looks for in the listed calendar (EKO-5-05): its identifier,
+    its visit's (the marker's other half) and the event's. No visit or customer value."""
+
+    record_id: uuid.UUID
+    visit_id: uuid.UUID
+    event_id: str
+
+
 class Applied(Enum):
     """What a write of a time change made in the provider did (the EKO-5-03 addendum draft,
     section 9)."""
@@ -482,6 +492,25 @@ class CalendarEventStore:
             rows = connection.execute(statement).all()
             connection.commit()
         return [TrackedEvent(*row) for row in rows]
+
+    def comparable_records(self, owner_subject: str) -> list[ComparedRecord]:
+        """Every event record of the owner whose create the provider confirmed and that still holds
+        an event in the calendar ("confirmed", "removal not carried out"), whatever its visit's
+        state: what a relink comparison looks for (the EKO-5-05 addendum draft, section 2). The
+        event record table only; a pending or deleted record is never one. In record order."""
+        statement = (
+            select(CalendarEventRow.id, CalendarEventRow.visit_id, CalendarEventRow.event_id)
+            .where(
+                CalendarEventRow.owner_subject == owner_subject,
+                CalendarEventRow.state.in_(_CONFIRMED),
+                CalendarEventRow.confirmed_at.is_not(None),
+            )
+            .order_by(CalendarEventRow.id)
+        )
+        with self._connection() as connection:
+            rows = connection.execute(statement).all()
+            connection.commit()
+        return [ComparedRecord(*row) for row in rows]
 
     def apply_provider_times(
         self,
@@ -1006,6 +1035,33 @@ def resume_owner_jobs(
     if suspended:
         connection.execute(
             update(BackgroundJobRow).where(BackgroundJobRow.id.in_(suspended)).values(due_at=now)
+        )
+
+
+def take_up_removals(connection: Connection, owner: str, now: datetime) -> None:
+    """At the outcome "used" of a relink comparison (EKO-5-05, C-3 A on #379): the deletion jobs of
+    `owner`'s removals not carried out are due at `now`, not at their 24-hour instant (ADR-0006
+    *Removals not carried out*, "taken up again ... at each link or relink"). Never commits."""
+    records = select(CalendarEventRow.id).where(
+        CalendarEventRow.owner_subject == owner,
+        CalendarEventRow.state == EventState.REMOVAL_NOT_CARRIED_OUT.value,
+    )
+    # Locked in identifier order, as a job's end locks its record's (`_end_job`).
+    waiting = list(
+        connection.execute(
+            select(BackgroundJobRow.id)
+            .where(
+                BackgroundJobRow.kind == JobKind.DELETE.value,
+                BackgroundJobRow.record_id.in_(records),
+                BackgroundJobRow.due_at > now,
+            )
+            .order_by(BackgroundJobRow.id)
+            .with_for_update()
+        ).scalars()
+    )
+    if waiting:
+        connection.execute(
+            update(BackgroundJobRow).where(BackgroundJobRow.id.in_(waiting)).values(due_at=now)
         )
 
 

@@ -9,7 +9,9 @@ since EKO-5-02, the visit jobs that mirror visits into their owners' calendars
 (`app.services.calendar_sync`), in a loop of their own that reads the queue at least every 10
 seconds, whatever the link jobs' wait (the EKO-5-02 addendum draft, section 5); and, since
 EKO-5-03, the calendar poll (`app.services.calendar_poll`), in a loop of its own, which is also
-the link check (the EKO-5-03 addendum draft, section 5).
+the link check (the EKO-5-03 addendum draft, section 5); and, since EKO-5-05, the relink comparison
+of a link held unused (`app.services.calendar_relink`), in a loop of its own, so a list of up to
+200 pages delays neither the polls nor the link jobs (the EKO-5-05 addendum draft, section 1).
 
 It is the worker's composition point (the EKO-5-01 ADR-0006 addendum draft, section 1): it builds
 the one calendar provider and hands it inward; nothing else the worker runs names the provider.
@@ -34,6 +36,7 @@ from app.integrations.google import GoogleCalendarProvider
 from app.integrations.google import http_client as calendar_http_client
 from app.services.calendar_link_jobs import LinkJobs
 from app.services.calendar_poll import CalendarPolls
+from app.services.calendar_relink import LinkComparisons
 from app.services.calendar_sync import VisitJobs
 from app.services.retention import run_once
 
@@ -60,15 +63,24 @@ def run(
     events = CalendarEventStore(database, environment)
     visit_jobs = VisitJobs(events, provider, sealer, environment)
     polls = CalendarPolls(CalendarLinkStore(database), events, provider, sealer, environment)
+    comparisons = LinkComparisons(
+        CalendarLinkStore(database), events, provider, sealer, environment
+    )
     visits = threading.Thread(
         target=visit_jobs.serve, args=(stop, clock, FIRST_SWEEP_AFTER_SECONDS), name="visit-jobs"
     )
     polling = threading.Thread(
         target=polls.serve, args=(stop, clock, FIRST_SWEEP_AFTER_SECONDS), name="calendar-polls"
     )
+    comparing = threading.Thread(
+        target=comparisons.serve,
+        args=(stop, clock, FIRST_SWEEP_AFTER_SECONDS),
+        name="link-comparisons",
+    )
     logger.info("worker started")
     visits.start()
     polling.start()
+    comparing.start()
     try:
         wait = FIRST_SWEEP_AFTER_SECONDS
         while not stop.wait(wait):
@@ -77,6 +89,7 @@ def run(
         stop.set()
         visits.join()
         polling.join()
+        comparing.join()
         calendar_http.close()
         database.dispose()
     logger.info("worker stopping")

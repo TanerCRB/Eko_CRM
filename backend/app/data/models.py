@@ -317,8 +317,10 @@ class ActionStatusChangeRow(Base):
 # The stored link states (`app.domain.calendar_link.LinkState`); revision 0016 adds `held_unused`.
 _LINK_STATES = "'linked', 'access_lost', 'unlinked', 'held_unused'"
 # The job kinds of the queue; revision 0016 (EKO-5-02) adds the three visit jobs, revision 0017
-# (EKO-5-03) the page-open read.
-_JOB_KINDS = "'revoke_link', 'create_event', 'update_event', 'delete_event', 'read_calendar'"
+# (EKO-5-03) the page-open read, revision 0018 (EKO-5-05) the relink comparison.
+_JOB_KINDS = (
+    "'revoke_link', 'create_event', 'update_event', 'delete_event', 'read_calendar', 'compare_link'"
+)
 # The event record's states (`app.domain.calendar_events.EventState`).
 _EVENT_STATES = "'pending', 'confirmed', 'deleted', 'removal_not_carried_out'"
 
@@ -399,8 +401,9 @@ class BackgroundJobRow(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     kind: Mapped[str] = mapped_column(Text(collation="C"))
-    # The record the job concerns: for `revoke_link` and `read_calendar` (revision 0017),
-    # `calendar_link.id`; for a visit job, `calendar_event.id` (revision 0016).
+    # The record the job concerns: for `revoke_link`, `read_calendar` (revision 0017) and
+    # `compare_link` (revision 0018), `calendar_link.id`; for a visit job, `calendar_event.id`
+    # (revision 0016).
     record_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     attempts: Mapped[int] = mapped_column(Integer)
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

@@ -200,6 +200,18 @@ class CalendarPolls:
             logger.info("a calendar poll was not answered; the next one reads again")
             return False
 
+    def read_listed(
+        self,
+        credential: str,
+        tracked: list[TrackedEvent],
+        listed: list[ProviderEvent],
+        now: datetime,
+    ) -> bool:
+        """A poll's work on a list already read under `credential`: what a relink comparison does
+        before it uses the link (EKO-5-05, C-7 A on #379). Whether every direct read answered; a
+        refused grant raises `GrantRefused`."""
+        return self._compare(credential, tracked, listed, now)
+
     def _compare(
         self,
         credential: str,

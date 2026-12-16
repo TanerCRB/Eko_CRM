@@ -110,19 +110,28 @@ class Double:
         access_token: str | None = None,
         extra: dict[str, Any] | None = None,
         with_refresh_token: bool = True,
+        account: str | None = None,
     ) -> str:
-        """A code Google would hand the browser after consent for this challenge."""
+        """A code Google would hand the browser after consent for this challenge. EKO-5-05 (C-11
+        A on #379): the grant reaches the calendar of `account` when the test names one; by
+        default it is a new account of its own, so a new grant still reaches a new empty
+        calendar, as every test before EKO-5-05 relied on."""
         issued = code or f"code-{secrets.token_urlsafe(12)}"
+        refresh = (
+            (refresh_token or f"refresh-{secrets.token_urlsafe(16)}")
+            if with_refresh_token
+            else None
+        )
         with self.lock:
             self.codes[issued] = Issued(
                 challenge=challenge,
                 scope=scope,
-                refresh_token=(refresh_token or f"refresh-{secrets.token_urlsafe(16)}")
-                if with_refresh_token
-                else None,
+                refresh_token=refresh,
                 access_token=access_token or f"access-{secrets.token_urlsafe(16)}",
                 extra=dict(extra or {}),
             )
+        if account is not None and refresh is not None:
+            self.calendar.reach(refresh, account)
         return issued
 
     def requests(self, path: str | None = None) -> list[Received]:
@@ -383,9 +392,17 @@ class CalendarRequest:
 
 @dataclass
 class Calendar:
-    """One primary calendar per grant, keyed by the grant's refresh token; every request kept."""
+    """One primary calendar per Google account; every request kept. EKO-5-05 (C-11 A on #379):
+    each grant (refresh token) reaches its account's calendar. A grant the test mapped to no
+    account is an account of its own, named by its refresh token, so every helper taking a grant
+    reaches the calendar it reached before EKO-5-05, and a later grant mapped to that name reaches
+    the same calendar, as a relink of the same Google account does (A-25). Revocation and the
+    refresh stay per grant."""
 
+    # Keyed by account.
     events: dict[str, dict[str, StoredEvent]] = field(default_factory=dict)
+    # Grant -> account, for the grants a test mapped.
+    accounts: dict[str, str] = field(default_factory=dict)
     requests: list[CalendarRequest] = field(default_factory=list)
     modes: dict[str, str] = field(default_factory=lambda: dict.fromkeys(OPERATIONS, ACCEPT))
     # Answers used once each, in order, before `modes` (operation -> modes).
@@ -433,9 +450,19 @@ class Calendar:
                 return queued.pop(0)
             return self.modes[operation]
 
-    def of(self, grant: str) -> dict[str, StoredEvent]:
+    def reach(self, grant: str, account: str) -> None:
+        """The grant reaches `account`'s calendar from now on."""
         with self.lock:
-            return self.events.setdefault(grant, {})
+            self.accounts[grant] = account
+
+    def account_of(self, grant: str) -> str:
+        with self.lock:
+            return self.accounts.get(grant, grant)
+
+    def of(self, grant: str) -> dict[str, StoredEvent]:
+        """The calendar the grant reaches."""
+        with self.lock:
+            return self.events.setdefault(self.accounts.get(grant, grant), {})
 
     def live(self, grant: str) -> dict[str, StoredEvent]:
         return {k: v for k, v in self.of(grant).items() if v.live}

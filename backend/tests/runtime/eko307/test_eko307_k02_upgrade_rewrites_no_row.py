@@ -149,7 +149,7 @@ def upgraded(
     assert rows_of(pg, SIDE, "SELECT to_regclass('visit_calendar_transfer')::text") == [(None,)]
     code, output = run_migrate(pg, SIDE)
     assert code == 0, output[-2000:]
-    assert versions(pg, SIDE) == ["0017"]
+    assert versions(pg, SIDE) == ["0018"]
     # The reference: the same rows, restored into a database of their own at head.
     head_twin(pg, TWIN, rows)
     twin: FastAPI = make_app(APP_DB_NAME=TWIN)
