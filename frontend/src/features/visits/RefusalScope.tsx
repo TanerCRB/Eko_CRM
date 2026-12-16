@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import type { Visit } from "../../api/visits";
+import { useDecisions } from "./decisionContext";
 import { offers, type VisitAction } from "./offers";
 import { ChangeDialog, type Settle } from "./VisitActions";
 import { VisitChangesContext, type VisitChanges } from "./visitChanges";
@@ -36,6 +37,7 @@ export function RefusalScope({ visits, children }: RefusalScopeProps) {
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const openers = useRef(new Map<string, HTMLButtonElement>());
   const alertRef = useRef<HTMLParagraphElement>(null);
+  const decisions = useDecisions();
 
   const listed = open === null ? undefined : visits?.find((visit) => visit.id === open.visitId);
   const shown = open !== null && listed !== undefined && offers(listed, open.action) ? listed : null;
@@ -71,15 +73,19 @@ export function RefusalScope({ visits, children }: RefusalScopeProps) {
     setRefusal(null);
     setOpen(null);
   };
+  // A change answered here may have taken a visit out of Awaiting decision, so the shell's prompt
+  // reads again too (R-02 of EKO-5-04).
   const settleOf = ({ visitId, action, onChanged }: OpenChange): Settle => ({
     done: () => {
       setRefusal(null);
       setOpen(null);
       onChanged();
+      decisions?.reread();
     },
     differs: (text) => {
       setRefusal({ visitId, action, text });
       onChanged();
+      decisions?.reread();
     },
     kept: () => {
       setRefusal(null);

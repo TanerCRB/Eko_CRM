@@ -62,6 +62,11 @@ async function choose(user: ReturnType<typeof userEvent.setup>, name: string) {
   const prompt = await screen.findByRole("region", { name: PROMPT });
   expect(within(prompt).getByText(ORCHARD.name)).toBeVisible();
   await user.click(within(prompt).getByRole("button", { name }));
+  // Gate-2 amendment under K-03 (C-17): cancel for good is sent only once confirmed.
+  if (name === CANCEL_FOR_GOOD) {
+    const dialog = await screen.findByRole("dialog", { name: "Odwołać wizytę na dobre?" });
+    await user.click(within(dialog).getByRole("button", { name: "Odwołaj wizytę" }));
+  }
 }
 
 describe("A-02: focus follows a choice made in the prompt", () => {

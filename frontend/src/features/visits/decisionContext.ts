@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useRef } from "react";
 import type { Visit } from "../../api/visits";
 
 export interface Decisions {
@@ -18,4 +18,23 @@ export const DecisionsContext = createContext<Decisions | null>(null);
 
 export function useDecisions(): Decisions | null {
   return useContext(DecisionsContext);
+}
+
+// How many decisions the prompt has had accepted in this page; 0 outside the signed-in app.
+export const DecisionRevisionContext = createContext(0);
+
+// Calls `onDecided` after each decision the prompt has accepted while the caller is mounted, so a
+// visit screen reads its visits again (Reviewer R-02 of EKO-5-04). Never on mount: a plain
+// navigation reads nothing more (eko142-k06).
+export function useAfterDecision(onDecided: () => void): void {
+  const revision = useContext(DecisionRevisionContext);
+  const seen = useRef(revision);
+  const decided = useEffectEvent(onDecided);
+  useEffect(() => {
+    if (seen.current === revision) {
+      return;
+    }
+    seen.current = revision;
+    decided();
+  }, [revision]);
 }

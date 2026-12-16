@@ -7,6 +7,7 @@ import { useCalendarRead } from "../calendar/useCalendarRead";
 import { NotesSection } from "../notes/NotesSection";
 import { holdsRep, useSession } from "../session/sessionContext";
 import { customerLabel } from "./customerLabel";
+import { useAfterDecision } from "./decisionContext";
 import { VISITS_PATH } from "./paths";
 import { RefusalScope } from "./RefusalScope";
 import { VisitActions } from "./VisitActions";
@@ -30,6 +31,9 @@ export function VisitView({ id }: { id: string }) {
   const [found, setFound] = useState(false);
   const session = useSession();
   useCalendarRead(() => {
+    setAttempt((count) => count + 1);
+  });
+  useAfterDecision(() => {
     setAttempt((count) => count + 1);
   });
 

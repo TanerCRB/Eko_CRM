@@ -20,13 +20,15 @@ interface Outcome {
 
 // The shell's decision prompt (EKO-5-04, VIS-11): one Awaiting-decision visit of the caller's own
 // at a time, named by its customer and its Europe/Warsaw start (gate 1 G-4 A), both as text. The
-// reschedule takes the EKO-4-02 time entry; each choice sends one decision per click, and every
-// answer asks the prompt read again, so a visit decided elsewhere leaves the prompt.
+// reschedule takes the EKO-4-02 time entry; the cancel for good is sent only once confirmed in a
+// dialog, as the VIS-10 cancel is (gate-2 amendment under K-03). Each choice sends one decision per
+// click, and every answer asks the prompt read again, so a visit decided elsewhere leaves the prompt.
 function Prompt({ decisions }: { decisions: Decisions }) {
   const titleId = useId();
   const titleRef = useRef<HTMLElement>(null);
   const holdsAllRecords = holdsManager(useSession());
   const [rescheduling, setRescheduling] = useState<Visit | null>(null);
+  const [confirming, setConfirming] = useState<Visit | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -60,6 +62,7 @@ function Prompt({ decisions }: { decisions: Decisions }) {
     const result = await decideCancel(target.id);
     inFlight.current = false;
     setBusy(false);
+    setConfirming(null);
     if (result.kind === "changed") {
       leaving.current = target.id;
       decisions.decided(target.id);
@@ -125,7 +128,8 @@ function Prompt({ decisions }: { decisions: Decisions }) {
               disabled={busy}
               aria-busy={busy}
               onClick={() => {
-                void cancelForGood(visit);
+                setOutcome(null);
+                setConfirming(visit);
               }}
             />
             <Button
@@ -140,6 +144,38 @@ function Prompt({ decisions }: { decisions: Decisions }) {
             />
           </div>
         </section>
+      )}
+      {confirming === null ? null : (
+        <VisitDialog
+          title={messages.visit.decisionCancelTitle}
+          subtitle={customerLabel(confirming)}
+          // The opener may be gone with its visit; the next prompt or the page takes focus.
+          focusAfter={() => titleRef.current ?? document.getElementById("main")}
+          onClose={() => {
+            setConfirming(null);
+          }}
+        >
+          <div className="dialog-body">
+            <p>{messages.visit.decisionCancelQuestion}</p>
+          </div>
+          <div className="dialog-footer">
+            <Button
+              label={messages.visit.close}
+              onClick={() => {
+                setConfirming(null);
+              }}
+            />
+            <Button
+              variant="danger"
+              label={messages.visit.cancelVisit}
+              disabled={busy}
+              aria-busy={busy}
+              onClick={() => {
+                void cancelForGood(confirming);
+              }}
+            />
+          </div>
+        </VisitDialog>
       )}
       {rescheduling === null ? null : (
         <VisitDialog

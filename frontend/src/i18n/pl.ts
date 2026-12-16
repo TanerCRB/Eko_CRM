@@ -132,6 +132,9 @@ export const messages = {
     decisionBody:
       "Wydarzenie tej wizyty usunięto w Kalendarzu Google. Przełóż ją na inny termin albo odwołaj na dobre.",
     decisionCancel: "Odwołaj na dobre",
+    decisionCancelTitle: "Odwołać wizytę na dobre?",
+    decisionCancelQuestion:
+      "Wizyta nie zniknie z historii, ale zostanie odwołana i nie wróci do Kalendarza Google. Tej decyzji nie można cofnąć.",
     decisionPostpone: "Zdecyduję później",
     decisionNotAwaiting: "Ta wizyta nie czeka już na decyzję.",
     // EKO-4-03: one visit's own view, where its notes are listed and added.

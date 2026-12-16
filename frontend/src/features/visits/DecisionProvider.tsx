@@ -3,7 +3,7 @@ import { listAwaitingDecision, type Visit } from "../../api/visits";
 import { useLocationPath } from "../../routing/location";
 import { compareInstants } from "../../time/warsaw";
 import { holdsRep, useSession } from "../session/sessionContext";
-import { DecisionsContext } from "./decisionContext";
+import { DecisionRevisionContext, DecisionsContext } from "./decisionContext";
 
 type ReadResult = Awaited<ReturnType<typeof listAwaitingDecision>>;
 
@@ -30,6 +30,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
   const [attempt, setAttempt] = useState(0);
   const [answer, setAnswer] = useState<ReadResult | null>(null);
   const [postponed, setPostponed] = useState<ReadonlySet<string>>(() => new Set());
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     if (!enabled) {
@@ -53,7 +54,8 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
   const reread = useCallback(() => {
     setAttempt((last) => last + 1);
   }, []);
-  // Not added to the postponements: a visit decided now may be deleted in Google again later.
+  // Not added to the postponements: a visit decided now may be deleted in Google again later. The
+  // visit screens open under the prompt read their visits again (R-02).
   const decided = useCallback((visitId: string) => {
     setAnswer((last) =>
       last?.kind === "listed"
@@ -61,10 +63,11 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
         : last,
     );
     setAttempt((last) => last + 1);
+    setRevision((last) => last + 1);
   }, []);
   return (
     <DecisionsContext value={enabled ? { next, postpone, decided, reread } : null}>
-      {children}
+      <DecisionRevisionContext value={revision}>{children}</DecisionRevisionContext>
     </DecisionsContext>
   );
 }

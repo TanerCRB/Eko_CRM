@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { pageNavigation } from "../../../src/api/navigation";
@@ -209,8 +209,34 @@ describe("K-02 (SPA): reschedule from the prompt", () => {
   });
 });
 
+// Gate-2 amendment under K-03 (Reviewer U-01, C-17): cancel for good asks for confirmation in a
+// dialog, as the VIS-10 cancel does, and nothing is sent until the owner confirms.
+const CONFIRM_TITLE = "Odwołać wizytę na dobre?";
+const CONFIRM = "Odwołaj wizytę";
+
+async function openCancel(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
+  await user.click(within(await promptRegion()).getByRole("button", { name: CANCEL_FOR_GOOD }));
+  return screen.findByRole("dialog", { name: CONFIRM_TITLE });
+}
+
 describe("K-03 (SPA): cancel for good from the prompt", () => {
-  it("sends the cancel decision once, with no body, and the prompt goes", async () => {
+  it("choosing cancel for good opens a confirmation dialog naming the customer and sends nothing", async () => {
+    const backend = server([V]);
+    const { calls, user } = open(backend.prompt, {
+      [`POST ${decisionUrl(V.id, "cancel")}`]: backend.accept({ status: 200, body: CANCELLED }),
+    });
+
+    const dialog = await openCancel(user);
+    expect(within(dialog).getByText(ORCHARD.name)).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: CONFIRM })).toBeEnabled();
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 30));
+    });
+    expect(writes(calls)).toEqual([]);
+    expect(within(await promptRegion()).getByText(ORCHARD.name)).toBeVisible();
+  });
+
+  it("confirming sends the cancel decision once, with no body, and the prompt goes", async () => {
     const backend = server([V]);
     const held = deferredReply();
     const { calls, user } = open(backend.prompt, {
@@ -220,18 +246,49 @@ describe("K-03 (SPA): cancel for good from the prompt", () => {
       },
     });
 
-    const cancel = within(await promptRegion()).getByRole("button", { name: CANCEL_FOR_GOOD });
-    await user.dblClick(cancel);
-    await user.click(cancel);
+    const dialog = await openCancel(user);
+    const confirm = within(dialog).getByRole("button", { name: CONFIRM });
+    await user.dblClick(confirm);
+    await user.click(confirm);
     held.resolve({ status: 200, body: CANCELLED });
 
     await waitFor(() => {
       expect(screen.queryByRole("region", { name: PROMPT })).toBeNull();
     });
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(writes(calls)).toEqual([
       expect.objectContaining({ method: "POST", url: decisionUrl(V.id, "cancel"), body: undefined }),
     ]);
     expect(vis10Calls(calls)).toEqual([]);
+  });
+
+  it.each([
+    ["the close button", "Zamknij"],
+    // jsdom does not turn Escape into the dialog's `cancel` event, so the event is sent directly.
+    ["Escape (the dialog's cancel event)", null],
+  ])("dismissing the dialog with %s sends nothing and the prompt stays", async (_how, button) => {
+    const backend = server([V]);
+    const { calls, user } = open(backend.prompt, {
+      [`POST ${decisionUrl(V.id, "cancel")}`]: backend.accept({ status: 200, body: CANCELLED }),
+    });
+
+    const dialog = await openCancel(user);
+    if (button === null) {
+      fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    } else {
+      await user.click(within(dialog).getByRole("button", { name: button }));
+    }
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 30));
+    });
+    expect(writes(calls)).toEqual([]);
+    const prompt = await promptRegion();
+    expect(within(prompt).getByText(ORCHARD.name)).toBeVisible();
+    expect(within(prompt).getByRole("button", { name: CANCEL_FOR_GOOD })).toBeEnabled();
   });
 
   it("a visit decided elsewhere: 409 not awaiting decision is shown, the read asked again, the prompt gone", async () => {
@@ -243,7 +300,8 @@ describe("K-03 (SPA): cancel for good from the prompt", () => {
       },
     });
 
-    await user.click(within(await promptRegion()).getByRole("button", { name: CANCEL_FOR_GOOD }));
+    const dialog = await openCancel(user);
+    await user.click(within(dialog).getByRole("button", { name: CONFIRM }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Ta wizyta nie czeka już na decyzję.");
     await waitFor(() => {
@@ -263,7 +321,8 @@ describe("K-03 (SPA): cancel for good from the prompt", () => {
 
     const prompt = await promptRegion();
     const reads = promptReads(calls);
-    await user.click(within(prompt).getByRole("button", { name: CANCEL_FOR_GOOD }));
+    const dialog = await openCancel(user);
+    await user.click(within(dialog).getByRole("button", { name: CONFIRM }));
 
     expect(await within(prompt).findByRole("alert")).toHaveTextContent(text);
     await waitFor(() => {
