@@ -385,7 +385,7 @@ def test_eko502_k04_relink_with_confirmed_event_keeps_jobs_suspended(mirror: Mir
     )
     for _ in range(2):
         jobs.run_once(mirror.clock.now())
-        comparisons.run_once(mirror.clock.now())
+        comparisons.run_once(mirror.clock)
         mirror.run()
         mirror.clock.advance(minutes=5)
 

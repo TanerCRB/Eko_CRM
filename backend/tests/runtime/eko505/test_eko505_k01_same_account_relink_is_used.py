@@ -12,13 +12,13 @@ Runtime, on real PostgreSQL 18, the OIDC stub and the Google test double with it
 every value is synthetic.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from tests.runtime.eko201.conftest import Browser
 from tests.runtime.eko301.conftest import REP_A
-from tests.runtime.eko501.conftest import status_of
+from tests.runtime.eko501.conftest import link_of, status_of
 from tests.runtime.eko502.conftest import (
     Mirror,
     body_of,
@@ -26,11 +26,12 @@ from tests.runtime.eko502.conftest import (
     edit,
     event_id_of,
     flag,
+    jobs_of,
     make_customer,
     plan,
     record,
 )
-from tests.runtime.eko503.conftest import poll, state_of
+from tests.runtime.eko503.conftest import During, poll, state_of
 from tests.runtime.eko505.conftest import (
     HELD,
     LOSSES,
@@ -41,16 +42,32 @@ from tests.runtime.eko505.conftest import (
     lose,
     strip_environment_key,
 )
+from tests.support import google_double as gd
 
 pytestmark = pytest.mark.runtime
 
 GRANT = "rt-eko505-k01"
 AGAIN = "rt-eko505-k01-again"
+LISTED_AFTER = timedelta(seconds=15)
 
 
 def held_relink(mirror: Mirror, rep: Browser) -> None:
     answer = link_answer(mirror, rep, AGAIN, GRANT)
     assert (answer.status_code, answer.json()) == (200, HELD), answer.text[:300]
+
+
+def slow_list(mirror: Mirror) -> During:
+    """The application's provider, answering the list `LISTED_AFTER` after it was asked."""
+    return During(
+        mirror.app.state.calendar_provider,
+        "list_events",
+        lambda: mirror.clock.advance(seconds=LISTED_AFTER.total_seconds()),
+        before=True,
+    )
+
+
+def due_of(job: dict[str, object]) -> datetime:
+    return datetime.fromisoformat(str(job["due_at"]))
 
 
 @pytest.mark.parametrize("loss", LOSSES)
@@ -192,3 +209,63 @@ def test_eko505_k01_a_relink_of_a_working_link_with_confirmed_events_is_used(
     mirror.run()
     assert body_of(mirror, AGAIN, visit_id)["start"]["dateTime"].startswith("2026-11-30T12:00")
     assert len(mirror.calendar.live(AGAIN)) == 1
+
+
+def test_eko505_k01_a_relink_of_a_working_link_makes_every_job_due_at_the_outcome(
+    mirror: Mirror,
+) -> None:
+    """K-01's edge as amended at gate 2 (C-14 A, U-01 on #379): at the outcome "used" of a relink
+    of a still-working link, every job of the owner is due at the outcome instant, an already-due
+    job included (`Resumed.ALL`, the approved addendum), not only later jobs; the outcome instant
+    is read when the comparison ends, not at the start of the worker's pass (Reviewer R-02)."""
+    rep = mirror.login(REP_A, ["rep"])
+    first_link(mirror, rep, GRANT)
+    customer = make_customer(rep)
+    overdue = plan(rep, customer)
+    retried = plan(rep, customer, start=("2026-12-01", "10:00"), end=("2026-12-01", "11:00"))
+    mirror.run()
+    mirror.calendar.script["patch"] = [gd.SERVER_ERROR]
+    edit(rep, retried, start=("2026-12-01", "12:00"), end=("2026-12-01", "13:00"))
+    mirror.run()
+    edit(rep, overdue, start=("2026-11-30", "12:00"), end=("2026-11-30", "13:00"))
+    mirror.clock.advance(seconds=10)
+    held_relink(mirror, rep)
+    outcome_at = mirror.clock.now() + LISTED_AFTER
+    [overdue_job] = jobs_of(mirror.pg, overdue)
+    [retried_job] = jobs_of(mirror.pg, retried)
+    assert due_of(overdue_job) < mirror.clock.now() < outcome_at < due_of(retried_job)
+
+    compare(mirror, slow_list(mirror))
+
+    assert link_state(mirror, REP_A) == "linked"
+    assert [due_of(job) for job in jobs_of(mirror.pg, overdue) + jobs_of(mirror.pg, retried)] == [
+        outcome_at,
+        outcome_at,
+    ], "every job of the owner due at the outcome, the already-due one included"
+
+
+@pytest.mark.parametrize("direct_read", ["answered", "failed"])
+def test_eko505_k01_a_used_comparison_is_the_links_last_use_only_when_every_read_answered(
+    mirror: Mirror, direct_read: str
+) -> None:
+    """A-03 of the EKO-5-05 implementation report: a comparison every read of which answered is
+    the link's last successful use, at the instant the comparison began, as a poll's is (A-06);
+    one whose direct read failed uses the link without recording a use."""
+    rep = mirror.login(REP_A, ["rep"])
+    first_link(mirror, rep, GRANT)
+    customer = make_customer(rep)
+    plan(rep, customer)
+    unlisted = plan(rep, customer, start=("2026-12-01", "10:00"), end=("2026-12-01", "11:00"))
+    mirror.run()
+    lose(mirror, rep, REP_A, "refused-refresh")
+    strip_environment_key(mirror, GRANT, event_id_of(mirror.pg, unlisted))
+    held_relink(mirror, rep)
+    began_at = mirror.clock.now()
+    if direct_read == "failed":
+        mirror.calendar.script["get"] = [gd.SERVER_ERROR]
+
+    compare(mirror, slow_list(mirror))
+
+    found = link_of(mirror.pg, REP_A)
+    assert found is not None and found["state"] == "linked"
+    assert found["last_used_at"] == (began_at if direct_read == "answered" else None)

@@ -229,7 +229,7 @@ def test_eko505_k04_a_relink_or_an_unlink_during_the_comparison_discards_its_out
     racing = During(mirror.app.state.calendar_provider, "list_events", act)
     runner = comparisons(mirror, racing)
     assert runner is not None, "the worker's comparison exists"
-    runner.run_once(mirror.clock.now())
+    runner.run_once(mirror.clock)
 
     if meanwhile == "relink":
         # The earlier outcome is discarded; the relink's own comparison, under its own grant,
@@ -295,7 +295,7 @@ def test_eko505_k04_a_held_token_the_key_cannot_open_is_retried_and_sends_nothin
         mirror.app.state.calendar_provider,
         sealer(OTHER_KEY),
         ENVIRONMENT,
-    ).run_once(mirror.clock.now())
+    ).run_once(mirror.clock)
 
     assert link_state(mirror, REP_A) == "held_unused"
     assert stored_token(mirror.pg, REP_A) is not None

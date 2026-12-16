@@ -20,9 +20,18 @@ job. The worker takes each due job while its link is still held unused with a to
   "linked" and the owner's suspended jobs and removals not carried out are due at that instant,
   so no write precedes the list;
 - a failed refresh or list decides nothing: the job is retried after 30 seconds, doubling up to 15
-  minutes, then every 15 minutes, at least as long as the provider asked. A failed direct read
-  after a list that found some leaves that event to the next poll, and the link is used. A grant
-  refused as invalid is lost access: the link "access lost", its token and job deleted.
+  minutes, then every 15 minutes, at least as long as the provider asked, measured from the
+  failure. A failed direct read after a list that found some leaves that event to the next poll,
+  and the link is used. A grant refused as invalid is lost access: the link "access lost", its
+  token and job deleted.
+
+At each worker start, before its first pass, the loop queues a comparison for every link held
+unused with a token and no job (C-16 A on #379): links held before revision 0018, or after a
+downgrade and upgrade. A link left held by "none found" thus gets one more list per worker start
+and nothing else; between starts it gets no further request until its owner relinks or unlinks.
+
+Every instant is read from the clock when it happens (a claim, the comparison's start, the answer,
+the failure, the outcome), never once per pass: a list can take minutes (Reviewer R-02).
 
 Log lines carry counts and outcomes only: never a subject, a customer value, an event identifier,
 a token or a provider message.
@@ -75,41 +84,55 @@ class LinkComparisons:
         # The poll's own work on a list, reused once the comparison uses the link (C-7 A).
         self._polls = CalendarPolls(links, events, provider, sealer, environment)
 
-    def run_once(self, now: datetime) -> float:
-        """Every due comparison at `now`, in turn; the seconds to wait before the next pass. An idle
-        pass costs one statement, so the loop takes little of the worker's small pool."""
+    def run_once(self, clock: Clock) -> float:
+        """Every due comparison, in turn; the seconds to wait before the next pass. An idle pass
+        costs one statement, so the loop takes little of the worker's small pool."""
         try:
             for _ in range(COMPARISONS_PER_PASS):
-                job = self._links.claim_comparison(now)
+                job = self._links.claim_comparison(clock.now())
                 if job is None:
                     return WAKE_SECONDS
-                self._compare(job, now)
+                self._compare(job, clock)
             return MIN_WAIT_SECONDS
         except StorageUnavailable:
             return RETRY_SECONDS
 
+    def start_up(self, clock: Clock) -> bool:
+        """The worker start's queueing of held links without a job; whether it was carried out
+        (False while the database is unavailable, so the loop tries again)."""
+        try:
+            queued = self._links.queue_unqueued_comparisons(clock.now())
+        except StorageUnavailable:
+            return False
+        if queued:
+            logger.info("queued %d comparisons of links held without one at worker start", queued)
+        return True
+
     def serve(self, stop: threading.Event, clock: Clock, first_after: float = 0.0) -> None:
-        """The worker's comparison loop: a pass at least every `WAKE_SECONDS`, so a link held at
-        its completion is compared within seconds. Any failure of a pass is logged by its type and
-        the loop goes on. Returns once `stop` is set."""
+        """The worker's comparison loop: once, the start-up queueing; then a pass at least every
+        `WAKE_SECONDS`, so a link held at its completion is compared within seconds. Any failure of
+        a pass is logged by its type and the loop goes on. Returns once `stop` is set."""
         if stop.wait(first_after):
             return
+        started = False
         while not stop.is_set():
             wait = WAKE_SECONDS
             try:
-                wait = self.run_once(clock.now())
+                started = started or self.start_up(clock)
+                wait = self.run_once(clock)
             except Exception:
                 # The process formatter writes the exception's type and place only.
                 logger.error("a relink-comparison pass failed; the loop goes on", exc_info=True)
             stop.wait(wait)
 
-    def _compare(self, job: ClaimedComparison, now: datetime) -> None:
+    def _compare(self, job: ClaimedComparison, clock: Clock) -> None:
+        began_at = clock.now()
         try:
             credential = open_credential(self._sealer, job.owner_subject, job.credential)
         except SealBroken:
             # Nothing is sent and nothing counts: the link stays held until the key opens it.
             logger.warning("a held link's token does not open with the key in use")
-            self._retry(job, now, None)
+            self._retry(job, began_at, None)
             return
         try:
             self._provider.refresh(credential)
@@ -120,11 +143,12 @@ class LinkComparisons:
             )
         except GrantRefused:
             logger.info("a held link's grant was refused at its comparison; access lost")
-            self._links.comparison_lost(job.job_id, job.link_id, job.credential, now)
+            self._links.comparison_lost(job.job_id, job.link_id, job.credential, clock.now())
             return
         except ProviderUnavailable as unavailable:
-            self._retry(job, now, unavailable.retry_after)
+            self._retry(job, clock.now(), unavailable.retry_after)
             return
+        listed_at = clock.now()
         found = self._found(records, listed)
         if records and not found:
             logger.info("a relink comparison found none of %d confirmed events; the link stays "
@@ -135,13 +159,17 @@ class LinkComparisons:
             logger.info("a link was relinked or unlinked during its comparison; outcome discarded")
             return
         try:
-            complete = self._polls.read_listed(credential, tracked, listed, now)
+            complete = self._polls.read_listed(credential, tracked, listed, listed_at)
         except GrantRefused:
             logger.info("a held link's grant was refused at its comparison; access lost")
-            self._links.comparison_lost(job.job_id, job.link_id, job.credential, now)
+            self._links.comparison_lost(job.job_id, job.link_id, job.credential, clock.now())
             return
         used = self._links.comparison_used(
-            job.job_id, job.link_id, job.credential, now, complete=complete
+            job.job_id,
+            job.link_id,
+            job.credential,
+            clock.now(),
+            used_at=began_at if complete else None,
         )
         if used:
             logger.info("a relink comparison found %d of %d confirmed events; the link is used",
@@ -160,8 +188,10 @@ class LinkComparisons:
             and markers[record.event_id] == marker(self._environment, record.visit_id)
         )
 
-    def _retry(self, job: ClaimedComparison, now: datetime, retry_after: float | None) -> None:
+    def _retry(
+        self, job: ClaimedComparison, failed_at: datetime, retry_after: float | None
+    ) -> None:
         attempts = job.attempts + 1
         asked = None if retry_after is None else timedelta(seconds=retry_after)
-        self._links.retry_comparison(job.job_id, attempts, now + retry_wait(attempts, asked))
+        self._links.retry_comparison(job.job_id, attempts, failed_at + retry_wait(attempts, asked))
         logger.info("a relink comparison was not answered at attempt %d", attempts)

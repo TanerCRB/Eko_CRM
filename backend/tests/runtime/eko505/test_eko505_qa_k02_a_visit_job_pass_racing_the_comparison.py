@@ -63,7 +63,7 @@ def test_eko505_qa_k02_a_visit_job_pass_while_the_list_is_awaited_sends_nothing(
     racing = During(mirror.app.state.calendar_provider, "list_events", visit_job_pass, before=True)
     runner = comparisons(mirror, racing)
     assert runner is not None, "the worker's comparison exists"
-    runner.run_once(mirror.clock.now())
+    runner.run_once(mirror.clock)
 
     log = [r.operation for r in mirror.calendar.all() if r.grant == AGAIN]
     assert log and log[0] == "list", log
@@ -108,7 +108,7 @@ def test_eko505_qa_k02_a_google_change_the_comparison_did_not_list_is_read_befor
     racing = During(mirror.app.state.calendar_provider, "list_events", google_change)
     runner = comparisons(mirror, racing)
     assert runner is not None, "the worker's comparison exists"
-    runner.run_once(mirror.clock.now())
+    runner.run_once(mirror.clock)
     assert stored_times(mirror, visit_id)[0].isoformat() == APP_UTC, "the list did not hold it"
     mirror.run()
 

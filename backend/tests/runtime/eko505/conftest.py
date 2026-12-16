@@ -64,7 +64,7 @@ def compare(mirror: Mirror, provider: Any = None) -> float | None:
     runner = comparisons(mirror, provider)
     if runner is None:
         return None
-    wait: float = runner.run_once(mirror.clock.now())
+    wait: float = runner.run_once(mirror.clock)
     return wait
 
 

@@ -31,9 +31,22 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
 
-from sqlalchemy import ColumnElement, Connection, Delete, and_, delete, func, insert, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Delete,
+    and_,
+    delete,
+    exists,
+    func,
+    insert,
+    literal,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import InstrumentedAttribute
 
 from app.data.calendar_events import (
     Resumed,
@@ -633,6 +646,49 @@ class CalendarLinkStore:
                 connection.commit()
             return ClaimedComparison(job[0], job[1], job[2], link[0], bytes(link[1]))
 
+    def queue_unqueued_comparisons(self, now: datetime) -> int:
+        """Once at each worker start (C-16 A on #379): a comparison job, due at `now`, for every
+        link held unused with a token and no job, held before revision 0018 or after a downgrade
+        and upgrade; how many were queued. At most one job per link: the links are locked first,
+        skipping any a relink or an unlink is writing (it replaces or deletes the job itself),
+        then each insert, a statement of its own and so on a fresh snapshot, re-reads the link and
+        its jobs under that lock."""
+        with self._connection() as connection:
+            candidates = list(
+                connection.execute(
+                    select(CalendarLinkRow.id)
+                    .where(
+                        CalendarLinkRow.state == LinkState.HELD_UNUSED.value,
+                        CalendarLinkRow.token.is_not(None),
+                        ~_has_comparison_job(CalendarLinkRow.id),
+                    )
+                    .order_by(CalendarLinkRow.id)
+                    .with_for_update(of=CalendarLinkRow, skip_locked=True)
+                ).scalars()
+            )
+            queued = 0
+            for link_id in candidates:
+                queued += connection.execute(
+                    insert(BackgroundJobRow).from_select(
+                        ["id", "kind", "record_id", "attempts", "due_at", "created_at"],
+                        select(
+                            literal(uuid.uuid4()),
+                            literal(COMPARE_LINK),
+                            CalendarLinkRow.id,
+                            literal(0),
+                            literal(now),
+                            literal(now),
+                        ).where(
+                            CalendarLinkRow.id == link_id,
+                            CalendarLinkRow.state == LinkState.HELD_UNUSED.value,
+                            CalendarLinkRow.token.is_not(None),
+                            ~_has_comparison_job(link_id),
+                        ),
+                    )
+                ).rowcount
+            connection.commit()
+        return queued
+
     def retry_comparison(self, job_id: uuid.UUID, attempts: int, due_at: datetime) -> None:
         """A comparison that failed waits until `due_at`; the link stays held unused."""
         with self._connection() as connection:
@@ -660,18 +716,25 @@ class CalendarLinkStore:
             connection.commit()
 
     def comparison_used(
-        self, job_id: uuid.UUID, link_id: uuid.UUID, seen: bytes, now: datetime, *, complete: bool
+        self,
+        job_id: uuid.UUID,
+        link_id: uuid.UUID,
+        seen: bytes,
+        now: datetime,
+        *,
+        used_at: datetime | None,
     ) -> bool:
         """The comparison found some of the owner's confirmed records: in one transaction, only
         if the link still holds the token the comparison used and is held unused, the link is
         stored "linked", every one of its owner's visit jobs is due at `now` (the addendum of
         2026-12-10 for a link whose previous row was not "linked" with a token; ADR-0006-C40 "at
         the relink" read as this instant), and their removals not carried out with them (C-3 A
-        on #379). A comparison every read of which answered is the link's last successful use.
-        The job is done either way. Whether the link was stored "linked"."""
+        on #379). `used_at`, the start of a comparison every read of which answered, is the
+        link's last successful use, as a poll's start is; None records none. The job is done
+        either way. Whether the link was stored "linked"."""
         values: dict[str, object] = {"state": LinkState.LINKED.value}
-        if complete:
-            values["last_used_at"] = now
+        if used_at is not None:
+            values["last_used_at"] = used_at
         with self._connection() as connection:
             owner = connection.execute(
                 update(CalendarLinkRow)
@@ -723,6 +786,14 @@ def _delete_read_jobs(link_id: uuid.UUID) -> Delete:
 
 def _delete_comparison_job(link_id: uuid.UUID) -> Delete:
     return delete(BackgroundJobRow).where(
+        BackgroundJobRow.kind == COMPARE_LINK, BackgroundJobRow.record_id == link_id
+    )
+
+
+def _has_comparison_job(
+    link_id: uuid.UUID | InstrumentedAttribute[uuid.UUID],
+) -> ColumnElement[bool]:
+    return exists().where(
         BackgroundJobRow.kind == COMPARE_LINK, BackgroundJobRow.record_id == link_id
     )
 

@@ -248,7 +248,7 @@ def test_eko505_k02_a_change_committed_during_the_comparison_runs_after_the_earl
     racing = During(mirror.app.state.calendar_provider, "list_events", meanwhile)
     runner = comparisons(mirror, racing)
     assert runner is not None, "the worker's comparison exists"
-    runner.run_once(mirror.clock.now())
+    runner.run_once(mirror.clock)
     assert [r.operation for r in mirror.calendar.all()] == ["list"], "suspended while compared"
     mirror.run()
 
