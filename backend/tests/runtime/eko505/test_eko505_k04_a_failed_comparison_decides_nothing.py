@@ -83,7 +83,10 @@ def fail_the_list(mirror: Mirror, failure: str) -> None:
 
 
 def due_in(mirror: Mirror) -> float:
-    [job] = comparison_jobs(mirror)
+    jobs = comparison_jobs(mirror)
+    # QA (M-EKO-5-05-17): a failed list read as "none found" ends the job instead of retrying it.
+    assert len(jobs) == 1, "the comparison is retried, not ended"
+    [job] = jobs
     return (datetime.fromisoformat(job["due_at"]) - mirror.clock.now()).total_seconds()
 
 

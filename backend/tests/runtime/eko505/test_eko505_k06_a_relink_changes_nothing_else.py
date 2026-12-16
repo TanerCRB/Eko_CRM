@@ -151,6 +151,9 @@ def test_eko505_k06_relink_changes_no_other_record_or_owner(mirror: Mirror) -> N
     before = others(mirror)
     mirror.calendar.forget()
     mirror.double.forget()
+    # QA (M-EKO-5-05-13): C's suspended job is due at its commit instant; on the same instant a
+    # resume of every owner's jobs would leave its due instant unchanged and go unseen.
+    mirror.clock.advance(seconds=30)
 
     answer = link_answer(mirror, rep_a, AGAIN_A, GRANT_A)
     assert (answer.status_code, answer.json()) == (200, HELD)
