@@ -1459,8 +1459,8 @@ It keeps the number ADR-0006-C44 that the draft, the EKO-5-04 code and its tests
 
 **Corrections before acceptance into this text.** The draft's addendum text is followed, with:
 G-5 A (new times in the past accepted) stated, as the draft required before acceptance; the
-"As built" paragraph naming the merged functions and the no-link case (the K-02 edge of Issue
-#378); and the gate-2 amendment above. The control row is the draft's.
+"As built" paragraph naming the merged functions and the no-link case (the K-02 edge of
+Issue #378); and the gate-2 amendment above. The control row is the draft's.
 
 **Residual risks accepted at gate 2.**
 
