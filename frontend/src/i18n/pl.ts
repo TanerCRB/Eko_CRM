@@ -453,10 +453,12 @@ export const messages = {
     noticeTitle: "Połącz ponownie Kalendarz Google",
     noticeBody:
       "Dostęp Eko CRM do Twojego Kalendarza Google wygasł lub został cofnięty. Twoje wizyty, notatki i zadania pozostały bez zmian.",
-    // EKO-5-02 Q-A5 A: a held link; a relink is held again (D-7), so the notice offers no action.
+    // EKO-5-02 Q-A5 A, reworded in EKO-5-05 C-10: a link reads held while its relink comparison is
+    // pending, or while none of the owner's events are found (a different Google account, until
+    // EKO-5-09). The notice offers no action; the text points the rep to relinking the old account.
     heldTitle: "Wizyty nie są zapisywane w Kalendarzu Google",
     heldBody:
-      "Kalendarz Google jest połączony, ale Eko CRM jeszcze nie zapisuje w nim wizyt, bo są w nim wydarzenia z poprzedniego połączenia. Twoje wizyty są zapisane w Eko CRM.",
+      "Kalendarz Google jest połączony, ale Eko CRM jeszcze nie zapisuje w nim wizyt, bo nie potwierdził, że to ten sam kalendarz co przy poprzednim połączeniu. Jeśli połączono inne konto Google, połącz ponownie poprzednie. Twoje wizyty są zapisane w Eko CRM.",
   },
   loginFailed: {
     title: "Logowanie nie powiodło się",

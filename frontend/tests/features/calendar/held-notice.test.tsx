@@ -14,11 +14,14 @@ import { inDeviceZone } from "../../support/zone";
 
 // EKO-5-02 Q-A5 A (SPA half): a link the server stores as "held unused" reads `held`. The shell
 // then tells the rep, on every routed page, that the link exists but no visit is written to that
-// calendar yet; the notice carries no customer or visit value and offers no action, because a
-// relink is held again (D-7). Its wording is an assumption for gate 2, claimed here by its name.
+// calendar yet; the notice carries no customer or visit value and offers no action. Its wording
+// is the human's (EKO-5-05 C-10): the relink comparison is pending, or none of the owner's events
+// were found, so the text tells the rep to relink the previous Google account if another was used.
 inDeviceZone();
 
 const HELD_NOTICE = "Wizyty nie są zapisywane w Kalendarzu Google";
+const HELD_BODY =
+  "Kalendarz Google jest połączony, ale Eko CRM jeszcze nie zapisuje w nim wizyt, bo nie potwierdził, że to ten sam kalendarz co przy poprzednim połączeniu. Jeśli połączono inne konto Google, połącz ponownie poprzednie. Twoje wizyty są zapisane w Eko CRM.";
 const RECONNECT_NOTICE = "Połącz ponownie Kalendarz Google";
 const MARKERS = [CUSTOMER_MARKER, ACTION_MARKER, VISIT_CUSTOMER_MARKER];
 const CALLBACK_HREF = "/google-link/callback?state=state-held-1&code=code-held-1";
@@ -69,7 +72,7 @@ describe("Q-A5 A: a held link is shown as a shell notice that nothing reaches th
     expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeVisible();
     const notice = await screen.findByRole("region", { name: HELD_NOTICE });
     expect(notice).toBeVisible();
-    expect(notice).toHaveTextContent("wydarzenia z poprzedniego połączenia");
+    expect(notice).toHaveTextContent(HELD_BODY);
     expect(within(screen.getByRole("main")).queryByRole("region", { name: HELD_NOTICE })).toBeNull();
     expect(within(notice).queryAllByRole("button")).toEqual([]);
     expect(screen.queryByRole("region", { name: RECONNECT_NOTICE })).toBeNull();
