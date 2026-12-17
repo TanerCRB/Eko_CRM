@@ -13,12 +13,17 @@ npm start
 
 Open http://127.0.0.1:4174. Stop the server with Ctrl+C. It serves only this directory and binds only to this computer. `PORT` can select another local port.
 
+Use **Zaloguj się** with the prefilled fictional account, then **Wstaw kod 246810** and **Potwierdź**. The exit icon next to the profile returns to login. Reloading starts the walkthrough again and keeps saved CRM edits. Login fields are never sent or persisted by the demo.
+
 The demo clock is fixed at **22 October 2026, 10:15 Europe/Warsaw**. Changes persist in this browser under the isolated `eko-crm-p2-v1` storage key. The footer's **Reset demo** restores the original examples. The persona itself resets to Alex on reload. Local-file and HTTP origins have separate storage.
+
+[Desktop login preview](screenshots/login.jpg) · [Mobile login preview](screenshots/login-mobile.jpg)
 
 ## Explore
 
 | Screen | Working interactions |
 | --- | --- |
+| Login | Sample account, password visibility, help, code verification and sign-out |
 | My day | Choose weekday, open visits, complete follow-ups, inspect sync decisions |
 | Customers | Search by name/town/contact, filter active/archive, add/edit contacts, view history, archive/restore |
 | Visits | Weekly and all-visits views, plan, move, cancel, add a visit note |
@@ -37,6 +42,7 @@ Switch **Demo persona** in the footer to Alex, Julia or Robin (manager). Robin c
 | `styles/tokens.css` | Reusable design tokens |
 | `styles/app.css` | Responsive shell, components and states |
 | `src/components.js` | Shared icons, escaped render helpers, fields, badges, buttons |
+| `src/login.js`, `styles/login.css`, `assets/login-fields.svg` | Sign-in walkthrough and responsive landscape |
 | `src/domain.js` | Testable prototype domain rules independent of DOM |
 | `src/fixtures.js` | Original synthetic scenarios |
 | `src/contracts.d.ts` | TypeScript entity and presentation contracts for discussion |

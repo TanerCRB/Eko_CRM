@@ -1,6 +1,8 @@
 # P2 walkthrough
 
-Use **Reset demo** before starting. All values are synthetic. The fixed clock makes held/overdue results repeatable.
+Open the demo and select **Zaloguj się** with the fictional account. Try an incorrect code, then choose **Wstaw kod 246810** and **Potwierdź**. Use **Wyloguj się** next to the profile to return to login. No identity service or email is involved.
+
+Use **Przywróć demo** before starting the CRM scenarios. All values are synthetic. The fixed clock makes held/overdue results repeatable.
 
 1. **Start the day.** Alex sees four Thursday visits: Willow Farm held, Meadow & Grain planned, Oakfield Growers moved and not synced, Green Acre Farm awaiting decision. The follow-up badge shows two due/overdue actions.
 2. **Recover a Google deletion.** Review the notice. Choose a new time for Green Acre Farm, e.g. 23 October 15:00–16:00. Save. The decision notice disappears, Friday gains a planned visit with Moved. Alternatively cancel and verify Cancelled.

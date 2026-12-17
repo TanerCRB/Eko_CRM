@@ -2,7 +2,13 @@
 
 Date: 2026-10-22. Scope: this local prototype only. This is the author's validation record, not an independent Ninefold role verdict, production acceptance or capability-register update.
 
-## Automated checks
+## Login walkthrough — 2026-12-17
+
+The local P2 preview showed the Polish sign-in and verification steps. Checks covered password visibility, help, incorrect credentials and code, restoring example values, access to the agenda, direct return to customers and sign-out. The mobile header was checked at 320 × 640 and 390 × 844. The browser reported no warnings or errors.
+
+The Node suite passed 26 tests. An in-memory mutation removed the code comparison and the wrong-code assertion failed. No source files were changed by the mutation. This walkthrough uses synthetic values only and does not verify Keycloak, real MFA, password recovery or production session security.
+
+## Original automated checks
 
 - `npm run check`: syntax checks for the local server and all five browser scripts passed.
 - `npm test`: **24 tests passed**, zero failures, zero skipped tests, using Node's built-in test runner.
