@@ -1485,3 +1485,154 @@ as corrected above.
 | Control | Acceptance criterion |
 |---|---|
 | ADR-0006-C44 | Against the test double, with the worker running: a visit put into Awaiting decision by a deletion in the double and rescheduled by its owner's decision — also with times equal to the deleted event's, and after its original end — gets, once the worker drains, exactly one create under an identifier the double never held for that visit, with the marker and the environment key, and no request naming the old identifier; the old record is still `deleted` and the new one is confirmed; the next poll leaves the visit out of Awaiting decision; a cancel decision on such a visit gives zero requests for it; two decisions sent at once on one visit give one success and at most one create; a decision on a Planned, a Held, a Cancelled and an already decided visit is refused with the visit row, its event records and the job queue byte-equal and nothing at the double; a job left on the `deleted` record runs and sends nothing; a visit carrying a transfer mark gets its decision's create stopped and is flagged; after `alembic upgrade head` the schema equals that of the release before. |
+
+### 2026-12-16 — Lost access and the relink of the same account: the relink comparison as a job, its outcomes, the replay, and the interim answers that stay
+
+**Status:** Accepted 2026-12-16 (gate 1 of EKO-5-05, Issue #379). Amended at gate 2 of EKO-5-05
+on 2026-12-16 (below).
+
+**What it changes.** From this date:
+
+- **The relink comparison is built (the interim relink hold of the addendum of 2026-12-07 is
+  lifted for the branches below).** A link completed by an owner with a confirmed event record
+  is stored "held unused" and, in the same transaction, gets one `compare_link` job naming it by
+  record identifier, due at once. The job holds no token, provider message or customer value. A
+  relink replaces it, an unlink deletes it, and a link has at most one. The completion makes no
+  list or event request. Revision `0018` (expand only) widens the job-kind CHECK to admit
+  `compare_link`. No column and no link state is added; *Token storage* is unchanged. The job's
+  instants are PD-S3, as a `read_calendar` job's are.
+- **What is compared.** Every event record of the owner whose create Google confirmed and that
+  still holds an event there (`confirmed`, `removal_not_carried_out`), whatever the visit's
+  state, past included. A pending record is neither compared nor read directly. A listed event is
+  found only under the record's stored identifier, carrying that visit's marker in this
+  environment. Another owner's recorded event is never found, changed or deleted, holds no link
+  and raises no notice. The list is that of polling (the environment key, the read-back fields,
+  every page up to 200), with a lower bound on the event's end fixed before any event the
+  application can have written. A failed list, a list answered "not found" and a list failing
+  after its first page are failures, never "none found".
+- **Every record found, or some found: the link is used.** The worker first does a poll's work on
+  the comparison's own list for the owner's Planned visits (a Google time change applied under
+  *Conflict rule*; each unlisted record of a Planned visit read directly once; only "deleted or
+  absent" under the grant gives Awaiting decision; a failed direct read changes nothing). Then,
+  in one transaction conditional on the link still holding the token the comparison used and the
+  state "held unused", the link is stored `linked` and the owner's visit jobs are made due at
+  that instant, as the addendum of 2026-12-10 says for a link whose previous row was not
+  `linked` with a token. "The link instant" there, and "at the relink" in ADR-0006-C40, read for
+  such a link as the instant of this transaction. No job of the owner is claimable before it.
+- **None found while the owner has some: the link stays "held unused"** (declared deviation from
+  *Relinking a different Google account*, kept until EKO-5-09 decides otherwise at its gate 1).
+  The job is deleted, and no further request is made until the owner relinks or unlinks, except
+  as the start-up queueing below allows. No visit state changes, no prompt is raised, the jobs
+  stay suspended, and nothing is deleted or sent. An owner every one of whose records is absent
+  from the relinked calendar is held so, also when it is the same account. This includes the case
+  where the rep deleted every event during the loss, and the case where every record was written
+  before the environment key existed and was never rewritten.
+- **Failure.** A failed refresh or list leaves the link "held unused" with its job, which is
+  retried after 30 seconds, doubling to 15 minutes, then every 15 minutes, and waits at least as
+  long as a rate-limit answer asks. After a list that found some records, a failed direct read
+  leaves that event for the next poll, and the link is used. A grant refused as invalid at the
+  refresh, the list or a direct read is lost access: the link becomes "access lost", its token
+  and its job are deleted, and nothing else changes. A relink or an unlink before the outcome is
+  written discards that outcome.
+- **Removals not carried out:** at the outcome "used", each of the owner's removals recorded as
+  not carried out is made due at that instant. The 2026-12-10 sentence "In each of these three
+  cases, the jobs of an event record whose removal was not carried out keep their 24-hour
+  instant" reads "… keep their 24-hour instant, except at the outcome of a relink comparison that
+  uses the link, which makes them due at once". The link-time take-up part of the interim of
+  2026-12-07 is lifted. Its notice part stays until the P2 Google Calendar screen task.
+- **Answered forward items.** The suspended create of a reschedule decided during the loss
+  (addendum of 2026-12-15) runs with the owner's other resumed jobs, in queue order, once the
+  comparison uses the link.
+- **Interim answers that stay.** The *Ownership* hold, at a link or relink and at polls, stays
+  as the addenda of 2026-12-07 and 2026-12-14 answer it. Their "until EKO-5-05 / EKO-5-06" reads
+  "until EKO-5-06". The owner's choice of three when none is found, the earlier calendar relinked
+  again, and a confirmed new account (the rest of ADR-0006-C12, C16's relink clause and C21) stay
+  with EKO-5-09. The interim relink hold of the addendum of 2026-12-07 therefore reads: "a link
+  whose relink comparison found none of its owner's confirmed records stays "held unused" …,
+  until EKO-5-09".
+- The status read and the completion answer keep their four values; a link whose comparison is
+  pending reads `held`.
+- **Assumption A-25** is added to *Assumptions about Google* (below).
+
+**Ends of earlier interim clauses, as moved by this addendum** (each earlier text stays as
+written; this list says how it reads from this date):
+
+| Earlier text | Its end as written | Reads from this date |
+|---|---|---|
+| Addendum of 2026-12-07, the relink hold (*Relinking a different Google account*) | until EKO-5-05 / EKO-5-06 | lifted where the comparison finds some or all records; "none found" held until EKO-5-09 |
+| Addendum of 2026-12-07, the relink hold (*Ownership* part) | until EKO-5-05 / EKO-5-06 | until EKO-5-06 |
+| Addendum of 2026-12-07, removals not carried out, link-time take-up | until the relink hold is lifted (EKO-5-05 / EKO-5-06) | lifted (*Removals not carried out* above); the notice part unchanged |
+| Addendum of 2026-12-14, another owner's recorded event at a poll | until EKO-5-05 / EKO-5-06 decide otherwise at their gate 1 | until EKO-5-06 decides otherwise at its gate 1 |
+| Addendum of 2026-12-15, when the suspended create of a decision runs | belongs to EKO-5-05 | answered above (*Answered forward items*) |
+| Addendum of 2026-12-15, ADR-0006-C16's relink and reassignment clauses | stay with EKO-5-05 / EKO-5-06 | the relink clause with EKO-5-09, the reassignment clause with EKO-5-06 |
+
+**Amended at gate 2 of EKO-5-05 (2026-12-16).** The human decided these after verification
+(the Undecidable item raised by QA, the Invariant Guardian and the Reviewer as U-01, and Reviewer
+finding R-01 at `561ef26`; Issue #379 C-14..C-16, with K-01 and K-05 amended):
+
+- **A relink of a working link by an owner with a confirmed event record (C-14).** Such a link
+  is stored "held unused" with its comparison job like any other relink of that owner; its
+  outcome "used" makes every job of the owner due at that instant, those already due included,
+  as for a link whose previous row was not `linked` with a token. The rule of the addendum of
+  2026-12-10 that a relink of a working link moves only later jobs holds for an owner with no
+  confirmed event record.
+- **Links held without a comparison job (C-15, read through C-16).** At each worker start,
+  before its first pass, the worker's comparison loop queues one comparison job, due at once, for
+  every link held unused with a token and no such job (links held before revision 0018, or after
+  a downgrade and upgrade), at most one per link; a link left held by "none found" therefore gets
+  one more marker-filtered list, and nothing else, per worker start, and no further request
+  between starts until its owner relinks or unlinks.
+
+They narrow the reading of the text above and restate ADR-0006-C35 and C45 (the table below
+carries them).
+
+**Restated controls ADR-0006-C31 and C35; new controls ADR-0006-C45 and C46** (table below).
+This lifts parts of two declared interim deviations and keeps their remainder under new end
+tasks. It restates two controls and one sentence of the addendum of 2026-12-10, so it is a
+declared deviation. Every other rule and control is unchanged.
+
+**Numbering.** This addendum is appended after the addendum of 2026-12-15 (ADR-0006-C44). No
+other addendum or draft took ADR-0006-C45, C46 or A-25, so it keeps the numbers that the draft,
+the EKO-5-05 code and its tests use.
+
+**Corrections before acceptance into this text.** The draft's addendum text is followed, with:
+the acceptance date filled in; Q-A6 A applied (the conditional markers on the removals bullet and
+in ADR-0006-C46 dropped); the "none found" bullet pointing to the start-up queueing; the list of
+moved interim ends; and the gate-2 amendment above, carried into ADR-0006-C35 and C45. No
+developer assumption is folded into this text: those listed in PR #398 for the human (backend
+A-01..A-08, frontend A-01) carry no recorded decision at the merge, so the lease, the fixed
+floor's value, the loop's wake interval and the instants the code chose are the code's, not this
+decision's.
+
+**Residual risks known at the merge.**
+
+- A-25 is unproven: no real-account run of a same-account relink was recorded for EKO-5-05, so
+  every outcome above is shown against the test double's account model only.
+- The at-most-one-job guarantee of the start-up queueing against a relink committing inside its
+  locking statement rests on PostgreSQL's READ COMMITTED semantics; the recheck that guards it
+  survives its own removal, because the other filter covers every scenario a test can drive.
+  Several workers starting at once are not tested.
+- A worker that restarts often lists each link held by "none found" once per restart.
+
+**Why.** In testing mode the interim hold stops an owner's mirroring at their first relink after
+a confirmed event, that is every 7 days. VIS-8 and PRH-3 need the pending changes to synchronise
+after a relink of the same account, with no hidden deletion prompt. The Product Owner chose C-1 A
+and C-2 A on 2026-12-16 (Issue #379). Approved by the human at gate 1 of EKO-5-05 on 2026-12-16
+(C-3..C-13); the amendment was decided at gate 2 on 2026-12-16 (C-14..C-16). The text is that of
+[`EKO-5-05-relink-comparison-adr0006-addendum-draft-2026-12-16.md`](EKO-5-05-relink-comparison-adr0006-addendum-draft-2026-12-16.md),
+as corrected above.
+
+**Assumption A-25**, added to *Assumptions about Google* (unproven):
+
+| # | Assumption | Rests on | Rule that depends on it |
+|---|---|---|---|
+| A-25 | A new consent of the same Google account to the same OAuth client (a relink after expiry, revocation or unlink) reaches the same primary calendar, and the events the application inserted under an earlier grant are listed and read under the new grant with the same identifiers and private extended properties | Google's OAuth 2.0 and Calendar API documentation (a grant authorises the client for the user's data, not for a copy); the EKO-5-01 record shows only that a relink issues a new refresh token | *Relinking a different Google account* as built by this addendum: a relink of the same account is used only if it holds |
+
+**Restated controls ADR-0006-C31 and C35; new controls ADR-0006-C45 and C46.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0006-C31 (restated) | With the clock fixed, against the test double: each "linked" link gets a refresh and a filtered list of its calendar at least once in every 2 minutes; a refresh answered as an invalid grant makes the link "access lost", sets the instant it was lost and deletes the token; a server error, a rate limit and an unreachable double, at the refresh, the list or a direct read, change no link and no visit; "unlinked", "access lost" and never-linked owners get no request, and a "held unused" link gets none but its relink comparison's (ADR-0006-C35 as restated); no status read sends a request to the double; a successful poll sets the instant the link was last used successfully. |
+| ADR-0006-C35 (restated) | A link completed by an owner with no confirmed event record runs that owner's suspended jobs in queue order with the latest data; one completed by an owner with a confirmed event record is stored `held_unused` with exactly one `compare_link` job naming it, reads `held` on the status read, is not polled, and sends no write and no request but its comparison's refresh, list and direct reads until the comparison stores it `linked`; one whose comparison found none of its owner's confirmed records stays `held_unused`, has no job and gets no further request until the next worker start; at each worker start, before the first pass, every `held_unused` link with a token and no `compare_link` job gets exactly one, so a link held by "none found" gets one list and nothing else per worker start, and a relink or an unlink around that queueing leaves at most one job; the completion sends no list or event request; the link-state CHECK admits exactly `linked`, `access_lost`, `unlinked` and `held_unused`, and after `alembic upgrade head` the job-kind CHECK admits `compare_link` besides the kinds it admitted at revision `0017`, and no column is added to the link or job table. |
+| ADR-0006-C45 | Against the test double, with the worker running and a relink reaching the same account's calendar under a new grant: an owner whose confirmed events, past ones included and spread over more than one list page, are all listed gets `held` from the completion, no write before the comparison's list, a list whose lower bound on the event's end is the fixed floor, and then `linked` on the status read; with some listed and others not, each unlisted record of a Planned visit is read directly exactly once, one deleted in the double gives its visit Awaiting decision and one live changes nothing, and an unlisted record of a visit not Planned gets no request; a pending record is neither compared nor read directly; a relink to an account holding none of the owner's confirmed records (an empty calendar, only twins, only another environment's events, only another owner's events) stays `held_unused` after exactly one list, with no direct read, no write, no visit change and no Awaiting decision over several poll intervals; another owner's recorded event in the relinked calendar neither counts as found nor holds the link, and it, that owner's link row and jobs are byte-equal afterwards; a list answered with a server error, hanging, failing after its first page or answered "not found" leaves the link `held_unused` with every visit byte-equal, and the job is retried at 30 seconds doubling to 15 minutes and completes when the double answers; a direct read that fails after a list that found some leaves that visit unchanged and the link `linked`; a grant refused at the comparison makes the link `access_lost` with its token and job deleted; a relink and an unlink committed during the comparison each discard its outcome; a relink of a still-working link by an owner with a confirmed event record is held until its comparison, and its outcome "used" makes every job of the owner due at the outcome's instant, those already due included; the job row holds no token, provider message or customer value; no log line of the comparison holds a customer value, an event identifier or a token. |
+| ADR-0006-C46 | Against the test double, with the clock fixed, for a loss by a refused refresh and, separately, by an unlink, followed by a same-account relink that the comparison uses: while access is lost no request for the owner reaches the double and every visit, note, action and customer row is byte-equal; after the relink the owner's suspended jobs reach the double in queue order with the visits' latest data, the first of them after the comparison's list; a Google time change made during the loss later than the application's change wins and no write carries the application's times, an earlier one loses, and a tie goes to the application; a create suspended or never answered during the loss is created exactly once, is never read directly and gives no Awaiting decision, a reschedule decided during the loss included; a cancellation and an archiving made during the loss delete their events; every visit has at most one live marked event; each removal recorded as not carried out for the owner is attempted at the outcome, not after 24 hours; every event of the earlier link not touched by a replayed job is byte-equal; another owner's link rows (linked, lost and held), jobs, due instants and calendar are unchanged; the tests of ADR-0006-C9, C24 (first link) and C40 pass unchanged. |

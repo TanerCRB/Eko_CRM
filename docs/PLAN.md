@@ -3388,7 +3388,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   comments on [PR #390](https://github.com/TanerCRB/Eko_CRM/pull/390) (round 0, Base `ed8f1af`; fix round 1,
   Base `2062539`).
 
-- [ ] **EKO-5-05** — Keep visits intact when Google access is lost, and resume after relinking (#379).
+- [x] **EKO-5-05** — Keep visits intact when Google access is lost, and resume after relinking (#379).
   *Done when:* tests prove: an expired or revoked grant and an unlink change no visit state and
   raise no prompt (kept proven from EKO-5-01..04); after the same Google account is linked again,
   an owner with confirmed events has the link used, and the pending changes run in order after a
@@ -3399,3 +3399,57 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   (EKO-5-09, proposed); the Ownership hold at link and polls (EKO-5-06 gate 1); reassignment
   (EKO-5-06); the "removals not carried out" display (P2 screen task).
   Req: VIS-8, PRH-3. After: EKO-5-04.
+  **Done 2026-12-17:** merged in [PR #398](https://github.com/TanerCRB/Eko_CRM/pull/398) as
+  `0afe753000c3ce11c41ef1dffe4799d06b3eaf42` by the human on 2026-12-17; verified at
+  `f4d50164e7a08efd302a120cec3cce770b3a5801` (the PR head `409ea5e2008789269def9a8d2b68dde3e8579023`
+  differs from it only by two cost-register rows). A link completed by an owner with a confirmed
+  event record is stored `held_unused` and, in the completion's transaction, gets one
+  `compare_link` job (revision `0018`, expand only, widens the job-kind CHECK; no column and no link
+  state added). The worker's new `link-comparisons` thread (`LinkComparisons` in
+  `backend/app/services/calendar_relink.py`) claims it, refreshes, lists the relinked calendar from
+  a fixed floor through the existing `ends_after`, and counts a record found only under its stored
+  identifier with that visit's marker. Some or all found: the poll's own work on that list
+  (`read_listed`), then, in one transaction conditional on the token and state it read, `linked`,
+  every job of the owner due (`Resumed.ALL`) and the owner's removals not carried out due at once.
+  None found: the link stays held, nothing is read or sent. A failed refresh or list retries on the
+  ADR-0006 *Retry* cadence, and a refused grant is lost access. At each worker start the loop
+  queues one job for every held link with a token and no job. The SPA's held notice carries the
+  human's C-10 wording. Gate 1: C-1, C-2 (Product Owner), C-3..C-13 A on #379; the ADR-0006
+  addendum of 2026-12-16 with ADR-0006-C45, C46 and A-25, ADR-0006-C31 and C35 restated. The
+  criteria are held by `backend/tests/runtime/eko505/` (the K-01..K-06 files,
+  `test_eko505_c35_revision_0018.py`, `test_eko505_k04_instants_and_late_races.py`,
+  `test_eko505_c16_held_links_queued_at_worker_start.py` and QA's `test_eko505_qa_*`), the declared
+  C-12 amendment of `test_eko502_k04_relink_with_confirmed_event_keeps_jobs_suspended` ("no
+  request at all" reads "no write; the comparison's refresh and one list only"), and
+  `frontend/tests/features/calendar/held-notice.test.tsx` (the whole C-10 body). QA's mutations are
+  M-EKO-5-05-01..36 in the mutation register: every one is killed except -04c and -20a/-20b, each a
+  redundant guard (-04c: the comparison's own application of a listed Google change, behind the
+  replayed update's read-before-write; -20a/-20b: the two "no job yet" filters of the start-up
+  queueing, each covering the other, -20c with both removed killed); -03, -04, -08a and -13
+  survived the developers' tests first and are killed by QA's added tests or a corrected test.
+  Verdicts: round 0 at `561ef26`: QA PROOF HOLDS (at `9fc38d1`; undecidable K-01, K-07), Invariant
+  Guardian PASS (undecidable K-01, K-07), Reviewer STOP (R-01 Medium: links already held without a
+  job were never compared; R-02 Medium: instants taken from the start of the pass; U-01), Security
+  Auditor PASS (undecidable K-07); fix round 1 at `f4d5016`: QA PROOF HOLDS (at `ccea668`),
+  Invariant Guardian PASS (undecidable K-07) and Reviewer PASS with both findings resolved. During
+  verification the human decided U-01 (C-14: a relink of a working link by an owner with confirmed
+  events is held for its comparison, and its outcome makes every job due), R-01 (C-15) and its
+  reading (C-16: the queueing once per worker start, so a link left held by "none found" gets one
+  more list per worker start), amending K-01 and K-05 on #379. CI: attempt 1 at the head failed in
+  both runtime jobs on environment causes (a backup-scheduler leftover in the composition job; a
+  Keycloak bootstrap "admin listener did not become reachable" cascade in the release-mode job;
+  the eko50x tests green in both); the human chose a rerun, and attempt 2 passed every required
+  check at the head. Recorded exceptions: none. Follow-ups:
+  [#396](https://github.com/TanerCRB/Eko_CRM/issues/396) (EKO-5-09, the relink to a different
+  account and the owner's choice) and [#397](https://github.com/TanerCRB/Eko_CRM/issues/397) (the revocation job's retry measured from the start of the worker pass, the same pattern as R-02, outside this diff).
+  **Not decided at the merge, for the human at this gate 3:** K-07 (judged by the human) has no
+  record: there is nothing under `docs/evidence/EKO-5-05/` and PR #398 carries no decision line
+  on it, so this entry's *Done when* clause "a dated real-account record exists" is not met and
+  A-25 is unproven; the developer assumptions listed in PR #398 for the human (backend A-01..A-08,
+  frontend A-01) have no recorded answer and are open, not accepted. Not proven: anything against
+  real Google; the start-up queueing under several workers at once or against a relink committing
+  inside its locking statement (M-EKO-5-05-20a); real thread interleavings beyond the passes the
+  tests place; the worker start through `app/worker.py` in the composed container; the Polish
+  wording beyond the exact string. Mutation patches: the two QA patch-set comments on PR #398
+  ([round 0, Base `9fc38d1`](https://github.com/TanerCRB/Eko_CRM/pull/398#issuecomment-7787698001);
+  [fix round 1, Base `ccea668`](https://github.com/TanerCRB/Eko_CRM/pull/398#issuecomment-7787698569)).
