@@ -13,6 +13,14 @@ Since EKO-5-03 the page-open read is a `read_calendar` job naming the link by re
 at most once per owner in any 30 seconds, and the worker carries it out with the link's poll; the
 row is kept until the 30 seconds pass, as the instant of the owner's last request. The link row
 itself gains nothing.
+
+Since EKO-5-05 a link held unused is compared by the worker (the EKO-5-05 addendum draft, sections
+1 and 3; C-6 A on #379): the completion that holds it writes one `compare_link` job naming it, in
+the same transaction, and replaces an earlier one; an unlink deletes it. The worker claims the job
+only while its link is held unused with a token, and writes the comparison's outcome conditional
+on the link still holding the token the comparison used and that state, so a relink or an unlink in
+between wins. The job holds no token, provider message or customer value; the link row no retry
+state.
 """
 
 import logging
@@ -23,11 +31,29 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
 
-from sqlalchemy import Connection, Delete, delete, func, insert, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Delete,
+    and_,
+    delete,
+    exists,
+    func,
+    insert,
+    literal,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import InstrumentedAttribute
 
-from app.data.calendar_events import Resumed, has_confirmed_event, resume_owner_jobs
+from app.data.calendar_events import (
+    Resumed,
+    has_confirmed_event,
+    resume_owner_jobs,
+    take_up_removals,
+)
 from app.data.database import Database
 from app.data.models import BackgroundJobRow, CalendarLinkRow, CalendarLinkTransactionRow
 from app.data.sessions import StorageUnavailable
@@ -38,8 +64,12 @@ logger = logging.getLogger(__name__)
 REVOKE_LINK = "revoke_link"
 # EKO-5-03: a page-open read of the link's calendar, carried out by the worker's poll.
 READ_CALENDAR = "read_calendar"
+# EKO-5-05: the relink comparison of a link held unused, carried out by the worker.
+COMPARE_LINK = "compare_link"
 # How long a claimed job stays out of other claims if its worker dies before it reports back.
 CLAIM_LEASE = timedelta(seconds=60)
+# A comparison lists up to 200 pages and reads records directly: a longer lease (EKO-5-05).
+COMPARISON_LEASE = timedelta(minutes=5)
 
 
 @dataclass(frozen=True)
@@ -99,6 +129,17 @@ class ClaimedRevocation:
     attempts: int
     owner_subject: str | None
     credential: bytes | None
+
+
+@dataclass(frozen=True)
+class ClaimedComparison:
+    """A relink comparison taken by the worker, with the held link it compares (EKO-5-05)."""
+
+    job_id: uuid.UUID
+    link_id: uuid.UUID
+    attempts: int
+    owner_subject: str
+    credential: bytes
 
 
 @dataclass(frozen=True)
@@ -202,8 +243,11 @@ class CalendarLinkStore:
 
         EKO-5-02 (C-3 A, Q-A5 A): an owner with an event record the provider confirmed gets the
         link "held unused"; any other owner's link is used at once, and their suspended visit
-        jobs are due at once, in the same transaction. Removals not carried out are retried only
-        every 24 hours, never at a link (D-7 on #329)."""
+        jobs are due at once, in the same transaction. Since EKO-5-05 (C-6 A on #379) a held link
+        gets its one relink comparison job, due at once, in the same transaction, replacing an
+        earlier one; the worker's comparison decides whether it is used. Removals not carried out
+        are retried every 24 hours, and at a comparison's outcome "used" (C-3 A on #379), never at
+        the completion (D-7 on #329)."""
         with self._connection() as connection:
             held = connection.execute(select(has_confirmed_event(owner_subject))).scalar_one()
             state = LinkState.HELD_UNUSED if held else LinkState.LINKED
@@ -231,6 +275,19 @@ class CalendarLinkStore:
                 )
                 .returning(CalendarLinkRow.id)
             ).one_or_none()
+            if written is not None:
+                connection.execute(_delete_comparison_job(written[0]))
+            if written is not None and state is LinkState.HELD_UNUSED:
+                connection.execute(
+                    insert(BackgroundJobRow).values(
+                        id=uuid.uuid4(),
+                        kind=COMPARE_LINK,
+                        record_id=written[0],
+                        attempts=0,
+                        due_at=now,
+                        created_at=now,
+                    )
+                )
             if written is not None and state is LinkState.LINKED:
                 which = Resumed.LATER if working else Resumed.ALL
                 resume_owner_jobs(connection, owner_subject, now, which)
@@ -257,6 +314,7 @@ class CalendarLinkStore:
                 return Unlinking(UnlinkStart.ALREADY_UNLINKED, link_id)
             if credential is None:
                 connection.execute(delete(CalendarLinkRow).where(CalendarLinkRow.id == link_id))
+                connection.execute(_delete_comparison_job(link_id))
                 connection.commit()
                 return Unlinking(UnlinkStart.NOTHING_HELD, link_id)
             connection.execute(
@@ -264,6 +322,7 @@ class CalendarLinkStore:
                 .where(CalendarLinkRow.id == link_id)
                 .values(state=LinkState.UNLINKED.value)
             )
+            connection.execute(_delete_comparison_job(link_id))
             connection.execute(
                 insert(BackgroundJobRow).values(
                     id=uuid.uuid4(),
@@ -544,6 +603,166 @@ class CalendarLinkStore:
             connection.execute(delete(BackgroundJobRow).where(BackgroundJobRow.id == job_id))
             connection.commit()
 
+    # The relink comparison (EKO-5-05; the addendum draft, sections 1 and 3) -----------------
+
+    def claim_comparison(self, now: datetime) -> ClaimedComparison | None:
+        """The earliest due comparison job whose link is held unused with a token, taken with
+        `SKIP LOCKED` and leased, so a dead worker's job comes back. A due job whose link is not
+        held unused with a token any more is deleted on the way: it has nothing to compare."""
+        while True:
+            with self._connection() as connection:
+                due = (
+                    select(BackgroundJobRow.id)
+                    .where(BackgroundJobRow.kind == COMPARE_LINK, BackgroundJobRow.due_at <= now)
+                    .order_by(BackgroundJobRow.due_at, BackgroundJobRow.id)
+                    .limit(1)
+                    .with_for_update(skip_locked=True)
+                    .scalar_subquery()
+                )
+                job = connection.execute(
+                    update(BackgroundJobRow)
+                    .where(BackgroundJobRow.id == due)
+                    .values(due_at=now + COMPARISON_LEASE)
+                    .returning(
+                        BackgroundJobRow.id, BackgroundJobRow.record_id, BackgroundJobRow.attempts
+                    )
+                ).one_or_none()
+                if job is None:
+                    connection.commit()
+                    return None
+                link = connection.execute(
+                    select(CalendarLinkRow.owner_subject, CalendarLinkRow.token).where(
+                        CalendarLinkRow.id == job[1],
+                        CalendarLinkRow.state == LinkState.HELD_UNUSED.value,
+                        CalendarLinkRow.token.is_not(None),
+                    )
+                ).one_or_none()
+                if link is None:
+                    connection.execute(
+                        delete(BackgroundJobRow).where(BackgroundJobRow.id == job[0])
+                    )
+                    connection.commit()
+                    continue
+                connection.commit()
+            return ClaimedComparison(job[0], job[1], job[2], link[0], bytes(link[1]))
+
+    def queue_unqueued_comparisons(self, now: datetime) -> int:
+        """Once at each worker start (C-16 A on #379): a comparison job, due at `now`, for every
+        link held unused with a token and no job, held before revision 0018 or after a downgrade
+        and upgrade; how many were queued. At most one job per link: the links are locked first,
+        skipping any a relink or an unlink is writing (it replaces or deletes the job itself),
+        then each insert, a statement of its own and so on a fresh snapshot, re-reads the link and
+        its jobs under that lock."""
+        with self._connection() as connection:
+            candidates = list(
+                connection.execute(
+                    select(CalendarLinkRow.id)
+                    .where(
+                        CalendarLinkRow.state == LinkState.HELD_UNUSED.value,
+                        CalendarLinkRow.token.is_not(None),
+                        ~_has_comparison_job(CalendarLinkRow.id),
+                    )
+                    .order_by(CalendarLinkRow.id)
+                    .with_for_update(of=CalendarLinkRow, skip_locked=True)
+                ).scalars()
+            )
+            queued = 0
+            for link_id in candidates:
+                queued += connection.execute(
+                    insert(BackgroundJobRow).from_select(
+                        ["id", "kind", "record_id", "attempts", "due_at", "created_at"],
+                        select(
+                            literal(uuid.uuid4()),
+                            literal(COMPARE_LINK),
+                            CalendarLinkRow.id,
+                            literal(0),
+                            literal(now),
+                            literal(now),
+                        ).where(
+                            CalendarLinkRow.id == link_id,
+                            CalendarLinkRow.state == LinkState.HELD_UNUSED.value,
+                            CalendarLinkRow.token.is_not(None),
+                            ~_has_comparison_job(link_id),
+                        ),
+                    )
+                ).rowcount
+            connection.commit()
+        return queued
+
+    def retry_comparison(self, job_id: uuid.UUID, attempts: int, due_at: datetime) -> None:
+        """A comparison that failed waits until `due_at`; the link stays held unused."""
+        with self._connection() as connection:
+            connection.execute(
+                update(BackgroundJobRow)
+                .where(BackgroundJobRow.id == job_id, BackgroundJobRow.kind == COMPARE_LINK)
+                .values(attempts=attempts, due_at=due_at)
+            )
+            connection.commit()
+
+    def still_held(self, link_id: uuid.UUID, seen: bytes) -> bool:
+        """Whether the link still holds the token the comparison used, held unused."""
+        with self._connection() as connection:
+            found = connection.execute(
+                select(CalendarLinkRow.id).where(_held_as_seen(link_id, seen))
+            ).scalar_one_or_none()
+            connection.commit()
+        return found is not None
+
+    def comparison_held(self, job_id: uuid.UUID) -> None:
+        """The comparison found none of the owner's confirmed records: the link stays held unused
+        and gets no further request until its owner relinks or unlinks (until EKO-5-09)."""
+        with self._connection() as connection:
+            connection.execute(delete(BackgroundJobRow).where(BackgroundJobRow.id == job_id))
+            connection.commit()
+
+    def comparison_used(
+        self,
+        job_id: uuid.UUID,
+        link_id: uuid.UUID,
+        seen: bytes,
+        now: datetime,
+        *,
+        used_at: datetime | None,
+    ) -> bool:
+        """The comparison found some of the owner's confirmed records: in one transaction, only
+        if the link still holds the token the comparison used and is held unused, the link is
+        stored "linked", every one of its owner's visit jobs is due at `now` (the addendum of
+        2026-12-10 for a link whose previous row was not "linked" with a token; ADR-0006-C40 "at
+        the relink" read as this instant), and their removals not carried out with them (C-3 A
+        on #379). `used_at`, the start of a comparison every read of which answered, is the
+        link's last successful use, as a poll's start is; None records none. The job is done
+        either way. Whether the link was stored "linked"."""
+        values: dict[str, object] = {"state": LinkState.LINKED.value}
+        if used_at is not None:
+            values["last_used_at"] = used_at
+        with self._connection() as connection:
+            owner = connection.execute(
+                update(CalendarLinkRow)
+                .where(_held_as_seen(link_id, seen))
+                .values(**values)
+                .returning(CalendarLinkRow.owner_subject)
+            ).scalar_one_or_none()
+            if owner is not None:
+                resume_owner_jobs(connection, owner, now, Resumed.ALL)
+                take_up_removals(connection, owner, now)
+            connection.execute(delete(BackgroundJobRow).where(BackgroundJobRow.id == job_id))
+            connection.commit()
+        return owner is not None
+
+    def comparison_lost(
+        self, job_id: uuid.UUID, link_id: uuid.UUID, seen: bytes, now: datetime
+    ) -> None:
+        """A grant refused at the comparison is lost access: the link "access lost", its token and
+        its job deleted, only if it still holds the token the comparison used; nothing else."""
+        with self._connection() as connection:
+            connection.execute(
+                update(CalendarLinkRow)
+                .where(_held_as_seen(link_id, seen))
+                .values(state=LinkState.ACCESS_LOST.value, lost_at=now, token=None)
+            )
+            connection.execute(delete(BackgroundJobRow).where(BackgroundJobRow.id == job_id))
+            connection.commit()
+
     def upcoming(self) -> Upcoming:
         with self._connection() as connection:
             # Revocation jobs only: visit jobs (EKO-5-02) have their own reader in the worker.
@@ -562,6 +781,30 @@ class CalendarLinkStore:
 def _delete_read_jobs(link_id: uuid.UUID) -> Delete:
     return delete(BackgroundJobRow).where(
         BackgroundJobRow.kind == READ_CALENDAR, BackgroundJobRow.record_id == link_id
+    )
+
+
+def _delete_comparison_job(link_id: uuid.UUID) -> Delete:
+    return delete(BackgroundJobRow).where(
+        BackgroundJobRow.kind == COMPARE_LINK, BackgroundJobRow.record_id == link_id
+    )
+
+
+def _has_comparison_job(
+    link_id: uuid.UUID | InstrumentedAttribute[uuid.UUID],
+) -> ColumnElement[bool]:
+    return exists().where(
+        BackgroundJobRow.kind == COMPARE_LINK, BackgroundJobRow.record_id == link_id
+    )
+
+
+def _held_as_seen(link_id: uuid.UUID, seen: bytes) -> ColumnElement[bool]:
+    """The link still held unused, holding the token a comparison read: a relink or an unlink in
+    between wins."""
+    return and_(
+        CalendarLinkRow.id == link_id,
+        CalendarLinkRow.state == LinkState.HELD_UNUSED.value,
+        CalendarLinkRow.token == seen,
     )
 
 

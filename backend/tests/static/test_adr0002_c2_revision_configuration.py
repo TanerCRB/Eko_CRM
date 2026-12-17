@@ -20,7 +20,7 @@ def real_tree_files() -> list[str]:
 
 def test_adr0002_c2_real_tree_holds_exactly_the_seven_revision_files() -> None:
     files = real_tree_files()
-    assert len(files) == 17
+    assert len(files) == 18
     assert files[0].startswith("0001_")
     assert files[1].startswith("0002_")
     assert files[2].startswith("0003_")
@@ -38,6 +38,7 @@ def test_adr0002_c2_real_tree_holds_exactly_the_seven_revision_files() -> None:
     assert files[14].startswith("0015_")
     assert files[15].startswith("0016_")
     assert files[16].startswith("0017_")
+    assert files[17].startswith("0018_")
     assert not set(files) & {p.name for p in TEST_REVISIONS.glob("*.py")}
 
 

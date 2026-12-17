@@ -3387,3 +3387,15 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   wording (accepted on the human's reading). Mutation patches: the two QA patch-set
   comments on [PR #390](https://github.com/TanerCRB/Eko_CRM/pull/390) (round 0, Base `ed8f1af`; fix round 1,
   Base `2062539`).
+
+- [ ] **EKO-5-05** — Keep visits intact when Google access is lost, and resume after relinking (#379).
+  *Done when:* tests prove: an expired or revoked grant and an unlink change no visit state and
+  raise no prompt (kept proven from EKO-5-01..04); after the same Google account is linked again,
+  an owner with confirmed events has the link used, and the pending changes run in order after a
+  read of the calendar, a later Google change wins, and no visit gets a second event; an event
+  really deleted in Google during the loss is reported as a deletion once the relink has read it
+  (contrast), a failed read never is; a dated real-account record exists.
+  **Out of scope (explicit):** relink to a different Google account and the owner's choice
+  (EKO-5-09, proposed); the Ownership hold at link and polls (EKO-5-06 gate 1); reassignment
+  (EKO-5-06); the "removals not carried out" display (P2 screen task).
+  Req: VIS-8, PRH-3. After: EKO-5-04.

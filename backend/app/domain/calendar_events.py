@@ -11,7 +11,7 @@ import base64
 import hashlib
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from uuid import UUID
 
@@ -30,6 +30,10 @@ REMOVAL_RETRY = timedelta(hours=24)
 # EKO-5-03, amendment of 2026-12-14 (R-03): a poll lists only the events ending after its own
 # instant less this; a tracked Planned event outside the window is read directly.
 LIST_WINDOW = timedelta(days=1)
+# EKO-5-05 (C-8 A on #379): the relink comparison lists the owner's whole marked history, past and
+# planned alike, from a lower bound on the event's end fixed before any event the application can
+# have written; passed as the list's existing `ends_after`.
+COMPARISON_FLOOR = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 class EventState(StrEnum):
