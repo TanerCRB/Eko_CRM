@@ -698,6 +698,16 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   with `net::ERR_NETWORK_CHANGED`, a pre-existing flake outside this change (#192); the human merged
   with that classification. Follow-ups: #187 (the `eko-backend` client's full role scope), #192.
 
+- [ ] **EKO-2-03** — Make the Keycloak login page match the P2 sign-in screen (#401).
+  *Done when:* the `eko-crm` login theme renders the P2 sign-in layout (two panels at desktop
+  width, a top band on mobile; "Witaj ponownie", the lead and the claim verbatim; the leaf mark and
+  landscape as PNG; fields with icons; the full-width "Zaloguj się" button), within the ADR-0003
+  theme rules; the OTP and other realm pages share the frame; dated screenshots under
+  `docs/evidence/EKO-2-03/`; a theme review entry; the theme checks stay green.
+  **Out of scope (explicit):** the P2 demo-only parts; "Nie pamiętam hasła" (reset disabled);
+  other themes and the master realm; flows and MFA policy; pixel-identical fonts.
+  Req: ACC-1. After: EKO-2-01.
+
 ## EKO-3 — Customers
 
 - [x] **EKO-3-01** — Let a rep create and view their own customers with contacts (#195).
