@@ -11,6 +11,8 @@
     const saved = JSON.parse(localStorage.getItem(STORAGE) || 'null');
     if (saved?.version === 1 && ['users', 'customers', 'visits', 'notes', 'actions'].every(k => Array.isArray(saved[k])) && saved.connections) state = L.localizeFixtures(saved);
   } catch { storageAvailable = false; }
+  const login = window.EkoLogin.createDemoLogin();
+  const demo = window.EkoLogin.demo;
   let persona = 'alex';
   let selectedDay = D.TODAY;
   let view = 'today';
@@ -61,7 +63,14 @@
   }
   function heading(title, subtitle, action = '') { return `<div class="page-heading"><div><h1>${e(title)}</h1><p>${e(subtitle)}</p></div>${action}</div>`; }
   function titleForView() { return view === 'components' ? 'Biblioteka UI' : nav.find(n => n[0] === view)?.[2] || 'Mój dzień'; }
+  function showLogin(step = login.step) {
+    document.title = (step === 'code' ? 'Potwierdź logowanie' : step === 'help' ? 'Pomoc' : 'Logowanie') + ' · Eko CRM P2';
+    document.querySelector('#app').innerHTML = window.EkoLogin.screen(step, U);
+    document.querySelector('#main').focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
   function render() {
+    if (view === 'login') return showLogin();
     const reminderCount = own(state.actions).filter(a => a.due && a.due <= D.TODAY && !['done', 'cancelled'].includes(a.status)).length;
     document.title = `${titleForView()} · Eko CRM P2`;
     document.querySelector('#app').innerHTML = `
@@ -73,7 +82,7 @@
         <div class="sidebar-spacer"></div>
         <div class="field-note">${icon('leaf')}<p>Dobre relacje rosną<br>z każdą rozmową.</p></div>
         <a href="#components" class="nav-link ${view === 'components' ? 'active' : ''}" ${view === 'components' ? 'aria-current="page"' : ''}>${icon('grid')}<span>Biblioteka UI</span></a>
-        <div class="profile">${avatar(user().name, 'avatar-person')}<div><strong>${e(user().name)}</strong><small>${user().role === 'manager' ? 'Kierownik zespołu' : 'Handlowiec'}</small></div></div>
+        <div class="profile">${avatar(user().name, 'avatar-person')}<div><strong>${e(user().name)}</strong><small>${user().role === 'manager' ? 'Kierownik zespołu' : 'Handlowiec'}</small></div>${iconButton('Wyloguj się', 'logout', '', 'logout')}</div>
       </aside>
       <div class="workspace">
         <header class="topbar"><div class="row gap-small"><button class="icon-button mobile-menu" data-action="menu" aria-label="Otwórz lub zamknij nawigację" aria-expanded="${menuOpen}">${icon('menu')}</button><div class="breadcrumb"><span>Pulpit</span>${icon('chevron')}<strong>${titleForView()}</strong></div></div><div class="top-actions"><button class="search-trigger" data-action="search" aria-label="Znajdź klienta">${icon('search')}<span>Znajdź klienta</span><kbd>/</kbd></button><span class="demo-pill">Prototyp P2</span></div></header>
@@ -247,7 +256,8 @@
   }
   function navigate(next) {
     const allowed = [...nav.map(n => n[0]), 'components'];
-    view = allowed.includes(next) ? next : 'today';
+    if (next === 'login') login.reset();
+    view = login.route(allowed.includes(next) ? next : 'today');
     if (view === 'team' && user().role !== 'manager') view = 'today';
     menuOpen = false; modal.close(); sheet.close(); openCustomer = null; render();
     window.scrollTo(0, 0);
@@ -258,6 +268,37 @@
     if (!trigger) return;
     const { action, id } = trigger.dataset;
     switch (action) {
+      case 'logout':
+        login.reset();
+        persona = 'alex'; selectedDay = D.TODAY; query = ''; ownerFilter = 'all';
+        customerFilter = 'active'; visitLayout = 'week'; actionFilter = 'open';
+        periodFrom = '2026-10-19'; periodTo = '2026-10-25';
+        clearTimeout(toastTimer);
+        document.querySelector('#toast').classList.remove('visible');
+        history.replaceState(null, '', '#login');
+        navigate('login');
+        break;
+      case 'login-reveal': {
+        const input = document.querySelector('#login-password');
+        const reveal = input.type === 'password';
+        input.type = reveal ? 'text' : 'password';
+        trigger.title = reveal ? 'Ukryj hasło' : 'Pokaż hasło';
+        trigger.setAttribute('aria-label', trigger.title);
+        trigger.innerHTML = icon(reveal ? 'eyeOff' : 'eye');
+        break;
+      }
+      case 'login-help': showLogin('help'); break;
+      case 'login-back':
+      case 'login-fill':
+        login.reset(); showLogin();
+        document.querySelector('#login-email').focus();
+        break;
+      case 'login-code':
+        document.querySelector('#login-code').value = demo.code;
+        document.querySelector('#login-error').textContent = '';
+        document.querySelector('#login-code').removeAttribute('aria-invalid');
+        document.querySelector('#login-code').focus();
+        break;
       case 'menu': menuOpen = !menuOpen; render(); break;
       case 'day': selectedDay = id; render(); break;
       case 'new-visit': visitForm(); break;
@@ -308,6 +349,11 @@
     }
   });
   document.addEventListener('input', event => {
+    if (view === 'login') {
+      event.target.removeAttribute('aria-invalid');
+      document.querySelector('#login-error').textContent = '';
+      return;
+    }
     if (event.target.id === 'customer-search') { query = event.target.value; document.querySelector('#customer-results').innerHTML = customerResults(); }
   });
   document.addEventListener('change', event => {
@@ -323,6 +369,34 @@
     if (target.dataset.actionStatus) mutate(() => D.changeAction(state, target.dataset.actionStatus, target.value, user()), 'Status zadania zaktualizowany.');
   });
   document.addEventListener('submit', event => {
+    if (event.target.matches('#login-form, #code-form')) {
+      event.preventDefault();
+      const email = document.querySelector('#login-email');
+      const password = document.querySelector('#login-password');
+      const code = document.querySelector('#login-code');
+      const error = document.querySelector('#login-error');
+      if (code && login.verify(code.value)) {
+        const target = location.hash.slice(1);
+        const destination = !target || target === 'login' ? 'today' : target;
+        navigate(destination);
+        history.replaceState(null, '', '#' + view);
+        document.querySelector('#main').focus({ preventScroll: true });
+      } else if (code) {
+        error.textContent = 'Nieprawidłowy kod. Wpisz sześć cyfr z podpowiedzi poniżej.';
+        code.setAttribute('aria-invalid', 'true');
+        code.focus();
+        code.select();
+      } else if (login.identify(email.value, password.value)) {
+        showLogin();
+        document.querySelector('#login-code').focus();
+      } else {
+        error.textContent = 'Sprawdź adres e-mail i hasło lub przywróć dane demo.';
+        const invalid = email.value.trim().toLowerCase() !== demo.email ? email : password;
+        invalid.setAttribute('aria-invalid', 'true');
+        invalid.focus();
+      }
+      return;
+    }
     if (!event.target.matches('#visit-form, #customer-form, #note-form, #reassign-form')) return;
     event.preventDefault();
     const form = event.target;

@@ -6,6 +6,7 @@ Copy candidates are the semantic CSS variables, original SVG assets, state vocab
 
 | Component | Current source | Inputs / behaviour | Suggested production boundary |
 | --- | --- | --- | --- |
+| Login | `src/login.js` / `styles/login.css` | Local illustration of the account and verification steps | Keep real credentials and recovery on the identity server under ADR-0003 |
 | AppShell | `src/app.js` / `styles/app.css` | Active section, user presentation, mobile menu | Layout with authenticated route outlet |
 | Button / IconButton | `src/components.js` | Label, visual priority, icon, action | Presentational, callback prop |
 | StatusBadge | `src/components.js` | State or independent flag; icon plus text | Presentational, no fetching |

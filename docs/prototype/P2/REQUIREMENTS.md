@@ -4,7 +4,7 @@ Source of truth: `docs/product/project-brief.md`. “Working” below means loca
 
 | Requirements | Prototype coverage | Limit |
 | --- | --- | --- |
-| ACC-1–3 | Deliberately not simulated with a fake login | No identity server, session or admin UI |
+| ACC-1–3 | Polish account and verification code walkthrough, direct-link return and logout | No identity server, session or admin UI |
 | ACC-4, ACC-7–8, PRH-4 | Persona-scoped customer/visit/action lists, owner guards, private NIP conflict wording | Browser fixtures remain inspectable; production authorization is absent |
 | ACC-5–6, PRH-6 | Manager reassignment, attributed notes/actions and closing; no other-owner visit edits or note edits | No full audit ledger |
 | CUS-1–2 | Required name/country; optional address/tax ID; repeatable annotated contacts and one primary | Voivodeship and county deferred |
