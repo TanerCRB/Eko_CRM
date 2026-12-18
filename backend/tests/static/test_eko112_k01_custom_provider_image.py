@@ -158,7 +158,7 @@ def test_k01_no_versioned_artifact_globs_keycloak_lib_internals() -> None:
     assert offenders == []
     for path in (REPO_ROOT / "identity").rglob("*"):
         if path.is_file():
-            assert "/opt/keycloak/lib" not in path.read_text(encoding="utf-8"), path
+            assert b"/opt/keycloak/lib" not in path.read_bytes(), path
 
 
 def test_k01_compose_uses_custom_image_without_adding_state_or_services(

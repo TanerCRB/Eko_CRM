@@ -1,7 +1,9 @@
 """K-07: the change set and the tracked files. Base: $CHANGESET_BASE, else origin/main."""
 
 import os
+import struct
 import subprocess
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -26,23 +28,48 @@ def merge_base() -> str:
     return git("merge-base", base, "HEAD").strip()
 
 
+# Q-A6 A (EKO-2-03, gate 1 2026-12-17), a declared guard change: an added PNG or JPEG image is
+# read by its bytes, not skipped. Only these magic bytes admit a file that is not UTF-8.
+IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
+
+
+def decode_stored(data: bytes) -> str:
+    """A stored file as text for the line scans. UTF-8 first; a file that is not UTF-8 is
+    accepted only when its magic bytes say PNG or JPEG, and is then read as Latin-1 (one
+    character per byte, nothing dropped), so the same patterns scan its bytes. Any other
+    undecodable file still raises."""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        if data.startswith(IMAGE_MAGIC):
+            return data.decode("latin-1")
+        raise
+
+
 def at_base(path: str) -> str | None:
     result = subprocess.run(
         ["git", "show", f"{merge_base()}:{path}"],
         cwd=REPO_ROOT,
         capture_output=True,
-        text=True,
-        encoding="utf-8",
     )
-    return result.stdout if result.returncode == 0 else None
+    if result.returncode != 0:
+        return None
+    text = decode_stored(result.stdout)
+    if result.stdout.startswith(IMAGE_MAGIC):
+        return text
+    # As the former text-mode read did (universal newlines).
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def in_worktree(path: str) -> str | None:
-    """The file as Git would store it: CRLF from a Windows checkout normalised (`text=auto`)."""
+    """The file as Git would store it: CRLF from a Windows checkout normalised (`text=auto`);
+    an image (see `decode_stored`) is binary to Git and keeps its bytes."""
     file = REPO_ROOT / path
     if not file.is_file():
         return None
-    return file.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    data = file.read_bytes()
+    text = decode_stored(data)
+    return text if data.startswith(IMAGE_MAGIC) else text.replace("\r\n", "\n")
 
 
 def changed_paths() -> list[str]:
@@ -259,3 +286,67 @@ def test_k07_personal_data_check_passes_reserved_domains() -> None:
 def test_k07_no_identity_file_holds_users(repo_files: dict[str, str]) -> None:
     assert rc.identity_users(repo_files) == []
     assert rc.identity_users({"identity/realm.json": '{"realm": "eko", "users": []}'}) != []
+
+
+# Q-A6 A contrasts: the image reader scans bytes and admits nothing else ---------------------
+
+
+def png_with_text_chunk(text: bytes) -> bytes:
+    """A minimal PNG whose tEXt chunk holds `text`, with one byte that is not UTF-8."""
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        crc = zlib.crc32(kind + body) & 0xFFFFFFFF
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
+
+    header = struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)
+    pixels = zlib.compress(b"\x00\xff")
+    return (
+        IMAGE_MAGIC[0]
+        + chunk(b"IHDR", header)
+        + chunk(b"tEXt", b"Comment\x00" + text + b" \xff\xfe")
+        + chunk(b"IDAT", pixels)
+        + chunk(b"IEND", b"")
+    )
+
+
+# Built, never written: a contiguous NIP-shaped value on this line would trip the guard itself.
+PLANTED_NIP = ("12345" + "67890").encode("ascii")
+
+
+def test_k07_qa6_a_nip_planted_in_a_png_text_chunk_is_found() -> None:
+    image = png_with_text_chunk(PLANTED_NIP)
+    try:
+        image.decode("utf-8")
+        raise AssertionError("fixture premise: the PNG must not be UTF-8")
+    except UnicodeDecodeError:
+        pass
+    text = decode_stored(image)
+    assert rc.personal_data({"x.png": text.split("\n")}) == ["x.png: NIP-shaped value"]
+    clean = decode_stored(png_with_text_chunk(b"synthetic"))
+    assert rc.personal_data({"x.png": clean.split("\n")}) == []
+
+
+def test_k07_qa6_a_jpeg_bytes_are_scanned_too() -> None:
+    jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00 " + PLANTED_NIP + b" \xff\xd9"
+    assert rc.personal_data({"x.jpg": decode_stored(jpeg).split("\n")}) == [
+        "x.jpg: NIP-shaped value"
+    ]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"\xff\xfe\x00binary",
+        b"GIF89a\xff\xfe",
+        b"\x89PNG\r\n\x1a\xff",  # a PNG signature cut short
+        b"%PDF-1.7 \xff\xfe",
+    ],
+    ids=["no-magic", "gif", "truncated-png-magic", "pdf"],
+)
+def test_k07_qa6_a_any_other_undecodable_file_still_fails(data: bytes) -> None:
+    with pytest.raises(UnicodeDecodeError):
+        decode_stored(data)
+
+
+def test_k07_qa6_a_utf8_text_is_read_unchanged() -> None:
+    assert decode_stored("zażółć\r\n".encode()) == "zażółć\r\n"
