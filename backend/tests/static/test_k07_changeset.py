@@ -28,22 +28,118 @@ def merge_base() -> str:
     return git("merge-base", base, "HEAD").strip()
 
 
-# Q-A6 A (EKO-2-03, gate 1 2026-12-17), a declared guard change: an added PNG or JPEG image is
-# read by its bytes, not skipped. Only these magic bytes admit a file that is not UTF-8.
+# Q-A6 A (EKO-2-03, gate 1 2026-12-17) as amended by the human on 2026-12-18 (B-01/R-03,
+# Issue #401), a declared guard change. A PNG or JPEG image is admitted only on the two paths
+# that hold images by decision (the login theme and dated evidence); only its text-bearing
+# parts are scanned (PNG tEXt, zTXt and iTXt, deflated ones decompressed; JPEG APPn and COM
+# segments), never its pixel or entropy-coded bytes. A malformed image, an image elsewhere and
+# any other file that is not UTF-8 still fail.
 IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
+IMAGE_PATHS = ("identity/themes/eko-crm/", "docs/evidence/")
+INFLATE_LIMIT = 16 * 1024 * 1024
 
 
-def decode_stored(data: bytes) -> str:
-    """A stored file as text for the line scans. UTF-8 first; a file that is not UTF-8 is
-    accepted only when its magic bytes say PNG or JPEG, and is then read as Latin-1 (one
-    character per byte, nothing dropped), so the same patterns scan its bytes. Any other
-    undecodable file still raises."""
+def inflate(data: bytes) -> bytes:
+    inflater = zlib.decompressobj()
     try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        if data.startswith(IMAGE_MAGIC):
-            return data.decode("latin-1")
-        raise
+        out = inflater.decompress(data, INFLATE_LIMIT)
+    except zlib.error as error:
+        raise ValueError(f"malformed image: {error}") from error
+    if inflater.unconsumed_tail or not inflater.eof:
+        raise ValueError("malformed image: a text chunk does not inflate completely")
+    return out
+
+
+def png_texts(data: bytes) -> list[str]:
+    """The keyword and text of every tEXt, zTXt and iTXt chunk of a well-formed PNG."""
+    texts: list[str] = []
+    index = len(IMAGE_MAGIC[0])
+    kinds: list[bytes] = []
+    while index < len(data):
+        if index + 12 > len(data):
+            raise ValueError("malformed image: truncated PNG chunk")
+        (length,) = struct.unpack(">I", data[index : index + 4])
+        kind = data[index + 4 : index + 8]
+        end = index + 12 + length
+        if end > len(data):
+            raise ValueError("malformed image: PNG chunk longer than the file")
+        body = data[index + 8 : index + 8 + length]
+        (crc,) = struct.unpack(">I", data[end - 4 : end])
+        if zlib.crc32(kind + body) & 0xFFFFFFFF != crc:
+            raise ValueError(f"malformed image: PNG chunk {kind!r} fails its CRC")
+        kinds.append(kind)
+        if kind == b"tEXt":
+            texts.append(body.decode("latin-1"))
+        elif kind == b"zTXt":
+            keyword, _, rest = body.partition(b"\x00")
+            if not rest or rest[0] != 0:
+                raise ValueError("malformed image: zTXt compression method")
+            texts += [keyword.decode("latin-1"), inflate(rest[1:]).decode("latin-1")]
+        elif kind == b"iTXt":
+            keyword, _, rest = body.partition(b"\x00")
+            if len(rest) < 2:
+                raise ValueError("malformed image: short iTXt chunk")
+            flag, rest = rest[0], rest[2:]
+            language, _, rest = rest.partition(b"\x00")
+            translated, _, text = rest.partition(b"\x00")
+            payload = inflate(text) if flag else text
+            texts += [
+                part.decode("utf-8", "replace") for part in (keyword, language, translated, payload)
+            ]
+        index = end
+        if kind == b"IEND":
+            break
+    if not kinds or kinds[0] != b"IHDR" or kinds[-1] != b"IEND" or index != len(data):
+        raise ValueError("malformed image: PNG not IHDR first, IEND last and nothing after")
+    return texts
+
+
+def jpeg_texts(data: bytes) -> list[str]:
+    """The payload of every APPn and COM segment of a well-formed JPEG."""
+    texts: list[str] = []
+    index = 2
+    while True:
+        if index + 2 > len(data) or data[index] != 0xFF:
+            raise ValueError("malformed image: JPEG marker expected")
+        marker = data[index + 1]
+        if marker == 0xFF:
+            index += 1
+            continue
+        if marker == 0xD9:
+            if index + 2 != len(data):
+                raise ValueError("malformed image: bytes after the JPEG end")
+            return texts
+        if 0xD0 <= marker <= 0xD7 or marker == 0x01:
+            index += 2
+            continue
+        if index + 4 > len(data):
+            raise ValueError("malformed image: truncated JPEG segment")
+        (length,) = struct.unpack(">H", data[index + 2 : index + 4])
+        end = index + 2 + length
+        if length < 2 or end > len(data):
+            raise ValueError("malformed image: JPEG segment longer than the file")
+        if 0xE0 <= marker <= 0xEF or marker == 0xFE:
+            texts.append(data[index + 4 : end].decode("latin-1"))
+        index = end
+        if marker == 0xDA:
+            # Entropy-coded data runs to the next marker that is not a stuffed or RST byte.
+            while index < len(data) - 1 and not (
+                data[index] == 0xFF and data[index + 1] not in (0x00, *range(0xD0, 0xD8))
+            ):
+                index += 1
+            if index >= len(data) - 1:
+                raise ValueError("malformed image: JPEG scan without an end")
+
+
+def decode_stored(data: bytes, path: str) -> str:
+    """A stored file as text for the line scans. An image (PNG or JPEG magic) on one of
+    IMAGE_PATHS yields only its text-bearing parts, one per line; everything else must be
+    UTF-8. A malformed image raises ValueError; an image elsewhere and any other file that is
+    not UTF-8 raise UnicodeDecodeError."""
+    if data.startswith(IMAGE_MAGIC) and path.startswith(IMAGE_PATHS):
+        texts = png_texts(data) if data.startswith(IMAGE_MAGIC[0]) else jpeg_texts(data)
+        return "\n".join(texts)
+    return data.decode("utf-8")
 
 
 def at_base(path: str) -> str | None:
@@ -54,7 +150,7 @@ def at_base(path: str) -> str | None:
     )
     if result.returncode != 0:
         return None
-    text = decode_stored(result.stdout)
+    text = decode_stored(result.stdout, path)
     if result.stdout.startswith(IMAGE_MAGIC):
         return text
     # As the former text-mode read did (universal newlines).
@@ -63,12 +159,12 @@ def at_base(path: str) -> str | None:
 
 def in_worktree(path: str) -> str | None:
     """The file as Git would store it: CRLF from a Windows checkout normalised (`text=auto`);
-    an image (see `decode_stored`) is binary to Git and keeps its bytes."""
+    an image (see `decode_stored`) yields its text-bearing parts unchanged."""
     file = REPO_ROOT / path
     if not file.is_file():
         return None
     data = file.read_bytes()
-    text = decode_stored(data)
+    text = decode_stored(data, path)
     return text if data.startswith(IMAGE_MAGIC) else text.replace("\r\n", "\n")
 
 
@@ -288,49 +384,146 @@ def test_k07_no_identity_file_holds_users(repo_files: dict[str, str]) -> None:
     assert rc.identity_users({"identity/realm.json": '{"realm": "eko", "users": []}'}) != []
 
 
-# Q-A6 A contrasts: the image reader scans bytes and admits nothing else ---------------------
+# Q-A6 A as amended (B-01/R-03, human decision on Issue #401, 2026-12-18): an image is
+# admitted only on the two image paths, only its text-bearing parts are scanned, and nothing
+# else that is not UTF-8 is read ---------------------------------------------------------------
+
+THEME_IMAGE = "identity/themes/eko-crm/login/resources/img/x.png"
+EVIDENCE_IMAGE = "docs/evidence/EKO-2-03/x.png"
 
 
-def png_with_text_chunk(text: bytes) -> bytes:
-    """A minimal PNG whose tEXt chunk holds `text`, with one byte that is not UTF-8."""
+def chunk(kind: bytes, body: bytes) -> bytes:
+    crc = zlib.crc32(kind + body) & 0xFFFFFFFF
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
 
-    def chunk(kind: bytes, body: bytes) -> bytes:
-        crc = zlib.crc32(kind + body) & 0xFFFFFFFF
-        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
 
+def png(*extra: bytes, pixels: bytes = b"\x00\xff") -> bytes:
+    """A minimal 1x1 PNG with `extra` chunks before its IDAT."""
     header = struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)
-    pixels = zlib.compress(b"\x00\xff")
     return (
         IMAGE_MAGIC[0]
         + chunk(b"IHDR", header)
-        + chunk(b"tEXt", b"Comment\x00" + text + b" \xff\xfe")
+        + b"".join(extra)
         + chunk(b"IDAT", pixels)
         + chunk(b"IEND", b"")
     )
+
+
+def png_with_text_chunk(text: bytes) -> bytes:
+    """A minimal PNG whose tEXt chunk holds `text`."""
+    return png(chunk(b"tEXt", b"Comment\x00" + text + b" \xff\xfe"))
+
+
+def jpeg(*segments: bytes, entropy: bytes = b"\x12\x34") -> bytes:
+    """A minimal JPEG: SOI, `segments`, one SOS with entropy data, EOI."""
+
+    def segment(marker: int, body: bytes) -> bytes:
+        return bytes([0xFF, marker]) + struct.pack(">H", len(body) + 2) + body
+
+    sos = segment(0xDA, b"\x01\x01\x00\x00\x3f\x00")
+    return b"\xff\xd8" + b"".join(segments) + sos + entropy + b"\xff\xd9"
+
+
+def jpeg_segment(marker: int, body: bytes) -> bytes:
+    return bytes([0xFF, marker]) + struct.pack(">H", len(body) + 2) + body
+
+
+def scan(path: str, data: bytes) -> list[str]:
+    return rc.personal_data({path: decode_stored(data, path).split("\n")})
 
 
 # Built, never written: a contiguous NIP-shaped value on this line would trip the guard itself.
 PLANTED_NIP = ("12345" + "67890").encode("ascii")
 
 
-def test_k07_qa6_a_nip_planted_in_a_png_text_chunk_is_found() -> None:
+@pytest.mark.parametrize("path", [THEME_IMAGE, EVIDENCE_IMAGE])
+def test_k07_qa6_a_nip_planted_in_a_png_text_chunk_is_found(path: str) -> None:
     image = png_with_text_chunk(PLANTED_NIP)
-    try:
+    with pytest.raises(UnicodeDecodeError):
         image.decode("utf-8")
-        raise AssertionError("fixture premise: the PNG must not be UTF-8")
-    except UnicodeDecodeError:
-        pass
-    text = decode_stored(image)
-    assert rc.personal_data({"x.png": text.split("\n")}) == ["x.png: NIP-shaped value"]
-    clean = decode_stored(png_with_text_chunk(b"synthetic"))
-    assert rc.personal_data({"x.png": clean.split("\n")}) == []
+    assert scan(path, image) == [f"{path}: NIP-shaped value"]
+    assert scan(path, png_with_text_chunk(b"synthetic")) == []
 
 
-def test_k07_qa6_a_jpeg_bytes_are_scanned_too() -> None:
-    jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00 " + PLANTED_NIP + b" \xff\xd9"
-    assert rc.personal_data({"x.jpg": decode_stored(jpeg).split("\n")}) == [
-        "x.jpg: NIP-shaped value"
+def test_k07_qa6_a_nip_in_a_ztxt_chunk_is_found() -> None:
+    body = b"Comment\x00\x00" + zlib.compress(b"kontakt " + PLANTED_NIP)
+    assert PLANTED_NIP not in png(chunk(b"zTXt", body)), "premise: the value is deflated"
+    assert scan(EVIDENCE_IMAGE, png(chunk(b"zTXt", body))) == [
+        f"{EVIDENCE_IMAGE}: NIP-shaped value"
     ]
+
+
+@pytest.mark.parametrize("compressed", [False, True], ids=["plain", "deflated"])
+def test_k07_qa6_a_nip_in_an_itxt_chunk_is_found(compressed: bool) -> None:
+    text = b"kontakt " + PLANTED_NIP
+    payload = zlib.compress(text) if compressed else text
+    body = b"Comment\x00" + bytes([int(compressed), 0]) + b"pl\x00Komentarz\x00" + payload
+    assert scan(THEME_IMAGE, png(chunk(b"iTXt", body))) == [f"{THEME_IMAGE}: NIP-shaped value"]
+
+
+@pytest.mark.parametrize("marker", [0xE1, 0xEF, 0xFE], ids=["app1", "app15", "com"])
+def test_k07_qa6_a_nip_in_jpeg_metadata_is_found(marker: int) -> None:
+    image = jpeg(jpeg_segment(marker, b"Exif\x00 " + PLANTED_NIP))
+    path = "docs/evidence/EKO-2-03/x.jpg"
+    assert scan(path, image) == [f"{path}: NIP-shaped value"]
+    assert scan(path, jpeg(jpeg_segment(marker, b"synthetic"))) == []
+
+
+# Entropy-coded bytes that read as an e-mail address outside the reserved domains: the R-03
+# false positive of the former raw-byte scan.
+# Built, never written whole: the joined value on one line would trip the guard itself.
+ENTROPY = b"\x8f\x02%d" + b"@" + b"5.kCd\x91\x00"
+
+
+def test_k07_qa6_a_pixel_and_entropy_bytes_are_not_scanned() -> None:
+    raw_png = png(pixels=ENTROPY)
+    assert rc.personal_data({"x.png": [raw_png.decode("latin-1")]}) != [], (
+        "premise: the same bytes scanned raw are a false hit"
+    )
+    assert scan(EVIDENCE_IMAGE, raw_png) == []
+    raw_jpeg = jpeg(entropy=ENTROPY.replace(b"\xff", b""))
+    assert rc.personal_data({"x.jpg": [raw_jpeg.decode("latin-1")]}) != []
+    assert scan("docs/evidence/EKO-2-03/x.jpg", raw_jpeg) == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docs/prototype/P2/screenshots/x.png",
+        "backend/tests/fixtures/x.png",
+        "identity/themes/other/x.png",
+        "identity/x.png",
+        "frontend/public/x.png",
+        "docs/evidenceX/x.png",
+    ],
+)
+def test_k07_qa6_a_an_image_outside_the_two_paths_still_fails(path: str) -> None:
+    with pytest.raises(UnicodeDecodeError):
+        decode_stored(png_with_text_chunk(b"synthetic"), path)
+    with pytest.raises(UnicodeDecodeError):
+        decode_stored(jpeg(), path)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        png()[:-4] + b"\x00\x00\x00\x00",  # IEND with a wrong CRC
+        png() + b"trailing",  # bytes after IEND
+        png()[:-12],  # no IEND
+        IMAGE_MAGIC[0] + b"\x00\x00\xff\xffIHDR",  # a chunk longer than the file
+        png(chunk(b"zTXt", b"Comment\x00\x00not deflated")),
+        jpeg()[:-2],  # no EOI
+        jpeg() + b"trailing",
+        b"\xff\xd8\xff\xe1\x00\x40short",  # a segment longer than the file
+    ],
+    ids=[
+        "png-bad-crc", "png-trailing", "png-no-iend", "png-overlong-chunk", "png-bad-ztxt",
+        "jpeg-no-eoi", "jpeg-trailing", "jpeg-overlong-segment",
+    ],
+)  # fmt: skip
+def test_k07_qa6_a_a_malformed_image_still_fails(data: bytes) -> None:
+    with pytest.raises(ValueError):
+        decode_stored(data, EVIDENCE_IMAGE)
 
 
 @pytest.mark.parametrize(
@@ -344,9 +537,26 @@ def test_k07_qa6_a_jpeg_bytes_are_scanned_too() -> None:
     ids=["no-magic", "gif", "truncated-png-magic", "pdf"],
 )
 def test_k07_qa6_a_any_other_undecodable_file_still_fails(data: bytes) -> None:
-    with pytest.raises(UnicodeDecodeError):
-        decode_stored(data)
+    for path in (EVIDENCE_IMAGE, "x.bin"):
+        with pytest.raises(UnicodeDecodeError):
+            decode_stored(data, path)
 
 
 def test_k07_qa6_a_utf8_text_is_read_unchanged() -> None:
-    assert decode_stored("zażółć\r\n".encode()) == "zażółć\r\n"
+    for path in ("x.txt", EVIDENCE_IMAGE):
+        assert decode_stored("zażółć\r\n".encode(), path) == "zażółć\r\n"
+
+
+def test_k07_qa6_a_the_committed_images_yield_only_their_text_chunks() -> None:
+    """Live premise: every committed theme and evidence image is admitted and well-formed;
+    the renderer and the screenshots keep no text chunk, so nothing is scanned from them."""
+    images = sorted(
+        path
+        for prefix in ("identity/themes/eko-crm", "docs/evidence")
+        for path in (REPO_ROOT / prefix).rglob("*")
+        if path.suffix.lower() in (".png", ".jpg", ".jpeg")
+    )
+    assert images
+    for path in images:
+        relative = path.relative_to(REPO_ROOT).as_posix()
+        assert decode_stored(path.read_bytes(), relative) == "", relative

@@ -58,7 +58,7 @@ version in that image.
   `.pf-v5-c-login__main-footer`, `.pf-v5-c-form__label`, `.pf-v5-c-form__label-text`,
   `.pf-v5-c-form-control`, `#username`, `#password`, `.pf-v5-c-input-group`,
   `.pf-v5-c-input-group__item`, `.pf-m-fill`, `.pf-v5-c-button`, `.pf-m-control`,
-  `.pf-m-primary`, `.pf-v5-c-alert`
+  `.pf-m-primary`, `.pf-v5-c-alert`, `.pf-v5-c-form`, `.kc-qr-code`
 - Parent compared: `theme/keycloak.v2/login` and `theme/base/login` in
   `lib/lib/main/org.keycloak.keycloak-themes-26.8.1.jar`, and PatternFly v5 in
   `org.keycloak.keycloak-themes-vendor-26.8.1.jar`
@@ -101,7 +101,21 @@ version in that image.
 - Dark scheme (G-6/Q-A5 A): the parent turns PatternFly dark with `.pf-v5-theme-dark` on
   `<html>` (`:where()` rules, zero specificity); the stylesheet sets every global value of
   that dark block back to PatternFly's light definition on `:root:root` and sets
-  `color-scheme: light`. No dark-mode hook is named.
+  `color-scheme: light`. PatternFly's component dark blocks
+  (`:where(.pf-v5-theme-dark) .pf-v5-c-alert`, `.pf-v5-c-button`, `.pf-v5-c-form-control`,
+  `.pf-v5-c-input-group`, `.pf-v5-c-form`, `.pf-v5-c-login`) also redefine component values
+  (the warning alert's title colour and every inline alert background); for each of them the
+  stylesheet restores PatternFly's light definition one class more specific
+  (`.pf-v5-c-login <component>`, `.login-pf .pf-v5-c-login`), and keeps the QR code's light
+  frame that keycloak.v2's `styles.css` drops under `prefers-color-scheme: dark`
+  (`.kc-qr-code img`). No dark-mode hook is named. The component dark blocks not reset
+  (helper-text and clipboard-copy success colours, page, table and other components) do not
+  render on the realm's pages as walked.
+- In-field controls: every field whose input group holds a control item (the reveal button
+  on `#password`, `#password-new`, `#password-confirm`; the restart button beside
+  `#kc-attempted-username`) reserves the control's width on `.pf-v5-c-form-control`, so the
+  typed text and PatternFly's status icon stay clear of the control (selector
+  `.pf-v5-c-input-group:has(> .pf-v5-c-input-group__item:not(.pf-m-fill))`).
 - Images: rendered by `uv run --project backend python scripts/render-login-images.py`
   (the repository-authenticated Chromium of `backend/tests/support/chromium.py`, device
   scale 2, transparent background, only the IHDR, IDAT and IEND chunks kept). Sources are

@@ -54,12 +54,13 @@ def change_set_findings(paths: list[str]) -> list[str]:
     return found
 
 
-def is_eko203_change_set() -> bool:
-    return t3.TASK_ENTRY not in t3.normalised(at_base("identity/theme-review.md") or "")
+def is_eko203_change_set(base_record: str | None) -> bool:
+    """Open while the base's review record has no EKO-2-03 entry (inert once merged)."""
+    return t3.change_set_open(base_record)
 
 
 def test_k05_change_set_leaves_realm_image_and_bootstrap_untouched() -> None:
-    if not is_eko203_change_set():
+    if not is_eko203_change_set(at_base("identity/theme-review.md")):
         return
     paths = changed_paths()
     assert "identity/theme-review.md" in paths, "premise: this is the EKO-2-03 change set"
@@ -100,10 +101,13 @@ def test_k05_a_path_outside_the_change_set_is_named(path: str) -> None:
 
 
 def test_k05_the_live_check_is_inert_once_the_entry_is_in_the_base() -> None:
-    # Pure premise of `is_eko203_change_set`, independent of the live base.
-    merged = "# record\n\n" + t3.TASK_ENTRY + "\n"
-    assert t3.TASK_ENTRY in t3.normalised(merged)
-    assert t3.TASK_ENTRY not in t3.normalised("# record\n\n" + t3.LAST_ACCEPTED_ENTRY + "\n")
+    """`is_eko203_change_set` on both bases, from literal records (never the live base)."""
+    pre_merge = "# record\n\n" + t3.LAST_ACCEPTED_ENTRY + "\n"
+    post_merge = pre_merge + "\n" + t3.TASK_ENTRY + "\n"
+    assert is_eko203_change_set(pre_merge)
+    assert is_eko203_change_set(None)  # no record at the base at all
+    assert not is_eko203_change_set(post_merge)
+    assert not is_eko203_change_set(post_merge.replace("\n", "\r\n"))
 
 
 # Demo values -------------------------------------------------------------------------------

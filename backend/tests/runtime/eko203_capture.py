@@ -238,6 +238,66 @@ def lead(seen: dict[str, Any]) -> str | None:
     return css_string(seen["lead"]["content"]) if seen["lead"] else None
 
 
+DARK_CLASS = "pf-v5-theme-dark"
+
+
+def dark_and_light(page: Page) -> tuple[list[str], list[str]]:
+    """R-01 (G-6 A): the page's painted palette under the light scheme and, on the same page
+    and flow state, under a dark operating-system scheme (the parent's own script switches
+    `<html>` to PatternFly's dark class); the light scheme is restored afterwards."""
+    light: list[str] = observe(page)["palette"]
+    page.emulate_media(color_scheme="dark")
+    page.wait_for_function(f"document.documentElement.classList.contains('{DARK_CLASS}')")
+    dark: list[str] = observe(page)["palette"]
+    page.emulate_media(color_scheme="light")
+    page.wait_for_function(f"!document.documentElement.classList.contains('{DARK_CLASS}')")
+    return light, dark
+
+
+CLEARANCE = """
+(id) => {
+  const input = document.getElementById(id);
+  if (!input) return null;
+  const group = input.closest('.pf-v5-c-input-group');
+  const r = input.getBoundingClientRect();
+  const s = getComputedStyle(input);
+  const textRight = r.right - parseFloat(s.paddingRight) - parseFloat(s.borderRightWidth);
+  const rect = (e) => {
+    const b = e.getBoundingClientRect();
+    return {left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width};
+  };
+  const controls = group
+    ? [...group.querySelectorAll('.pf-v5-c-input-group__item:not(.pf-m-fill) button')]
+        .filter((e) => e.getBoundingClientRect().width > 0).map(rect)
+    : [];
+  const field = input.closest('.pf-v5-c-form-control');
+  const utilities = field
+    ? [...field.querySelectorAll('.pf-v5-c-form-control__utilities')]
+        .filter((e) => e.getBoundingClientRect().width > 0).map(rect)
+    : [];
+  return {textRight: textRight, controls: controls, utilities: utilities};
+}
+"""
+
+
+def clearance_findings(state: str, page: Page, input_id: str) -> list[str]:
+    """R-04: the input's text area and the field's status icon end before the in-field
+    control (reveal or restart button) of the same input group begins."""
+    seen: dict[str, Any] | None = page.evaluate(CLEARANCE, input_id)
+    if seen is None:
+        return [f"{state}: no #{input_id}"]
+    if not seen["controls"]:
+        return [f"{state}: #{input_id} has no in-field control"]
+    problems: list[str] = []
+    for control in seen["controls"]:
+        if seen["textRight"] > control["left"] + 0.5:
+            problems.append(f"{state}: #{input_id} text runs under its control")
+        for icon in seen["utilities"]:
+            if icon["right"] > control["left"] + 0.5 and icon["left"] < control["right"]:
+                problems.append(f"{state}: #{input_id} status icon under its control")
+    return problems
+
+
 @dataclass
 class MaskedCapture:
     """Screenshots at both widths; refuses any page that shows an unmasked secret."""

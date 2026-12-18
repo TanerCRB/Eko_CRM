@@ -15,6 +15,7 @@ from collections.abc import Callable
 
 import pytest
 
+from tests.static.test_k07_changeset import at_base
 from tests.support import eko203_theme as t3
 from tests.support import theme_checks as tc
 
@@ -151,8 +152,59 @@ def test_k01_a_planted_otp_template_is_named(theme: Files, template: str) -> Non
 
 
 def test_k01_review_record_is_append_only_with_exactly_one_new_entry(record: str) -> None:
-    assert t3.append_only_findings(record) == []
-    assert tc.latest_review_entry(record).version == "26.8.1"
+    """While this change set is open (its entry is not in the base), the record gains exactly
+    the one EKO-2-03 entry; once merged, later review entries may follow it (R-02), while the
+    text up to the 2026-11-13 entry and the order stay guarded."""
+    merged = not t3.change_set_open(at_base("identity/theme-review.md"))
+    assert t3.append_only_findings(record, merged=merged) == []
+    if not merged:
+        assert tc.latest_review_entry(record).version == "26.8.1"
+
+
+def synthetic_entry(heading: str) -> str:
+    return f"\n{heading}\n\n- Overridden templates: none.\n"
+
+
+@pytest.fixture
+def accepted_prefix(record: str) -> str:
+    prefix, _ = t3.split_after_accepted(record)
+    return prefix
+
+
+def test_k01_append_only_on_the_pre_merge_base(accepted_prefix: str) -> None:
+    """Base without the EKO-2-03 entry (the change set open): exactly one new entry."""
+    base = accepted_prefix
+    assert t3.change_set_open(base)
+    merged = not t3.change_set_open(base)
+    one = accepted_prefix + synthetic_entry(t3.TASK_ENTRY)
+    assert t3.append_only_findings(one, merged=merged) == []
+    later = one + synthetic_entry("## 2027-03-01 — reviewed against Keycloak 26.9.0")
+    assert t3.append_only_findings(later, merged=merged) != []
+    assert t3.append_only_findings(accepted_prefix, merged=merged) != []
+
+
+def test_k01_append_only_on_the_post_merge_base(accepted_prefix: str) -> None:
+    """Base holding the EKO-2-03 entry (merged): a later upgrade entry is allowed; dropping
+    or replacing the EKO-2-03 entry, or editing the accepted text, still fails."""
+    base = accepted_prefix + synthetic_entry(t3.TASK_ENTRY)
+    assert not t3.change_set_open(base)
+    merged = not t3.change_set_open(base)
+    later = base + synthetic_entry("## 2027-03-01 — reviewed against Keycloak 26.9.0")
+    assert t3.append_only_findings(base, merged=merged) == []
+    assert t3.append_only_findings(later, merged=merged) == []
+    dropped = accepted_prefix + synthetic_entry("## 2027-03-01 — reviewed against Keycloak 26.9.0")
+    assert t3.append_only_findings(dropped, merged=merged) != []
+    edited = later.replace("Login theme review record", "Login theme record", 1)
+    assert edited != later
+    assert "identity/theme-review.md: text up to the 2026-11-13 entry changed" in (
+        t3.append_only_findings(edited, merged=merged)
+    )
+
+
+def test_k01_change_set_open_reads_only_the_entry_heading() -> None:
+    assert t3.change_set_open(None)
+    assert t3.change_set_open("# record\n\n" + t3.LAST_ACCEPTED_ENTRY + "\n")
+    assert not t3.change_set_open("# record\r\n\r\n" + t3.TASK_ENTRY + "\r\n")
 
 
 def fold_into_accepted_entry(record: str) -> str:
@@ -170,14 +222,15 @@ def test_k01_keys_folded_into_the_accepted_entry_pass_c31_shape_but_fail_append_
     theme: Files, record: str
 ) -> None:
     folded = fold_into_accepted_entry(record)
-    found = t3.append_only_findings(folded)
+    found = t3.append_only_findings(folded, merged=False)
     assert "identity/theme-review.md: text up to the 2026-11-13 entry changed" in found
     assert any("entries after 2026-11-13 are []" in item for item in found), found
 
 
 def test_k01_a_second_appended_entry_fails(record: str) -> None:
     doubled = t3.normalised(record) + "\n## 2026-12-18 — reviewed against Keycloak 26.8.1\n"
-    assert any("entries after 2026-11-13" in item for item in t3.append_only_findings(doubled))
+    found = t3.append_only_findings(doubled, merged=False)
+    assert any("entries after 2026-11-13" in item for item in found)
 
 
 # ADR-0003-C58: generated text and hooks -------------------------------------------------------

@@ -196,6 +196,8 @@ class Walk:
     aria_header: str = ""
     hooks_missing: list[str] = field(default_factory=list)
     screenshots: list[Path] = field(default_factory=list)
+    schemes: dict[str, tuple[list[str], list[str]]] = field(default_factory=dict)
+    clearance: dict[str, list[str]] = field(default_factory=dict)
     unmasked: Path | None = None
     unmasked_refused: str = ""
     empty_mask_refused: str = ""
@@ -326,6 +328,7 @@ def walk_pages(
     page.click("#kc-login")
     wait(page)
     take("login-error", page)
+    result.schemes["login-error"] = cap.dark_and_light(page)
     at_width(page, 390)
     page.fill("#username", "eko203-" + "x" * 240)
     result.long_username = cap.observe(page)
@@ -342,6 +345,7 @@ def walk_pages(
     page.click("#kc-login")
     wait(page)
     take("lockout", page)
+    result.schemes["lockout"] = cap.dark_and_light(page)
     at_width(page, 390)
     result.lockout_narrow = cap.observe(page)
     error = page.locator(".kc-feedback-text").first
@@ -361,6 +365,7 @@ def walk_pages(
     raw = page.locator("#totpSecret").input_value()
     result.run_secrets.append(raw)
     take("mfa-enrolment", page)
+    result.schemes["mfa-enrolment"] = cap.dark_and_light(page)
     try:
         cap.MaskedCapture(scratch).shoot("refused", page)
     except AssertionError as refused:
@@ -379,7 +384,26 @@ def walk_pages(
     page.fill("#userLabel", "eko203-required-device")
     submit(page)
     take("required-password", page)
+    result.schemes["required-password"] = cap.dark_and_light(page)
     capture.shoot("required-password", page)
+    # R-04: a long revealed password at 390 px stays clear of the reveal control, and so does
+    # the status icon of a refused confirmation.
+    at_width(page, 390)
+    long_password = "synthetic-" + secrets.token_urlsafe(30)
+    result.run_secrets.append(long_password)
+    for field_id in ("password-new", "password-confirm"):
+        page.fill(f"#{field_id}", long_password)
+        page.locator(f"#{field_id}-show-password").click()
+        result.clearance[f"required-password {field_id}"] = cap.clearance_findings(
+            "required-password", page, field_id
+        )
+    page.fill("#password-confirm", long_password + "-mismatch")
+    submit(page)
+    at_width(page, 390)
+    result.clearance["required-password mismatch"] = cap.clearance_findings(
+        "required-password-mismatch", page, "password-confirm"
+    )
+    at_width(page, 1280)
     page.fill("#password-new", updated)
     page.fill("#password-confirm", updated)
     submit(page)
@@ -395,11 +419,17 @@ def walk_pages(
     wait(page)
     take("mfa-code", page)
     capture.shoot("mfa-code", page)
+    at_width(page, 390)
+    result.clearance["mfa-code kc-attempted-username"] = cap.clearance_findings(
+        "mfa-code", page, "kc-attempted-username"
+    )
+    at_width(page, 1280)
     valid = {totp.totp(totp.keycloak_key(raw), item) for item in range(step - 2, step + 4)}
     wrong = next(code for code in ("000000", "111111", "222222") if code not in valid)
     page.fill("#otp", wrong)
     submit(page)
     take("mfa-code-error", page)
+    result.schemes["mfa-code-error"] = cap.dark_and_light(page)
     next_step = max(totp.time_step(), step + 1)
     while totp.time_step() < next_step:
         time.sleep(1)
@@ -860,3 +890,39 @@ def test_qa_k03_dark_scheme_paints_every_element_as_the_light_run(walk: Walk) ->
     assert len(light) == len(dark) and len(light) > 20, (len(light), len(dark))
     differing = [(a, b) for a, b in zip(light, dark, strict=True) if a != b]
     assert differing == [], differing[:5]
+
+
+# Fix round 1 -------------------------------------------------------------------------------
+
+
+ALERT_STATES = ("login-error", "lockout", "mfa-enrolment", "required-password", "mfa-code-error")
+
+
+def test_r01_dark_scheme_paints_the_alert_bearing_states_as_the_light_run(walk: Walk) -> None:
+    """R-01 (G-6 A): on every state that shows a Keycloak message, the dark operating-system
+    scheme paints every element as the light scheme does, the alerts included."""
+    assert sorted(walk.schemes) == sorted(ALERT_STATES)
+    differing: dict[str, list[tuple[str, str]]] = {}
+    for state, (light, dark) in walk.schemes.items():
+        assert len(light) == len(dark) and len(light) > 20, (state, len(light), len(dark))
+        pairs = [(a, b) for a, b in zip(light, dark, strict=True) if a != b]
+        if pairs:
+            differing[state] = pairs[:3]
+    assert differing == {}
+    # Premise: the states with a warning or danger alert were really walked.
+    assert "pf-v5-c-alert" in walk.documents["mfa-enrolment"]
+    assert "pf-v5-c-alert" in walk.documents["required-password"]
+
+
+def test_r04_in_field_controls_never_cover_the_input_text(walk: Walk) -> None:
+    """R-04: every input with an in-field control keeps its text, and its status icon, clear
+    of the control at 390 px (a long revealed password; a refused confirmation)."""
+    assert sorted(walk.clearance) == sorted(
+        [
+            "required-password password-new",
+            "required-password password-confirm",
+            "required-password mismatch",
+            "mfa-code kc-attempted-username",
+        ]
+    )
+    assert {key: found for key, found in walk.clearance.items() if found} == {}

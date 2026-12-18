@@ -200,15 +200,29 @@ def split_after_accepted(record_text: str) -> tuple[str, list[str]]:
     return prefix, [lines[i] for i in later]
 
 
-def append_only_findings(record_text: str) -> list[str]:
+def change_set_open(base_record_text: str | None) -> bool:
+    """True while the EKO-2-03 review entry is not yet in the base's record (the change set is
+    still open); once merged, the change-set-bound half of the append-only check is inert."""
+    return TASK_ENTRY not in normalised(base_record_text or "").split("\n")
+
+
+def append_only_findings(record_text: str, *, merged: bool) -> list[str]:
+    """The text up to the end of the 2026-11-13 entry is unchanged (always). While the change
+    set is open, exactly the EKO-2-03 entry follows it; once merged, it is the first entry after
+    it and later review entries (C31: every base or theme change) may follow (R-02)."""
     prefix, appended = split_after_accepted(record_text)
     problems: list[str] = []
     if hashlib.sha256(prefix.encode("utf-8")).hexdigest() != ACCEPTED_PREFIX_SHA256:
         problems.append("identity/theme-review.md: text up to the 2026-11-13 entry changed")
-    if appended != [TASK_ENTRY]:
+    if not merged and appended != [TASK_ENTRY]:
         problems.append(
             f"identity/theme-review.md: entries after 2026-11-13 are {appended}, "
             f"expected exactly [{TASK_ENTRY!r}]"
+        )
+    if merged and appended[:1] != [TASK_ENTRY]:
+        problems.append(
+            f"identity/theme-review.md: entries after 2026-11-13 are {appended}, "
+            f"expected {TASK_ENTRY!r} first"
         )
     return problems
 
