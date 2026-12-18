@@ -63,7 +63,28 @@ OBSERVE = """
     const s = getComputedStyle(e);
     return Object.fromEntries(names.map((n) => [n, s.getPropertyValue(n)]));
   };
+  // QA (EKO-2-03): every string a stylesheet generates anywhere on the page, so a heading, a
+  // lead or a reset text delivered by CSS on any element is seen (markup text is not enough).
+  const generated = [];
+  for (const e of document.querySelectorAll('body, body *')) {
+    for (const which of ['::before', '::after']) {
+      const c = getComputedStyle(e, which).content;
+      if (c && c.startsWith('"') && !c.startsWith('""')) generated.push(c);
+    }
+  }
+  // QA (EKO-2-03, K-03 G-6 A): the painted colours of every rendered element, so a dark value
+  // reaching any element (not only the dozen the `colours` map samples) differs from light.
+  const palette = [];
+  for (const e of document.querySelectorAll('body, body *')) {
+    const r = e.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    const s = getComputedStyle(e);
+    palette.push([e.tagName, e.id, s.color, s.backgroundColor, s.borderTopColor,
+                  s.borderBottomColor, s.outlineColor, s.fill].join('|'));
+  }
   return {
+    palette: palette,
+    generated: generated,
     pageId: document.body.dataset.pageId,
     viewport: window.innerWidth,
     scrollWidth: document.documentElement.scrollWidth,
@@ -206,6 +227,11 @@ def heading_findings(state: str, seen: dict[str, Any], expected: str) -> list[st
         if css_string(seen[side]["content"]) is not None:
             problems.append(f"{state}: the heading carries generated text")
     return problems
+
+
+def generated_texts(seen: dict[str, Any]) -> list[str]:
+    """QA: the first string of every generated `content` on the page, NFC."""
+    return [text for text in (css_string(c) for c in seen["generated"]) if text]
 
 
 def lead(seen: dict[str, Any]) -> str | None:
