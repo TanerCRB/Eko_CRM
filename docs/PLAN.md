@@ -698,7 +698,7 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   with `net::ERR_NETWORK_CHANGED`, a pre-existing flake outside this change (#192); the human merged
   with that classification. Follow-ups: #187 (the `eko-backend` client's full role scope), #192.
 
-- [ ] **EKO-2-03** — Make the Keycloak login page match the P2 sign-in screen (#401).
+- [x] **EKO-2-03** — Make the Keycloak login page match the P2 sign-in screen (#401).
   *Done when:* the `eko-crm` login theme renders the P2 sign-in layout (two panels at desktop
   width, a top band on mobile; "Witaj ponownie", the lead and the claim verbatim; the leaf mark and
   landscape as PNG; fields with icons; the full-width "Zaloguj się" button), within the ADR-0003
@@ -707,6 +707,60 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   **Out of scope (explicit):** the P2 demo-only parts; "Nie pamiętam hasła" (reset disabled);
   other themes and the master realm; flows and MFA policy; pixel-identical fonts.
   Req: ACC-1. After: EKO-2-01.
+  **Done 2026-12-19:** merged in [PR #402](https://github.com/TanerCRB/Eko_CRM/pull/402) as
+  `f370bfd9815d2497fb242c2dfa7abd1ae1bec958` by the human on 2026-12-19; verified at
+  `ed58a90bc22146d55605d8667afa6064247cc7de` (the QA checkpoint of fix round 1; the PR head
+  `5923e3477b5f0ea0f5f2a18d4a14008fca2d8f09` differs from it only by four cost-register rows).
+  The `eko-crm` login theme now carries the P2 sign-in look from passive content only, with no
+  template overridden: `identity/themes/eko-crm/login/resources/css/eko-crm.css` builds the
+  two-panel frame at desktop width and the top band at phone width on the parent `keycloak.v2`
+  pages, scoped per page by `data-page-id`; five PNG images under `resources/img/` are rasterised
+  from the P2 SVGs by `scripts/render-login-images.py`; the message file overrides
+  `loginAccountTitle` ("Witaj ponownie"), `doLogIn` ("Zaloguj się", so the OTP code page reads it
+  too, Q-A3 A) and the header and OTP keys listed in the review entry; the claim, the lead and the
+  wordmark are stylesheet text; the parent's "Eko_CRM" header text stays in the markup, visually
+  hidden (G-8 A); the frame keeps the light P2 colours under a dark operating-system scheme
+  (G-6 A). The review entry of 2026-12-17 in `identity/theme-review.md` lists the overridden keys,
+  the generated text and the parent hooks. Gate 1: C-1..C-5 (Product Owner) and C-6 on #401 (every
+  recommendation A, including Q-A6 A, the change-set reader admitting PNG and JPEG under
+  `identity/themes/eko-crm/` and `docs/evidence/` and scanning their text-bearing parts, and Q-A2 A,
+  the ADR-0003 addendum of 2026-12-17 with ADR-0003-C58). The criteria are held by
+  `backend/tests/static/test_eko203_k01_theme_content.py`, `test_eko203_k05_change_set.py`,
+  `test_eko203_k06_evidence_images.py`, QA's `test_eko203_qa_guards.py`, the amended
+  `test_k07_changeset.py` and `test_eko112_k01_custom_provider_image.py` (its `identity/` scan now
+  reads bytes, so it also covers the PNG files), and the runtime walk
+  `backend/tests/runtime/test_eko203_sign_in_look.py` against the custom Keycloak 26.8.1 image;
+  the dated evidence is `docs/evidence/EKO-2-03/` (run R3 on 2026-12-18, image ID
+  `sha256:0a7c1234405c01b0297137d3f81363ef87b45b0980229fa1d213d4839f9982a2`, ten screenshots at 1280
+  and 390 px). QA's mutations are listed in the capability register's mutation table: every one is
+  killed except N01c–N01f, the button, form-control, input-group and login-main component dark
+  resets, each redundant because the theme's own P2 rules paint those properties directly; M09,
+  M13b, M15, M16 and M18 survived the developer's tests first and are killed by QA's added tests.
+  Verdicts: round 0 at `c7c7a83` (QA at `d92160a`): QA PROOF HOLDS (undecidable K-07), Invariant
+  Guardian PASS (undecidable K-07), Reviewer STOP (R-01 Medium: PatternFly component colours under
+  a dark scheme on the alert-bearing states; R-02, R-03, R-04 Low), Security Auditor PASS WITH
+  RESERVATIONS (B-01 Medium: the image admission blind to pixels and deflated chunks, decided by
+  the human as option A); fix round 1 at `ed58a90`: QA PROOF HOLDS, Invariant Guardian PASS,
+  Reviewer PASS with one new Low finding (R-01, a premise test stricter than the decision) and
+  Security Auditor PASS with one new Low finding (B-01, the guard's exact extent), each undecidable
+  K-07. CI: all nine required checks passed at the head, both runtime jobs included. Gate 2: K-07
+  accepted by the human on 2026-12-19 (the screenshots reproduce the P2 sign-in look at both
+  widths, apart from the excluded demo parts); assumptions A-01..A-04 accepted and amended into
+  the criteria on #401 (scope lock `d58a09f221bb44eafc599fce33cfef5902c83b34`); recorded
+  exceptions EKO-2-03/B-01 and EKO-2-03/R-01 (exception register); the human decided to remove
+  the resets behind N01c–N01f rather than keep them under an exception, and the PR was merged
+  before that removal was made, so it is carried by
+  [#403](https://github.com/TanerCRB/Eko_CRM/issues/403). Follow-ups:
+  [#403](https://github.com/TanerCRB/Eko_CRM/issues/403) (the four redundant resets) and
+  [#404](https://github.com/TanerCRB/Eko_CRM/issues/404) (the stale comment at
+  `identity/Dockerfile:25`, "theme content is messages and CSS only", noted by the Invariant
+  Guardian). Not proven: production behaviour (local Windows runs and CI only); byte-identical
+  PNG regeneration on Linux; rendering with other hosts' fonts; pixels and non-text image bytes
+  are not scanned by the personal-data guard (Exception EKO-2-03/B-01, with the human's review of
+  the screenshots as the control). Mutation patches: [round 0, Base
+  `d92160a`](https://github.com/TanerCRB/Eko_CRM/pull/402#issuecomment-7855682204) (PR comment);
+  fix round 1, Base `ed58a90`, in the [PR #402](https://github.com/TanerCRB/Eko_CRM/pull/402)
+  description.
 
 ## EKO-3 — Customers
 
