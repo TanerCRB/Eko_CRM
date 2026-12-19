@@ -2212,3 +2212,79 @@ as corrected above.
 | Control | Acceptance criterion |
 |---|---|
 | ADR-0003-C57 | Static and runtime: the two decision routes and the prompt read use the access-first route class and require `rep`; with Awaiting-decision visits of reps A and B stored, one of A on a customer reassigned to B after the visit ended, and a caller M holding `rep` and `manager` with one of its own: the prompt read answers each caller exactly its own Awaiting-decision, not cancelled visits that its decision could write, in start order then identifier, so M's answer holds only M's visit, and A's answer omits the visit of the reassigned customer; M's decisions on A's visit answer 403 `{"detail":"not permitted"}`, rep B's answer equals that for a visit identifier that exists nowhere, `manager`-only, administrator-only and role-less callers get 403 and a request without a session 401, each with every table byte-equal; a request value naming a subject, an owner or a state changes no answer; removing the owner condition from the prompt read's statement, replacing it with the visibility scope, or removing the Awaiting-decision condition from a decision's writing statement fails a test. |
+
+### 2026-12-17 — The P2 sign-in look of the login theme; wording carried by the stylesheet; the Eko_CRM name behind the P2 wordmark; the parent page structure under review
+
+**Status:** Accepted 2026-12-17 (gate 1 of EKO-2-03, Issue #401). Built and merged in
+[PR #402](https://github.com/TanerCRB/Eko_CRM/pull/402) on 2026-12-19.
+
+**What it changes.** From this date:
+
+1. **Branding level.** On the application realm's login pages, the "restrained Eko_CRM branding"
+   of the addendum of 2026-11-02 (G-4 A) and the "restrained visual branding" a human reviews under
+   ADR-0003-C27 mean **the P2 sign-in look**: `docs/prototype/P2/` at commit 1a91098, without the
+   prototype's demo-only parts and within EKO-2-03's Out of scope. The human review under C27 judges
+   the pages against that look. Polish wording, the Eko_CRM name, and every boundary of the
+   addendum of 2026-11-12 are unchanged. In particular the theme still holds only
+   `theme.properties`, templates, one Polish message file, CSS and PNG, adds no script, SVG or font
+   file, and loads nothing from another origin.
+2. **Wording carried by the stylesheet.** CSS generated content (`content:`) is part of "messages
+   and CSS". It may carry fixed text that no message key renders in the place the look needs. It
+   never carries:
+   - a page heading, a form label, a field value, a button label or a link text;
+   - Keycloak's information, warning or error messages;
+   - text that varies by flow state, account or request.
+
+   Text a message key can render in the needed place goes into the message file. Generated text
+   never substitutes for an element's own text, so the heading and every control's accessible name
+   stay the text in the markup. Each non-empty string the stylesheets generate is listed verbatim
+   in the latest entry of the review record, beside the overridden templates and message keys.
+3. **The Eko_CRM name behind the P2 wordmark.** The stylesheet may replace the visible header text
+   with the P2 leaf mark and wordmark. On every page the application name is then present in two
+   places, and C27's automated capture reads both:
+   - the document title (`loginTitle` with the realm display name "Eko_CRM");
+   - the header's text "Eko_CRM" (`loginTitleHtml`), which stays in the markup and in the
+     accessibility tree (visually hidden, never `display: none` or `visibility: hidden`).
+
+   The realm display name and `loginTitleHtml` are unchanged.
+4. **The parent's page structure is reviewed.** The upgrade review duty also covers the parent's
+   page structure that the theme's stylesheets depend on. The latest review entry lists every
+   element id, class and `data-page-id` value of the parent's pages that a selector of the theme's
+   stylesheets names (the hooks). It records that each hook is still rendered by the reviewed
+   version. A base-image change, or a theme change that adds a hook, is reviewed against that list
+   as an overridden template is.
+
+Every other rule and control of this decision is unchanged, including ADR-0003-C29, C30 and C31,
+the OTP-secret rules of the addendum of 2026-11-12, and the account, admin, e-mail and master-realm
+themes. No template is overridden by this addendum.
+
+**Why.** The human asked on 2026-12-17 for the P2 sign-in look on Keycloak's pages. Building the
+frame from messages, CSS generated content and PNG on the parent's pages reaches it without
+touching the passive-content boundary of ADR-0003-C29: no template, no script, no SVG, no font.
+Wording outside the message file is bounded and listed, structural drift gets a recorded review,
+and ADR-0003-C58 makes both checkable. Overriding `template.ftl` or `login.ftl` would have cost
+either the parent's inline behaviour (the dark-mode switch, session polling, the once-link guard,
+the double-submit guard, the reveal control's loader) or a deviation from C29. Bullet 3 keeps the
+application name where the existing ADR-0003-C27 check already reads it. Approved by the human at
+gate 1 of EKO-2-03 on 2026-12-17 (C-6 on Issue #401: G-1/Q-A1 A, Q-A2 A, G-8/Q-A4 A, so bullet 3
+applies). The text is that of
+[`EKO-2-03-p2-sign-in-look-adr0003-addendum-draft-2026-12-17.md`](EKO-2-03-p2-sign-in-look-adr0003-addendum-draft-2026-12-17.md).
+
+**The hooks as first recorded.** The review entry of 2026-12-17 in
+[`identity/theme-review.md`](../../../identity/theme-review.md) lists the parent hooks the
+stylesheet names when this addendum was built: `.login-pf`, `[data-page-id="login-login"]`,
+`.pf-v5-c-login`, `.pf-v5-c-login__container`, `#kc-header`, `#kc-header-wrapper`,
+`.pf-v5-c-login__main`, `.pf-v5-c-login__main-header`, `#kc-page-title`,
+`.pf-v5-c-login__main-body`, `.pf-v5-c-login__main-footer`, `.pf-v5-c-form__label`,
+`.pf-v5-c-form__label-text`, `.pf-v5-c-form-control`, `#username`, `#password`,
+`.pf-v5-c-input-group`, `.pf-v5-c-input-group__item`, `.pf-m-fill`, `.pf-v5-c-button`,
+`.pf-m-control`, `.pf-m-primary`, `.pf-v5-c-alert`, `.pf-v5-c-form` and `.kc-qr-code`; and the
+generated stylesheet text `eko`, `crm`, `Dobre relacje rosną z każdą rozmową.` and
+`Zaloguj się na swoje konto w Eko CRM.` The review record, not this list, is what a later review
+compares against.
+
+**New control ADR-0003-C58.**
+
+| Control | Acceptance criterion |
+|---|---|
+| ADR-0003-C58 | A static check reads the theme's stylesheets and the latest entry of the review record. Every non-empty string value of a CSS `content` property occurs verbatim in that entry's listing of stylesheet text, and the listing holds no other string. No rule generating a non-empty string selects `#kc-page-title`, a `label`, `input`, `button` or `a` element, or Keycloak's message area. Against the running custom image, each hook the entry lists is present in the pages rendered for sign-in, OTP code, OTP enrolment, update password and the error page. Each one-violation fixture fails naming its item: an unlisted generated string, a listed string the stylesheets do not generate, a generated string on `#kc-page-title`, and a listed hook absent from the rendered pages. The unmodified theme passes. |
