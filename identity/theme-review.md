@@ -141,3 +141,43 @@ version in that image.
   is rendered by 26.8.1 (confirmed above in the parent templates and, at runtime, by
   `backend/tests/runtime/test_eko203_sign_in_look.py`). A base-image change re-checks the
   hook listing as an overridden template is re-checked.
+
+## 2026-12-19 — reviewed against Keycloak 26.8.1
+
+- Overridden templates: none.
+- Overridden message keys: `loginTitleHtml`, `loginAccountTitle`, `loginTotpTitle`,
+  `loginTotpStep3`, `code-clipboard-label`, `code-copy-label`, `code-copy-success`,
+  `code-copy-failure`, `doLogIn`.
+- Generated stylesheet text: `eko`, `crm`, `Dobre relacje rosną z każdą rozmową.`,
+  `Zaloguj się na swoje konto w Eko CRM.`
+- Parent hooks: `.login-pf`, `[data-page-id="login-login"]`, `.pf-v5-c-login`,
+  `.pf-v5-c-login__container`, `#kc-header`, `#kc-header-wrapper`, `.pf-v5-c-login__main`,
+  `.pf-v5-c-login__main-header`, `#kc-page-title`, `.pf-v5-c-login__main-body`,
+  `.pf-v5-c-login__main-footer`, `.pf-v5-c-form__label`, `.pf-v5-c-form__label-text`,
+  `.pf-v5-c-form-control`, `#username`, `#password`, `.pf-v5-c-input-group`,
+  `.pf-v5-c-input-group__item`, `.pf-m-fill`, `.pf-v5-c-button`, `.pf-m-control`,
+  `.pf-m-primary`, `.pf-v5-c-alert`, `.pf-v5-c-form`, `.kc-qr-code`
+- Parent compared: unchanged from the 2026-12-17 entry, `quay.io/keycloak/keycloak:26.8.1`
+  (themes jar SHA-256 `d4407dd30a32f911b2755ac626bd5b76dd50b4b2e06b4d975a49c16bbdeab5cb`); the
+  base image is not changed by this review.
+- Change (EKO-2-04, Issue #403, gate 1 2026-12-19): four component dark-scheme resets leave
+  `login/resources/css/eko-crm.css`, as decided at gate 2 of EKO-2-03 on 2026-12-19. QA's
+  mutations N01c–N01f of EKO-2-03 removed each one and every walk still passed: the theme's own
+  P2 rules paint the properties they restored directly, with more specificity. No template,
+  message key, image or other rule changes; the comment above the remaining resets names only
+  those (G-1 A). The hook set is unchanged: `.login-pf`, `.pf-v5-c-button`,
+  `.pf-v5-c-form-control` and `.pf-v5-c-input-group` are still named by retained rules.
+- Dark scheme (G-6/Q-A5 A, after EKO-2-04): the parent turns PatternFly dark with
+  `.pf-v5-theme-dark` on `<html>`; the stylesheet still sets every global value of that dark
+  block back to PatternFly's light definition on `:root:root` and sets `color-scheme: light`.
+  Retained component resets: `.pf-v5-c-login .pf-v5-c-alert`, `.pf-v5-c-login .pf-v5-c-form`,
+  `.pf-v5-c-login .kc-qr-code img`. Removed component resets: `.pf-v5-c-login .pf-v5-c-button`,
+  `.pf-v5-c-login .pf-v5-c-form-control`, `.pf-v5-c-login .pf-v5-c-input-group`,
+  `.login-pf .pf-v5-c-login`. On the states the EKO-2-03 walk reaches, the button, field,
+  input-group and page-column values those blocks restored are painted by the P2 rules. In
+  states the walk does not reach (disabled and read-only fields, tertiary, warning and danger
+  buttons, disabled input-group items, hover, focus and active), PatternFly's dark component
+  values can now apply under a dark scheme; none of them renders on the realm's pages as
+  walked. No dark-mode hook is named.
+- Outcome: no template is overridden, so no parent template drift applies; each listed hook
+  is rendered by 26.8.1 (`backend/tests/runtime/test_eko203_sign_in_look.py`).

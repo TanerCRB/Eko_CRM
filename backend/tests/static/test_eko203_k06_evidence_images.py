@@ -65,3 +65,30 @@ def test_k06_no_committed_evidence_image_shows_a_qr_code(name: str) -> None:
     path = EVIDENCE / name
     assert path.is_file(), "no evidence image to check"
     assert images.qr_finder_triples(path.read_bytes()) == []
+
+
+# EKO-2-04 K-04 (gate 1, 2026-12-19, C-3 A): a light-scheme screenshot of the rebuilt image that
+# differs from the EKO-2-03 one is committed under EKO-2-04's own evidence; the same guard scans
+# that directory too. Every assertion above on `docs/evidence/EKO-2-03/` stays as it is.
+EVIDENCE_EKO204 = REPO_ROOT / "docs" / "evidence" / "EKO-2-04"
+
+
+def eko204_evidence_images() -> list[Path]:
+    if not EVIDENCE_EKO204.is_dir():
+        return []
+    return sorted(p for p in EVIDENCE_EKO204.rglob("*") if p.suffix.lower() in IMAGE_SUFFIXES)
+
+
+def test_k06_eko204_evidence_images_are_pngs() -> None:
+    found = eko204_evidence_images()
+    assert [p.name for p in found if not p.read_bytes().startswith(images.PNG_SIGNATURE)] == []
+
+
+@pytest.mark.parametrize("name", [p.name for p in eko204_evidence_images()] or ["<none>"])
+def test_k06_no_committed_eko204_evidence_image_shows_a_qr_code(name: str) -> None:
+    if name == "<none>":
+        assert eko204_evidence_images() == [], "an EKO-2-04 evidence image was not scanned"
+        return
+    path = EVIDENCE_EKO204 / name
+    assert path.is_file(), "no evidence image to check"
+    assert images.qr_finder_triples(path.read_bytes()) == []
