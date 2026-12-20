@@ -7,7 +7,10 @@ Every file under `backend/tests/` whose name carries `eko203` stays byte-identic
   before it, stays as it is.
 - `test_eko203_k01_theme_content.py` (S-1, gate 1 2026-12-19) may change only the plant step of
   the two C58 tests named in `PLANT_STEP_TESTS`: their `assert` statements stay byte-identical
-  and in order, and every other part of the file stays as it is.
+  and in order, and every other part of the file stays as it is. The plant step is the one
+  assignment to the name in `PLANT_STEP_TESTS`; it may become several plain assignments that end
+  by binding that name, whose helper names nothing after it reads. Every other statement of the
+  two functions, their signatures and decorators stay as they are (R-03, review 1).
 
 Each function works on literal texts, so fixtures exercise the rule without the live base.
 """
@@ -18,10 +21,11 @@ import fnmatch
 EKO203_TEST_FILES = "backend/tests/*eko203*.py"
 GUARD_FILE = "backend/tests/static/test_eko203_k06_evidence_images.py"
 C58_FILE = "backend/tests/static/test_eko203_k01_theme_content.py"
-PLANT_STEP_TESTS = (
-    "test_c58_a_listed_string_no_stylesheet_generates_fails",
-    "test_c58_an_unlisted_and_a_stale_hook_fail",
-)
+# Each test whose plant step may change, with the name its plant step binds.
+PLANT_STEP_TESTS = {
+    "test_c58_a_listed_string_no_stylesheet_generates_fails": "text",
+    "test_c58_an_unlisted_and_a_stale_hook_fail": "stale",
+}
 
 
 def is_eko203_test_file(path: str) -> bool:
@@ -54,6 +58,62 @@ def asserts(function_text: str) -> list[str]:
     ]
 
 
+def function_node(function_text: str) -> ast.FunctionDef:
+    source = function_text.strip("\n")
+    [node] = [n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef)]
+    return node
+
+
+def binds(statement: ast.stmt) -> set[str]:
+    """The plain names an assignment statement binds (tuple targets unpacked)."""
+    if not isinstance(statement, ast.Assign):
+        return set()
+    return {
+        node.id
+        for target in statement.targets
+        for node in ast.walk(target)
+        if isinstance(node, ast.Name)
+    }
+
+
+def reads(statements: list[ast.stmt]) -> set[str]:
+    return {
+        node.id
+        for statement in statements
+        for node in ast.walk(statement)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+    }
+
+
+def plant_step_only(before: str, after: str, target: str) -> bool:
+    """True when `after` differs from `before` only in the plant step that binds `target`."""
+    old, new = function_node(before), function_node(after)
+    same = ast.dump  # structure, not formatting
+    if (
+        same(old.args) != same(new.args)
+        or [same(d) for d in old.decorator_list] != [same(d) for d in new.decorator_list]
+        or (old.returns and same(old.returns)) != (new.returns and same(new.returns))
+    ):
+        return False
+    plants = [i for i, st in enumerate(old.body) if target in binds(st)]
+    if len(plants) != 1:
+        return False
+    at = plants[0]
+    head, tail = old.body[:at], old.body[at + 1 :]
+    if len(new.body) < len(head) + len(tail) + 1:
+        return False
+    middle = new.body[len(head) : len(new.body) - len(tail)]
+    if [same(st) for st in new.body[: len(head)]] != [same(st) for st in head]:
+        return False
+    if [same(st) for st in new.body[len(new.body) - len(tail) :]] != [same(st) for st in tail]:
+        return False
+    if not all(isinstance(st, ast.Assign) for st in middle) or binds(middle[-1]) != {target}:
+        return False
+    helpers = set().union(*(binds(st) for st in middle[:-1])) if middle[:-1] else set()
+    parameters = {a.arg for a in old.args.args}
+    return not (helpers & (reads(tail) | parameters | {target}))
+
+
 def appended_only_findings(path: str, base: str, head: str) -> list[str]:
     kept, new = chunks(base)[:-1], chunks(head)
     for index, (name, text) in enumerate(kept):
@@ -75,6 +135,8 @@ def plant_step_findings(path: str, base: str, head: str) -> list[str]:
             problems.append(f"{path}: {name or 'a module-level statement'} changed")
         elif asserts(before) != asserts(after):
             problems.append(f"{path}: an assert line of {name} changed")
+        elif not plant_step_only(before, after, PLANT_STEP_TESTS[name]):
+            problems.append(f"{path}: a line other than the plant step of {name} changed")
     return problems
 
 

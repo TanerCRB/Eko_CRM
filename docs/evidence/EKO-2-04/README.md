@@ -139,8 +139,8 @@ difference 36–40.
   page. Head light differs from head "light again" exactly as it differs from head dark, and the
   base image shows the same on `required-password-1280` and `error-1280`. The colour scheme is
   not the cause, and neither is the stylesheet change. As written, the K-03 and K-04 pixel
-  comparisons cannot pass reliably on this host. Choosing a remedy (a tolerance, a second
-  warm-up, or masking the landscape picture) is a criterion change and is left to the human.
+  comparisons cannot pass reliably on this host. The human chose the remedy at gate 1 on
+  2026-12-20 (C-10 A): a per-channel tolerance of 1, applied from R5 on.
 
 No difference outside the landscape picture and the masked app list was found in any R3/R4
 comparison.

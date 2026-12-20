@@ -15,6 +15,7 @@
 Every function works on literal text or bytes, so fixtures exercise it without the live base.
 """
 
+import difflib
 import fnmatch
 import hashlib
 import re
@@ -327,29 +328,33 @@ def sequence_findings(
     expected: list[Item], head: list[Item], removed: tuple[Item, ...]
 ) -> list[str]:
     """Each item missing from, added to or moved within the head, by label; a rule meant to
-    be removed and still present is already named and is not named again."""
+    be removed and still present is already named and is not named again. Items are matched with
+    their multiplicity (R-04, review 1), so a retained rule duplicated anywhere is named as
+    added, and a rule that only moved is named once as a change of order."""
+    deleted: list[Item] = []
+    inserted: list[Item] = []
+    matcher = difflib.SequenceMatcher(None, expected, head, autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag in ("delete", "replace"):
+            deleted += expected[i1:i2]
+        if tag in ("insert", "replace"):
+            inserted += head[j1:j2]
     problems: list[str] = []
-    missing = [item for item in expected if item not in head]
-    unexpected = [item for item in head if item not in expected]
-    added = [item for item in unexpected if item not in removed]
-    for item in missing:
-        twin = [other for other in unexpected if other.selector_only() == item.selector_only()]
-        if twin:
+    pending = list(inserted)
+    for item in deleted:
+        if item in pending:
+            pending.remove(item)
+            problems.append(f"order changed from: {item.label()}")
+        elif [other for other in pending if other.selector_only() == item.selector_only()]:
             problems.append(f"changed: {item.label()}")
         else:
             problems.append(f"removed: {item.label()}")
-    for item in added:
-        if not [other for other in missing if other.selector_only() == item.selector_only()]:
-            problems.append(f"added: {item.label()}")
-    kept_expected = [item for item in expected if item in head]
-    kept_head = [item for item in head if item in expected]
-    if kept_expected != kept_head:
-        moved = [
-            after.label()
-            for before, after in zip(kept_expected, kept_head, strict=False)
-            if before != after
-        ]
-        problems.append(f"order changed from: {moved[0]}")
+    for item in pending:
+        if item in removed and item not in expected:
+            continue  # already named as "still present"
+        if [other for other in deleted if other.selector_only() == item.selector_only()]:
+            continue  # named above as the changed twin
+        problems.append(f"added: {item.label()}")
     return problems
 
 

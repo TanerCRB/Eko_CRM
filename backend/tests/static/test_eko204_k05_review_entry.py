@@ -10,8 +10,11 @@ earlier entry is unchanged (ADR-0003-C31 append-only, C58 listings in the latest
   file alone shows the new entry restates the full listings.
 """
 
+from pathlib import Path
+
 import pytest
 
+from tests.static.test_eko204_k01_rule_set import at_base_bytes
 from tests.support import eko203_theme as t3
 from tests.support import eko204_stylesheet as s
 from tests.support import theme_checks as tc
@@ -46,10 +49,50 @@ def test_k05_the_latest_entry_restates_the_c31_and_c58_listings(record: str) -> 
     assert tc.review_violations(theme, dockerfile, record) == []
     assert t3.generated_text_findings(theme, record) == []
     assert t3.hook_listing_findings(theme, record) == []
-    # The hook set is unchanged: every hook a retained rule names is still listed.
-    assert {".login-pf", ".pf-v5-c-button", ".pf-v5-c-form-control", ".pf-v5-c-input-group"} <= (
-        t3.stylesheet_hooks(theme)
-    )
+
+
+# R-01 (review 1): the hook-set claim is about this change only, so it is bound to the change
+# set like the live K-01/K-06 checks (open while the base still holds the four removed rules)
+# and is inert once merged; a later theme task may drop one of these hooks with its own entry.
+RETAINED_HOOKS = (".login-pf", ".pf-v5-c-button", ".pf-v5-c-form-control", ".pf-v5-c-input-group")
+BASE_FIXTURE = Path(__file__).parent / "fixtures" / "eko204" / "eko-crm.base.css"
+
+
+def hook_set_findings(base_stylesheet: bytes | None, theme: dict[str, bytes]) -> list[str] | None:
+    """Every hook the four removed rules named and a retained rule still names; None (not
+    checked) once the change set is merged."""
+    if not s.change_set_open(base_stylesheet):
+        return None
+    named = t3.stylesheet_hooks(theme)
+    return [
+        f"hook {hook}: no longer named by any rule" for hook in RETAINED_HOOKS if hook not in named
+    ]
+
+
+def test_k05_the_hook_set_is_unchanged_by_this_change() -> None:
+    found = hook_set_findings(at_base_bytes(s.STYLESHEET), tc.repository_theme())
+    assert found in (None, [])
+
+
+def merged_stylesheet() -> bytes:
+    """The base with the login-main rule gone: no longer this change set's base."""
+    pre = BASE_FIXTURE.read_bytes().replace(b"\r\n", b"\n")
+    start = pre.index(b".login-pf .pf-v5-c-login {")
+    return pre[:start] + pre[pre.index(b"}\n", start) + 2 :]
+
+
+def test_k05_the_hook_set_check_is_open_before_the_merge_and_inert_after() -> None:
+    pre = BASE_FIXTURE.read_bytes().replace(b"\r\n", b"\n")
+    theme = tc.repository_theme()
+    css = "login/resources/css/eko-crm.css"
+    dropped = {**theme, css: b".login-pf .pf-v5-c-form-control { color: red; }\n"}
+    assert hook_set_findings(pre, theme) == []
+    assert hook_set_findings(pre, dropped) == [
+        "hook .pf-v5-c-button: no longer named by any rule",
+        "hook .pf-v5-c-input-group: no longer named by any rule",
+    ]
+    assert hook_set_findings(merged_stylesheet(), dropped) is None
+    assert hook_set_findings(None, dropped) is None
 
 
 def test_k05_contrast_the_2026_12_17_entry_fails_the_dark_scheme_check(record: str) -> None:

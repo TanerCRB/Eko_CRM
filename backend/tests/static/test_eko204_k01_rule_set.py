@@ -266,3 +266,25 @@ def test_k01_the_live_comparison_is_open_on_the_pre_merge_base_and_inert_after()
     # Any one of the four already gone from the base: no longer this change set.
     assert not s.change_set_open(remove(base, LOGIN_MAIN).encode("utf-8"))
     assert not s.change_set_open(None)
+
+
+# R-04 (review 1): a retained rule duplicated is named as added, wherever it lands ----------
+
+LINK_RULE = ".pf-v5-c-login a {\n    color: var(--eko-forest);\n}\n"
+LINK_LABEL = ".pf-v5-c-login a { color: var(--eko-forest); ... } (1 declarations)"
+
+
+def test_k01_a_retained_rule_duplicated_at_the_end_is_named_as_added() -> None:
+    base = pinned_base()
+    head = expected_head(base)
+    assert head.count(LINK_RULE) == 1
+    assert findings(base, head + "\n" + LINK_RULE) == [f"added: {LINK_LABEL}"]
+
+
+def test_k01_a_retained_rule_duplicated_mid_file_is_named_as_added() -> None:
+    base = pinned_base()
+    head = expected_head(base)
+    anchor = "/* keycloak.v2 drops the QR code's frame"
+    assert head.count(anchor) == 1
+    duplicated = head.replace(anchor, LINK_RULE + "\n" + anchor, 1)
+    assert findings(base, duplicated) == [f"added: {LINK_LABEL}"]
