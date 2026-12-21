@@ -559,7 +559,7 @@ missing = go back to the `analysis` phase; a broken lock = back to gate 1.
    9).
 7. **Developer role** — `developer-backend` for a change under `backend/`, `developer-frontend`
    for a change under `frontend/`, and `developer-infrastructure` for approved runtime composition,
-   identity, proxy and bootstrap paths. A task that touches both application sides calls both,
+   identity, proxy, bootstrap, backup and CI workflow paths. A task that touches both application sides calls both,
    backend first (the API contract is the backend's); infrastructure enters before application code
    that depends on it. Every developer gets the Issue, impact map and criteria. Each follows this
    order:
@@ -587,11 +587,19 @@ missing = go back to the `analysis` phase; a broken lock = back to gate 1.
 9. **Local quality gates** (from the worktree root; run the side the task touched, both if it
    touched both):
    ```bash
-   (cd backend && ruff check . && mypy . && pytest)
+   (cd backend && ruff check . && ruff format --check . && mypy . && pytest)
    (cd frontend && pnpm lint && pnpm typecheck && pnpm test --run && pnpm build)
    bash tests/doc-checks/<identifier>.sh       # if the task adds this document check
    node tools/check-links.mjs                 # if any Markdown was touched
    ```
+   The runtime tests of other tasks that walk the whole application run only in CI (hours) unless
+   named here, so run them locally before the checkpoint (#309):
+   - the task adds or changes a route or an operation with a request body →
+     `(cd backend && uv run pytest -m runtime tests/runtime/eko201/test_eko201_k01_route_walk.py
+     tests/runtime/eko301/test_eko301_k06_refused_before_any_customer.py
+     tests/runtime/test_eko202_no_session_walk.py)`;
+   - the task adds a table or a migration → `grep -rn 'TRUNCATE\|DELETE FROM\|alembic_version'
+     backend/tests` and run every runtime file it names (or the whole `-m runtime` selection).
    If the full test run sometimes gets killed in the background before the result is written —
    run it so you actually wait for it to finish, not unattended in the background.
 10. **Developer report** in the format from the role's definition file, with a mandatory "What
@@ -661,7 +669,8 @@ missing = go back to the `analysis` phase; a broken lock = back to gate 1.
     the floor mechanical: `scripts/risk-check.sh classes "$BASE" "$VERIFIED"` printing any class
     except `money` means the Auditor runs. Exit 2 means it runs too. A change the register doesn't
     map can still meet a trigger in the role's list. That list is the ceiling: when it applies,
-    you run the role, and you propose the missing row to the human.
+    you run the role, and you propose the missing row to the human. A diff touching
+    `.github/workflows/**` always runs it, whatever the register prints (#137).
 
 Call roles 12–14 **in parallel** — they read, they write nothing. Give each one `VERIFIED` and
 the diff `origin/main...VERIFIED`; **every report states the SHA it read**. A report that names

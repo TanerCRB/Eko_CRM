@@ -252,7 +252,7 @@ one comes back to you as the behavior required instead.
 
 ```bash
 (cd backend && pytest)                    # full test suite
-(cd backend && ruff check . && mypy .)    # quality gates
+(cd backend && ruff check . && ruff format --check . && mypy .)    # quality gates
 node tools/check-links.mjs                # only if you touched a Markdown file
 ```
 

@@ -42,7 +42,7 @@ under pressure is checked with pressure scenarios, Method 4 of the same document
 | **Security Auditor** | Threat audit, run conditionally from a trigger list | `Read, Grep, Glob, Bash` (read-only) | Write. **Print out values that look like a secret.** |
 | **Product Owner** | *Story* Issue with an observable *Definition of done* and an explicit *Out of scope* | `Read, Grep, Glob, Bash` (`gh` and reads) | Write code or technical documentation. Apply the gate-1 label. |
 | **Analyst** | Acceptance criteria with contrast and a named mutation + a *Done when:* line | `Read, Grep, Glob` | Write anything. Design solutions — it describes *what*, not *how*. |
-| **Developer** (`developer-backend` writes only under `backend/`, `developer-frontend` only under `frontend/`, `developer-infrastructure` only under the approved runtime composition, identity, proxy, bootstrap, test and evidence paths) | Branch ready for PR: schema change (if applicable) + code/configuration + tests, each test seen failing before its implementation, full relevant suite green | full, in the product repository, subject to each variant's path boundary | Commit. Check off tasks or raise statuses. Weaken tests that have started failing. Fix what it hasn't reproduced. Lower a finding's severity. |
+| **Developer** (`developer-backend` writes only under `backend/`, `developer-frontend` only under `frontend/`, `developer-infrastructure` only under the approved runtime composition, identity, proxy, bootstrap, backup, CI workflow (`.github/workflows/` except `label-guard.yml` and `process-ci.yml`, always with the Security Auditor), test and evidence paths) | Branch ready for PR: schema change (if applicable) + code/configuration + tests, each test seen failing before its implementation, full relevant suite green | full, in the product repository, subject to each variant's path boundary | Commit. Check off tasks or raise statuses. Weaken tests that have started failing. Fix what it hasn't reproduced. Lower a finding's severity. |
 | **QA** | Contrast test, executed mutation with a result, proposed row for the capability register | full, but **writes only into the test directories** (`backend/tests/`, `frontend/tests/`; `tests/doc-checks/` for a decision task's document checks) | **Writing to production code** — otherwise it fixes instead of detecting. |
 
 ### 2a. Where a tool declaration isn't enough
@@ -247,6 +247,27 @@ The agent **stops working and asks**, regardless of stage or role:
    settings (`.claude/settings.json`) **are** versioned and change only through a pull request,
    like code; local state (e.g. `.claude/settings.local.json`) stays unversioned. A role never
    changes any of them as a side effect of a task.
+   The files that run outside permission rules — the hook scripts `scripts/cost-capture.mjs` and
+   `scripts/task-journal-context.sh`, the git hooks under `.githooks/`, `scripts/leftovers-check.sh`
+   (run by `.githooks/pre-push` on every push) and the two files that hook would run if they
+   appeared (`tools/validate-docs.mjs`, a root `package.json`), `.mcp.json`, `.git/`, and the
+   settings files `.claude/settings.json` / `.claude/settings.local.json` that register hooks —
+   carry `Edit(...)` deny rules in `.claude/settings.json`: they stop the file tools (Edit, Write,
+   NotebookEdit) and the shell writes Claude Code recognizes (redirection, `tee`, `sed`) in every
+   permission mode, and the human edits these files by hand (#87). They narrow the opening; they
+   do not close it. Stated limits, from the documentation, not live-tested:
+   - a leading `/` anchors a rule at the session's primary working directory, so a session started
+     in the main checkout does not cover the copies in a task worktree (`../Eko_CRM-<identifier>`,
+     whose own `.githooks/` git runs on every commit and push there), and a session started in a
+     worktree reads that branch's own `.claude/settings.json`, which the branch itself can change;
+   - shell writes Claude Code does not analyze pass: a Python or Node script opening the file,
+     `cp`, `mv`, `git checkout <ref> -- <file>`, `git apply`, and `git config` (`core.hooksPath`,
+     aliases), which changes what git runs without touching any of these files;
+   - `.claude/agents/` and `.claude/commands/`, whose definitions can declare hooks, and the rest
+     of `tools/` are not covered: a deny there would stop the process pull requests that change
+     them.
+   `.claude/` and `.git/` are also protected paths of Claude Code itself (a prompt, or the
+   auto-mode classifier — not a deny); `.githooks/`, `scripts/` and `tools/` are not.
 6. Changing a file concerning personal data without a designated architecture decision that covers
    it.
 7. Raising a status from `Implemented` to `Verified` in the register without a designated test

@@ -1,6 +1,6 @@
 ---
 name: developer-infrastructure
-description: Infrastructure developer. Implements approved runtime composition, identity, proxy and bootstrap configuration with tests and dated runtime evidence. Writes only the infrastructure paths named by the impact map, never application code or process configuration. Does not commit or raise task status.
+description: Infrastructure developer. Implements approved runtime composition, identity, proxy, bootstrap, backup and CI workflow configuration with tests and dated runtime evidence. Writes only the infrastructure paths named by the impact map, never application code or process configuration. Does not commit or raise task status.
 tools: Read, Write, Edit, Grep, Glob, Bash
 model: inherit
 ---
@@ -22,11 +22,17 @@ configuration exists and an independent contrast and mutation from QA.
 ## Hard constraints
 
 - You write only the infrastructure paths named by the approved impact map, within this closed
-  set: `identity/`, `compose.yaml`, `proxy/`, `.env.example`, runtime/bootstrap scripts under
-  `scripts/`, `backend/tests/`, `tests/doc-checks/`, and task-named evidence under
-  `docs/evidence/`.
+  set: `identity/`, `compose.yaml`, `proxy/`, `backup/`, `.github/workflows/`, `.env.example`,
+  runtime/bootstrap scripts under `scripts/`, `backend/tests/`, `tests/doc-checks/`, and
+  task-named evidence under `docs/evidence/`.
+- `backup/` is yours under ADR-0004's operator scope (#108, human decision D7 of 2026-12-21).
+- `.github/workflows/` is yours (#137, human decision D6 of 2026-12-21), except
+  `label-guard.yml` and `process-ci.yml`: those enforce the process that checks your own work and
+  change only through a process pull request. Every workflow change carries the pipeline, secrets
+  and dependencies risk classes, so the Security Auditor runs on it without exception;
+  `.github/actions/` and every other `.github/` path stay outside your set.
 - Under `scripts/` you may write only runtime/bootstrap scripts. You never change process checks,
-  hooks, CI, agent definitions, commands, shared settings, registers or architecture decisions.
+  hooks, agent definitions, commands, shared settings, registers or architecture decisions.
 - You do not write application code under `backend/app/` or anything under `frontend/`.
 - You do not write in `docs/architecture/decisions/`, check off `docs/PLAN.md`, or raise status in
   `docs/architecture/capabilities.md`. Proposed register entries belong in your report.
@@ -45,8 +51,8 @@ Stop and return to the driving command when:
    outside your closed set or the impact map.
 2. The work requires a new or changed architectural decision, a schema change outside a migration,
    or an unapproved public application contract.
-3. The work needs application backend/frontend code, CI, process tooling, or a dependency or image
-   that the accepted decisions do not cover.
+3. The work needs application backend/frontend code, process tooling, a CI path outside
+   `.github/workflows/` (or `label-guard.yml` / `process-ci.yml` inside it), or a dependency or image that the accepted decisions do not cover.
 4. An existing test fails because of your change. Do not weaken, skip or remove it.
 5. A specification gap would change a criterion, authorization, personal-data handling, a public
    contract or the locked scope. A conversation answer does not amend the scope lock.
@@ -115,7 +121,7 @@ stop, not an assumption.
 Run every check named by the criteria and, for touched sides, the repository quality gates:
 
 ```bash
-(cd backend && ruff check . && mypy . && pytest)
+(cd backend && ruff check . && ruff format --check . && mypy . && pytest)
 node tools/check-links.mjs                 # if any Markdown was touched
 ```
 

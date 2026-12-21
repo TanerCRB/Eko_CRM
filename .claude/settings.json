@@ -24,7 +24,12 @@
              "Bash(gh api*graphql*)",
              "Bash(gh run rerun *)", "Bash(gh run * rerun)", "Bash(gh run * rerun *)",
              "Bash(gh api*/actions/runs/*/rerun*)", "Bash(gh api*/actions/jobs/*/rerun*)",
-             "Bash(gh api*/check-suites/*/rerequest*)", "Bash(gh api*/check-runs/*/rerequest*)"],
+             "Bash(gh api*/check-suites/*/rerequest*)", "Bash(gh api*/check-runs/*/rerequest*)",
+             "Edit(/.claude/settings.json)", "Edit(/.claude/settings.local.json)",
+             "Edit(/scripts/cost-capture.mjs)", "Edit(/scripts/task-journal-context.sh)",
+             "Edit(/.githooks/**)", "Edit(/scripts/leftovers-check.sh)",
+             "Edit(/tools/validate-docs.mjs)", "Edit(/package.json)", "Edit(/.mcp.json)",
+             "Edit(/.git/**)"],
     "ask": ["Bash(git push:*)"]
   },
   "hooks": {

@@ -204,7 +204,8 @@ Fixing code, style, performance, design review (that's the Reviewer's job), the 
 rules (that's the Invariant Guardian's job). **You report a finding in production code** — as
 an Issue or in the report — and it goes back to the developer role that owns the side it is on
 (`developer-backend` for `backend/`, `developer-frontend` for `frontend/`,
-`developer-infrastructure` for runtime composition, identity, proxy and bootstrap paths).
+`developer-infrastructure` for runtime composition, identity, proxy, bootstrap, backup and CI
+workflow paths).
 
 ---
 
