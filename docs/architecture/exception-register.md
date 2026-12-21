@@ -159,7 +159,7 @@ Accepted at gate 2 of EKO-1-35 in [PR #211](https://github.com/TanerCRB/Eko_CRM/
 
 Accepted at gate 2 of EKO-3-02 in [PR #218](https://github.com/TanerCRB/Eko_CRM/pull/218) (W2 decided by the human at step 10b on 2026-11-20, narrowed in fix round 1 after Invariant Guardian S-01 / Reviewer R-01; the owner and the date given at gate 2 on 2026-11-21, recorded on #208); the skip is the `step` fixture's `int(head) >= int(HEAD)` in `backend/tests/runtime/test_eko302_k06_expand_on_customer.py`, both bases tested by `backend/tests/unit/test_eko302_k06_step_both_bases.py`:
 
-- Exception EKO-3-02/weakening-2 — owner: @TanerCRB — reason: the K-06 expand step test skips when the previous release's head is already 0005 or later, because then there is no 0004 base to step from — blocks again: 2026-12-31
+- Exception EKO-3-02/weakening-2 — owner: @TanerCRB — reason: the K-06 expand step test skips when the previous release's head is already 0005 or later, because then there is no 0004 base to step from; renewed 2026-12-21 (#409): the condition is unchanged — blocks again: 2027-06-30
 
 Accepted at gate 2 of EKO-1-37 in [PR #231](https://github.com/TanerCRB/Eko_CRM/pull/231) (decided by the human on 2026-11-21, recorded on #226).
 
@@ -173,21 +173,21 @@ Accepted at gate 2 of EKO-1-38 in [PR #229](https://github.com/TanerCRB/Eko_CRM/
 
 Accepted at gate 2 of EKO-3-03 in [PR #256](https://github.com/TanerCRB/Eko_CRM/pull/256) (both weakening findings decided by the human on 2026-11-24 at the developer checkpoint, recorded on #252; the `blocks again` date confirmed at gate 2 on 2026-11-25).
 
-- Exception EKO-3-03/weakening-1 — owner: @TanerCRB — reason: the K-04 commit gate's `# type: ignore[union-attr]` on the checked-out DBAPI connection's rollback in `backend/tests/runtime/eko303/conftest.py`, which fixes a hang in which the pool returned an unrolled-back connection — blocks again: 2026-12-31
-- Exception EKO-3-03/weakening-2 — owner: @TanerCRB — reason: the K-05 previous-release test skips once the previous release's head is already 0007 or later (G-7 A, the both-bases pattern of EKO-3-02/weakening-2), and fails rather than skips on 0005 or 0006 — blocks again: 2026-12-31
+- Exception EKO-3-03/weakening-1 — owner: @TanerCRB — reason: the K-04 commit gate's `# type: ignore[union-attr]` on the checked-out DBAPI connection's rollback in `backend/tests/runtime/eko303/conftest.py`, which fixes a hang in which the pool returned an unrolled-back connection; renewed 2026-12-21 (#409): the condition is unchanged — blocks again: 2027-06-30
+- Exception EKO-3-03/weakening-2 — owner: @TanerCRB — reason: the K-05 previous-release test skips once the previous release's head is already 0007 or later (G-7 A, the both-bases pattern of EKO-3-02/weakening-2), and fails rather than skips on 0005 or 0006; renewed 2026-12-21 (#409): the condition is unchanged — blocks again: 2027-06-30
 
 Accepted at gate 2 of EKO-3-06 in [PR #260](https://github.com/TanerCRB/Eko_CRM/pull/260) (Security Auditor B-01, decided by the human on 2026-11-25 and recorded on #258; the residual is stated in the ADR-0005 addendum of 2026-11-25).
 
-- Exception EKO-3-06/B-01 — owner: @TanerCRB — reason: the synthetic-only declaration can also be supplied per run by a shell variable or -e, which Compose cannot prevent, so only the operator procedure in docs/operations/seed.md guards it (accepted by the human on 2026-11-25; the residual goes into the ADR-0005 addendum at gate 3) — blocks again: 2026-12-31
+- Exception EKO-3-06/B-01 — owner: @TanerCRB — reason: the synthetic-only declaration can also be supplied per run by a shell variable or -e, which Compose cannot prevent, so only the operator procedure in docs/operations/seed.md guards it (accepted by the human on 2026-11-25; the residual goes into the ADR-0005 addendum at gate 3); renewed 2026-12-21 (#409): the condition is unchanged — blocks again: 2027-06-30
 
 Accepted at gate 2 of EKO-3-05 in [PR #261](https://github.com/TanerCRB/Eko_CRM/pull/261) (the weakening finding decided by the human on 2026-11-24, D-3 W-1 A, and its threshold moved to 0009 on 2026-11-26, D-8 Y-1 A, both recorded on #253; the `blocks again` date confirmed at gate 2 on 2026-11-26).
 
-- Exception EKO-3-05/weakening-1 — owner: @TanerCRB — reason: the K-04 C38 previous-release test (test_eko305_k04_c38_previous_release_over_the_archived_state.py) skips once the previous release's head is already 0009 or later (D-3 W-1 A, threshold moved by D-8 Y-1 A, the both-bases pattern of EKO-3-02/weakening-2), and fails rather than skips below 0004 or on a missing or non-numeric head — blocks again: 2026-12-31
+- Exception EKO-3-05/weakening-1 — owner: @TanerCRB — reason: the K-04 C38 previous-release test (test_eko305_k04_c38_previous_release_over_the_archived_state.py) skips once the previous release's head is already 0009 or later (D-3 W-1 A, threshold moved by D-8 Y-1 A, the both-bases pattern of EKO-3-02/weakening-2), and fails rather than skips below 0004 or on a missing or non-numeric head; renewed 2026-12-21 (#409): the condition is unchanged — blocks again: 2027-06-30
 
 Accepted at gate 2 of EKO-3-12 in [PR #291](https://github.com/TanerCRB/Eko_CRM/pull/291) (both weakening findings on the EKO-3-09 K-06 carrier decided by the human on 2026-11-29 at the developer checkpoint, W-1 A and W-2 A, recorded on #277; weakening-2 kept in the conflict resolution with #286, Q-1 A). EKO-3-12 closes the EKO-3-09 INFO capture exception (S-1 B, #254), which was an amendment of that task's criteria and never an entry here.
 
-- Exception EKO-3-12/weakening-1 — owner: @TanerCRB — reason: the EKO-3-09 K-06 carrier drops its assertion that no sqlalchemy.engine record below INFO was captured, because K-04 and Definition of done item 4 require that carrier to capture the engine at DEBUG (accepted by the human on 2026-11-29, W-1 A) — blocks again: 2026-12-31
-- Exception EKO-3-12/weakening-2 — owner: @TanerCRB — reason: the EKO-3-09 K-06 carrier's revision assertion names the shipped head constant instead of a fixed literal (G-3 A; accepted by the human on 2026-11-29, W-2 A, kept in the #286 conflict resolution Q-1 A), so a new revision that also bumps that constant no longer turns it red — blocks again: 2026-12-31
+- Exception EKO-3-12/weakening-1 — owner: @TanerCRB — reason: the EKO-3-09 K-06 carrier drops its assertion that no sqlalchemy.engine record below INFO was captured, because K-04 and Definition of done item 4 require that carrier to capture the engine at DEBUG (accepted by the human on 2026-11-29, W-1 A); renewed 2026-12-21 (#409): the condition is unchanged — blocks again: 2027-06-30
+- Exception EKO-3-12/weakening-2 — owner: @TanerCRB — reason: the EKO-3-09 K-06 carrier's revision assertion names the shipped head constant instead of a fixed literal (G-3 A; accepted by the human on 2026-11-29, W-2 A, kept in the #286 conflict resolution Q-1 A), so a new revision that also bumps that constant no longer turns it red; renewed 2026-12-21 (#409): the condition is unchanged — blocks again: 2027-06-30
 
 Accepted at gate 2 of EKO-4-08 in [PR #300](https://github.com/TanerCRB/Eko_CRM/pull/300):
 
