@@ -115,7 +115,7 @@ marked "pending" cite a decision that isn't accepted yet (docs/PLAN.md, EKO-1-01
 - [ ] Response carries personal data — only the fields the screen needs; nothing hidden by the frontend instead of not sent
 - [ ] Personal data — never in logs, error messages or test fixtures copied from real data
 - [ ] New permission — has a denial case in the tests
-- [ ] Schema change — only through the migration tool of the persistence decision (pending ADR-0002), expand → deploy → contract
+- [ ] Schema change — only through the migration tool of the persistence decision (ADR-0002), expand → deploy → contract
 - [ ] New query — parameterized; dynamic identifiers from an allow-list
 - [ ] New time value — timezone-aware, from the injected clock
 - [ ] New configuration or secret — read only through the settings module, `.env.example` updated
