@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 
 from tests.runtime.eko201.conftest import Browser
+from tests.runtime.eko301.conftest import REP_A, REP_B
 from tests.runtime.eko502 import conftest as eko502
 from tests.runtime.eko502.conftest import ENVIRONMENT, Mirror, make_customer, plan, record
 from tests.support import google_double as gd
@@ -137,6 +138,20 @@ def link_status(browser: Browser) -> dict[str, Any]:
     assert response.status_code == 200, response.text[:300]
     found: dict[str, Any] = response.json()
     return found
+
+
+def plant(mirror: Mirror, visit_id: str, planted: str) -> None:
+    """One half of what a reassignment writes, alone, or nothing."""
+    if planted == "owner-only":
+        mirror.pg.rows(
+            "UPDATE visit SET owner_subject = %s WHERE id = %s RETURNING id", (REP_B, visit_id)
+        )
+    elif planted == "mark-only":
+        mirror.pg.rows(
+            "INSERT INTO visit_calendar_transfer (visit_id, from_owner_subject, reassigned_at)"
+            " VALUES (%s, %s, %s) RETURNING visit_id",
+            (visit_id, REP_A, mirror.clock.now()),
+        )
 
 
 def queue_rows(mirror: Mirror) -> list[str]:

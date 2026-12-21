@@ -25,6 +25,7 @@ from tests.runtime.eko503.conftest import (
     During,
     awaiting,
     mirrored,
+    plant,
     poll,
     stored_times,
     wall,
@@ -51,20 +52,6 @@ def rows_of(mirror: Mirror, visit_id: str) -> dict[str, list[str]]:
         table: sorted(str(r[0]) for r in mirror.pg.rows(query, (visit_id,)))
         for table, query in ROWS_OF.items()
     }
-
-
-def plant(mirror: Mirror, visit_id: str, planted: str) -> None:
-    """One half of what a reassignment writes, alone, or nothing."""
-    if planted == "owner-only":
-        mirror.pg.rows(
-            "UPDATE visit SET owner_subject = %s WHERE id = %s RETURNING id", (REP_B, visit_id)
-        )
-    elif planted == "mark-only":
-        mirror.pg.rows(
-            "INSERT INTO visit_calendar_transfer (visit_id, from_owner_subject, reassigned_at)"
-            " VALUES (%s, %s, %s) RETURNING visit_id",
-            (visit_id, REP_A, mirror.clock.now()),
-        )
 
 
 @pytest.mark.parametrize("planted", ["owner-only", "mark-only", "nothing"])
