@@ -77,6 +77,7 @@ defect in the retune, not history to re-pin.
 - k03_each_plant_alone_fails_on_both_bases[runtime-conftest-changed]: pinned
 - k03_each_plant_alone_fails_on_both_bases[support-helper-added]: pinned
 - k03_each_plant_alone_fails_on_both_bases[support-helper-edited]: pinned
+- k03_each_plant_alone_fails_on_both_bases[tests-conftest-created]: pinned
 - k03_each_plant_alone_fails_on_both_bases[the-pyproject-changed]: pinned
 
 The pair: BASE is the task branch's fork point (`git merge-base origin/main HEAD` at task

@@ -37,7 +37,9 @@
 #          run", never a silent pass.
 #   K-03   a row citing a decision with no file (id ADR-9999) → fails; a fixture decisions directory
 #          holding an exact copy of the real one → passes; the same copy with ADR-0006's head
-#          status set to Draft → fails.
+#          status set to Draft → fails; the copy plus a second ADR-0006 file → fails on the count
+#          ("resolves to 2"); the copy with ADR-0006's **Status:** lines removed → fails on the
+#          missing status (EKO-1-46, #131: the planted contrasts for QA mutation M-05-narrow).
 #   K-04a  planted paths (README.md, CLAUDE.md — refused by C-1 gate-1 A — the sibling register,
 #          risk-check.sh) → refused; the allow list's own four paths → accepted.
 #   K-04b  a one-character edit of risk-check.sh / of a static test → read as changed.
@@ -375,7 +377,7 @@ citations_check() {
 }
 
 k03() {
-  local v flip1 draftdir copydir f0 live_map copy_map draft_map
+  local v flip1 draftdir copydir dupdir nostatdir f0 live_map copy_map draft_map dup_map nostat_map
   # one map per decisions directory; the live walk and the flip1 contrast share the live map.
   live_map="$(build_status_map "$DECISIONS")"
   v="$(citations_check "$REG" "$live_map" "$DECISIONS")" || { WHY="a live citation does not resolve: $v"; return 1; }
@@ -402,6 +404,27 @@ k03() {
   draft_map="$(build_status_map "$draftdir/decisions")"
   v="$(citations_check "$REG" "$draft_map" "$draftdir/decisions")" && { WHY="insensitive: ADR-0006 with a Draft head status passes the unmarked citations"; return 1; }
   grep -q 'ADR-0006' <<< "$v" || { WHY="the Draft-status contrast failed for the wrong reason: $v"; return 1; }
+  # EKO-1-46 (#131): the count and status-present guards each get a plant of their own — QA's
+  # M-05-narrow (both deleted, the Accepted guard kept) survived every contrast above. Each fixture
+  # is the exact copy with one changed element, and each must fail with its own guard's message.
+  #   dup       — a second ADR-0006 file (Accepted, a byte copy of the real one) → "resolves to 2".
+  #   nostatus  — ADR-0006 with every **Status:** line removed → "has no **Status:** line".
+  dupdir="$tmp/k03/dup"; nostatdir="$tmp/k03/nostatus"
+  mkdir -p "$dupdir/decisions" "$nostatdir/decisions" || { WHY="the fixture dirs could not be made"; return 1; }
+  cp "$DECISIONS"/ADR-*.md "$dupdir/decisions/" && cp "$DECISIONS"/ADR-*.md "$nostatdir/decisions/" || { WHY="the fixture decisions copy could not be made"; return 1; }
+  f0="$(ls -1 "$dupdir/decisions"/ADR-0006-*.md | head -n 1)"
+  [ -n "$f0" ] || { WHY="no ADR-0006 file to duplicate"; return 1; }
+  cp "$f0" "$dupdir/decisions/ADR-0006-duplicate.md" || { WHY="the duplicate ADR-0006 file could not be made"; return 1; }
+  dup_map="$(build_status_map "$dupdir/decisions")"
+  v="$(citations_check "$REG" "$dup_map" "$dupdir/decisions")" && { WHY="insensitive: two ADR-0006 decision files pass the unmarked citations"; return 1; }
+  grep -q 'cites ADR-0006 .*resolves to 2 decision files' <<< "$v" || { WHY="the duplicate-file contrast failed for the wrong reason: $v"; return 1; }
+  f0="$(ls -1 "$nostatdir/decisions"/ADR-0006-*.md | head -n 1)"
+  [ -n "$f0" ] || { WHY="no ADR-0006 file to strip the status from"; return 1; }
+  grep -v '^[*][*]Status:[*][*]' "$f0" > "$f0.new"; mv "$f0.new" "$f0" || { WHY="the no-status fixture could not be made"; return 1; }
+  grep -q '^[*][*]Status:[*][*]' "$f0" && { WHY="the no-status fixture still holds a **Status:** line"; return 1; }
+  nostat_map="$(build_status_map "$nostatdir/decisions")"
+  v="$(citations_check "$REG" "$nostat_map" "$nostatdir/decisions")" && { WHY="insensitive: ADR-0006 with no **Status:** line passes the unmarked citations"; return 1; }
+  grep -qF 'cites ADR-0006 with no pending marker, but its decision file has no **Status:** line' <<< "$v" || { WHY="the no-status contrast failed for the wrong reason: $v"; return 1; }
   return 0
 }
 check 'K-03 every unmarked citation resolves to an Accepted decision' k03

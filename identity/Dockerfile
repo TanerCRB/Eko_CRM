@@ -22,7 +22,8 @@ COPY --chown=keycloak:keycloak --chmod=644 --from=provider-build /workspace/targ
 # The one login theme (ADR-0003 and ADR-0004 addenda of 2026-11-12), copied before the build so
 # one build produces the whole image. Owned by root with no group or other write: the runtime
 # user (uid 1000, group 0) can read it but never change it. 755 because one mode covers the
-# directories too; theme content is messages and CSS only, nothing is executed.
+# directories too; theme content is what the ADR-0003 addenda allow (theme.properties, templates,
+# one Polish message file, CSS and PNG images; no script, SVG or font), nothing is executed.
 COPY --chown=root:root --chmod=755 themes/eko-crm /opt/keycloak/themes/eko-crm
 # Timestamp normalization per the official container guide (reproducible builds): the build's
 # provider last-modified tracking configuration then does not depend on the building machine's
