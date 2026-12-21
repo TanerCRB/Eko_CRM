@@ -762,6 +762,16 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   fix round 1, Base `ed58a90`, in the [PR #402](https://github.com/TanerCRB/Eko_CRM/pull/402)
   description.
 
+- [ ] **EKO-2-04** — Remove the four redundant dark-scheme resets from the login theme (#403).
+  *Done when:* the button, form-control variable, input-group and login-main dark resets
+  (EKO-2-03 mutations N01c–N01f) are gone from `eko-crm.css` with every other rule unchanged;
+  `identity/theme-review.md` describes the stylesheet after the removal; the EKO-2-03 static and
+  runtime tests pass on the rebuilt image in light and dark scheme; the `docs/evidence/EKO-2-03/`
+  screenshots are regenerated or shown pixel-identical, any visible difference put to the human.
+  **Out of scope (explicit):** any other change to the theme's look, templates, messages or
+  images; loosening any EKO-2-03 test.
+  Req: ACC-1. After: EKO-2-03.
+
 ## EKO-3 — Customers
 
 - [x] **EKO-3-01** — Let a rep create and view their own customers with contacts (#195).

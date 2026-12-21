@@ -437,10 +437,10 @@ body[data-page-id="login-login"] .pf-v5-c-login__main-header::after {
 }
 
 /* G-6/Q-A5 A, part two (R-01): PatternFly's component blocks under `.pf-v5-theme-dark` redefine
-   component values too (alert colours and backgrounds, button, field and input-group values;
-   `:where()` keeps them at one class of specificity). Each block below restores PatternFly's
-   light definition of every value the dark block of that component redefines, with one more
-   class of specificity, so these components keep the light frame under a dark scheme. */
+   component values too (`:where()` keeps them at one class of specificity). The two blocks
+   below, the alert's colours and backgrounds and the form's helper-text colour, restore
+   PatternFly's light definition of every value the dark block of that component redefines, with
+   one more class of specificity, so these components keep the light frame under a dark scheme. */
 .pf-v5-c-login .pf-v5-c-alert {
     --pf-v5-c-alert--BackgroundColor: var(--pf-v5-global--BackgroundColor--100);
     --pf-v5-c-alert--m-custom__title--Color: var(--pf-v5-global--custom-color--300);
@@ -455,80 +455,8 @@ body[data-page-id="login-login"] .pf-v5-c-login__main-header::after {
     --pf-v5-c-alert--m-inline--m-info--BackgroundColor: var(--pf-v5-global--palette--blue-50);
 }
 
-.pf-v5-c-login .pf-v5-c-button {
-    --pf-v5-c-button--disabled--Color: var(--pf-v5-global--disabled-color--100);
-    --pf-v5-c-button--m-primary--BackgroundColor: var(--pf-v5-global--primary-color--100);
-    --pf-v5-c-button--m-primary--Color: var(--pf-v5-global--Color--light-100);
-    --pf-v5-c-button--m-tertiary--after--BorderColor: var(--pf-v5-global--Color--100);
-    --pf-v5-c-button--m-tertiary--Color: var(--pf-v5-global--Color--100);
-    --pf-v5-c-button--m-tertiary--hover--after--BorderColor: var(--pf-v5-global--Color--100);
-    --pf-v5-c-button--m-tertiary--hover--Color: var(--pf-v5-global--Color--100);
-    --pf-v5-c-button--m-tertiary--focus--after--BorderColor: var(--pf-v5-global--Color--100);
-    --pf-v5-c-button--m-tertiary--focus--Color: var(--pf-v5-global--Color--100);
-    --pf-v5-c-button--m-tertiary--active--after--BorderColor: var(--pf-v5-global--Color--100);
-    --pf-v5-c-button--m-tertiary--active--Color: var(--pf-v5-global--Color--100);
-    --pf-v5-c-button--m-warning--Color: var(--pf-v5-global--Color--dark-100);
-    --pf-v5-c-button--m-warning--hover--Color: var(--pf-v5-global--Color--dark-100);
-    --pf-v5-c-button--m-warning--focus--Color: var(--pf-v5-global--Color--dark-100);
-    --pf-v5-c-button--m-warning--active--Color: var(--pf-v5-global--Color--dark-100);
-    --pf-v5-c-button--m-warning--hover--BackgroundColor: var(--pf-v5-global--palette--gold-500);
-    --pf-v5-c-button--m-warning--focus--BackgroundColor: var(--pf-v5-global--palette--gold-500);
-    --pf-v5-c-button--m-warning--active--BackgroundColor: var(--pf-v5-global--palette--gold-500);
-    --pf-v5-c-button--m-danger--Color: var(--pf-v5-global--Color--light-100);
-    --pf-v5-c-button--m-danger--hover--Color: var(--pf-v5-global--Color--light-100);
-    --pf-v5-c-button--m-danger--focus--Color: var(--pf-v5-global--Color--light-100);
-    --pf-v5-c-button--m-danger--active--Color: var(--pf-v5-global--Color--light-100);
-    --pf-v5-c-button--m-link--disabled--Color: var(--pf-v5-global--disabled-color--100);
-    --pf-v5-c-button--m-control--BackgroundColor: var(--pf-v5-global--BackgroundColor--100);
-    --pf-v5-c-button--m-control--hover--BackgroundColor: var(--pf-v5-global--BackgroundColor--100);
-    --pf-v5-c-button--m-control--active--BackgroundColor: var(--pf-v5-global--BackgroundColor--100);
-    --pf-v5-c-button--m-control--focus--BackgroundColor: var(--pf-v5-global--BackgroundColor--100);
-    --pf-v5-c-button--m-control--m-expanded--BackgroundColor: var(--pf-v5-global--BackgroundColor--100);
-    --pf-v5-c-button--m-control--after--BorderTopColor: var(--pf-v5-global--BorderColor--300);
-    --pf-v5-c-button--m-control--after--BorderRightColor: var(--pf-v5-global--BorderColor--300);
-    --pf-v5-c-button--m-control--after--BorderBottomColor: var(--pf-v5-global--BorderColor--200);
-    --pf-v5-c-button--m-control--after--BorderLeftColor: var(--pf-v5-global--BorderColor--300);
-    --pf-v5-c-button--m-control--hover--after--BorderBottomColor: var(--pf-v5-global--active-color--100);
-    --pf-v5-c-button--m-control--active--after--BorderBottomColor: var(--pf-v5-global--active-color--100);
-    --pf-v5-c-button--m-control--focus--after--BorderBottomColor: var(--pf-v5-global--active-color--100);
-    --pf-v5-c-button--m-control--m-expanded--after--BorderBottomColor: var(--pf-v5-global--active-color--100);
-    --pf-v5-c-button--m-control--disabled--BackgroundColor: var(--pf-v5-global--disabled-color--300);
-    --pf-v5-c-button--m-primary__c-badge--BorderColor: var(--pf-v5-global--BorderColor--300);
-}
-
-.pf-v5-c-login .pf-v5-c-form-control {
-    --pf-v5-c-form-control--before--BorderTopColor: var(--pf-v5-global--BorderColor--300);
-    --pf-v5-c-form-control--before--BorderRightColor: var(--pf-v5-global--BorderColor--300);
-    --pf-v5-c-form-control--before--BorderLeftColor: var(--pf-v5-global--BorderColor--300);
-    --pf-v5-c-form-control--after--BorderBottomColor: var(--pf-v5-global--BorderColor--200);
-    --pf-v5-c-form-control--BackgroundColor: var(--pf-v5-global--BackgroundColor--100);
-    --pf-v5-c-form-control--m-disabled--Color: var(--pf-v5-global--disabled-color--100);
-    --pf-v5-c-form-control--m-disabled--BackgroundColor: var(--pf-v5-global--disabled-color--300);
-    --pf-v5-c-form-control--m-readonly--BackgroundColor: var(--pf-v5-global--disabled-color--300);
-    --pf-v5-c-form-control--m-readonly--hover--after--BorderBottomColor: var(--pf-v5-global--BorderColor--200);
-    --pf-v5-c-form-control--m-readonly--focus--after--BorderBottomColor: var(--pf-v5-global--BorderColor--200);
-    --pf-v5-c-form-control--m-disabled__toggle-icon--Color: var(--pf-v5-global--disabled-color--100);
-}
-
-.pf-v5-c-login .pf-v5-c-input-group {
-    --pf-v5-c-input-group__item--BorderLeftWidth: initial;
-    --pf-v5-c-input-group__item--BorderLeftColor: initial;
-    --pf-v5-c-input-group__item--m-box--BackgroundColor: var(--pf-v5-global--BackgroundColor--100);
-    --pf-v5-c-input-group__item--m-box--BorderTopColor: var(--pf-v5-c-input-group__item--BorderColor--base);
-    --pf-v5-c-input-group__item--m-box--BorderRightColor: var(--pf-v5-c-input-group__item--BorderColor--base);
-    --pf-v5-c-input-group__item--m-box--BorderBottomColor: var(--pf-v5-c-input-group__item--BorderColor--accent);
-    --pf-v5-c-input-group__item--m-box--BorderLeftColor: var(--pf-v5-c-input-group__item--BorderColor--base);
-    --pf-v5-c-input-group__item--m-disabled--BackgroundColor: var(--pf-v5-global--disabled-color--300);
-    --pf-v5-c-input-group__item--m-disabled--BorderBottomColor: transparent;
-    --pf-v5-c-input-group__item--m-disabled__text--Color: var(--pf-v5-global--disabled-color--100);
-}
-
 .pf-v5-c-login .pf-v5-c-form {
     --pf-v5-c-form__helper-text--m-success--Color: var(--pf-v5-global--success-color--200);
-}
-
-.login-pf .pf-v5-c-login {
-    --pf-v5-c-login__main--BackgroundColor: var(--pf-v5-global--BackgroundColor--light-100);
 }
 
 /* keycloak.v2 drops the QR code's frame under a dark scheme; it keeps its light frame. */
