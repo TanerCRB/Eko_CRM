@@ -85,6 +85,7 @@ K03_PLANT_NAMES = [
     "runtime-conftest-changed",
     "support-helper-added",
     "support-helper-edited",
+    "tests-conftest-created",
     "the-pyproject-changed",
 ]
 K01_SHAPE_NAMES = [
