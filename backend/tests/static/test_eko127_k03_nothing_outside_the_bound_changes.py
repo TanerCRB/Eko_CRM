@@ -115,6 +115,12 @@ PLANTS: dict[str, tuple[Callable[[Throwaway], None], str]] = {
         modify("backend/tests/support/git_sandbox.py"),
         "backend/tests/support/git_sandbox.py changes",
     ),
+    # EKO-1-46 (#153): the only plant of the CONTEST freeze clause — a root conftest created
+    # with a collection-relevant body; deleting that clause turns this case red.
+    "tests-conftest-created": (
+        lambda repo: repo.put(CONTEST, repo.blob('collect_ignore = ["runtime"]\n')),
+        f"{CONTEST} changes",
+    ),
     "the-pyproject-changed": (
         modify(PYPROJECT),
         f"{PYPROJECT} changes",
