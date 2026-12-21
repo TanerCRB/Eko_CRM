@@ -125,8 +125,17 @@ Needs Docker Engine with Compose v2, and bash (Git Bash on Windows) for the firs
 
 ```bash
 bash scripts/dev-env.sh ../eko-dev.env   # once: an untracked file of synthetic values, outside the checkout
-docker compose --env-file ../eko-dev.env --profile dev up --build --wait
+docker compose --env-file ../eko-dev.env --profile dev build keycloak
+docker compose --env-file ../eko-dev.env --profile dev up --build --wait \
+  proxy frontend backend migrate worker postgres backup mailcatcher
+bash scripts/keycloak-bootstrap.sh ../eko-dev.env   # starts Keycloak itself; ends with "public listener open"
 ```
+
+Keycloak comes up last, started by the bootstrap script, which is the order the runtime harness
+uses. Do not run a plain `up` of every service first: the proxy then stays on its closed
+configuration and the bootstrap fails on the master token. If that already happened, run
+`down -v` and start again in this order. An environment file generated before the Google Calendar
+keys were added to `scripts/dev-env.sh` lacks them; generate a new one.
 
 The application answers at `https://localhost:8443/` (certificate from Caddy's internal CA), its
 health route at `https://localhost:8443/api/health`. Stop with
@@ -154,6 +163,16 @@ activates the version pinned in `frontend/package.json`), Docker for the runtime
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same on every pull request,
 plus the layer check and the runtime tests against the built images.
+
+### Publishing a release
+
+A release tag on `main` starts [`.github/workflows/release.yml`](.github/workflows/release.yml),
+the only registry writer (ADR-0004-C30, the run's `GITHUB_TOKEN`). Every package under
+`ghcr.io/tanercrb/eko-crm/` needs **Write** for this repository under the package's
+"Manage Actions access" setting. A package that a run creates for the first time (a new image name
+in `scripts/release-images.sh`) is refused with `error from registry: denied` until its owner sets
+that; then re-run the failed jobs, which is safe until the release record holds the tag. Seen at
+the first release, `v0.1.1` (#99); why two of its packages did not need the setting is unknown.
 
 ## Process: Ninefold
 
