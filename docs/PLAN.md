@@ -762,15 +762,57 @@ Identifiers: `EKO-<block>-<nn>`, e.g. `EKO-1-01`.
   fix round 1, Base `ed58a90`, in the [PR #402](https://github.com/TanerCRB/Eko_CRM/pull/402)
   description.
 
-- [ ] **EKO-2-04** — Remove the four redundant dark-scheme resets from the login theme (#403).
+- [x] **EKO-2-04** — Remove the four redundant dark-scheme resets from the login theme (#403).
   *Done when:* the button, form-control variable, input-group and login-main dark resets
-  (EKO-2-03 mutations N01c–N01f) are gone from `eko-crm.css` with every other rule unchanged;
-  `identity/theme-review.md` describes the stylesheet after the removal; the EKO-2-03 static and
-  runtime tests pass on the rebuilt image in light and dark scheme; the `docs/evidence/EKO-2-03/`
-  screenshots are regenerated or shown pixel-identical, any visible difference put to the human.
+  (EKO-2-03 mutations N01c–N01f) are gone from `eko-crm.css` with every other rule unchanged and in
+  order; `identity/theme-review.md` describes the stylesheet after the removal in a new entry; the
+  EKO-2-01 and EKO-2-03 static and runtime tests pass on the rebuilt image; under a dark scheme every
+  walked state equals the light run, and the light screenshots equal those of the same-host base
+  image, within a per-channel tolerance of 1, with any change put in front of the human; the run is
+  recorded under `docs/evidence/EKO-2-04/` and `docs/evidence/EKO-2-03/` is not rewritten
+  (corrected at gate 3 per Reviewer R-02 and the Definition of done amended at gate 1, C-13 on #403).
   **Out of scope (explicit):** any other change to the theme's look, templates, messages or
   images; loosening any EKO-2-03 test.
   Req: ACC-1. After: EKO-2-03.
+
+  **Done 2026-12-21:** merged in [PR #406](https://github.com/TanerCRB/Eko_CRM/pull/406) as
+  `4b4a725858096b0d3e0e0b1c07dd43ba3704362e` by the human on 2026-12-21; verified at
+  `cbee39dabfb56cea2e7e2798fec56444490cefba` (the QA checkpoint of fix round 1; the PR head
+  `6c8c8a150b33063c2361bc362127f7a5dbe48ff3` differs from it only by two cost-register rows).
+  The four component dark resets are removed from
+  `identity/themes/eko-crm/login/resources/css/eko-crm.css`, the comment above the remaining reset
+  section names only the remaining component resets (C-1 A), and the review entry of 2026-12-19 in
+  `identity/theme-review.md` describes the stylesheet after the removal. The criteria are held by
+  `backend/tests/static/test_eko204_k01_rule_set.py`, `test_eko204_k03_k04_pixels.py`,
+  `test_eko204_k04_evidence_guard.py`, `test_eko204_k05_review_entry.py`,
+  `test_eko204_k06_change_set.py`, QA's `test_eko204_qa_guards.py` and `test_eko204_qa_fix1.py`, the
+  two EKO-2-03 C58 tests fixed to plant into the last review listing (C-7 A), the QR guard of
+  `test_eko203_k06_evidence_images.py` extended to `docs/evidence/EKO-2-04/`, and the runtime
+  captures `backend/tests/runtime/test_eko204_k03_k04_captures.py`; the change-set checks are gated
+  by `change_set_open` and inert once merged. The dated evidence is `docs/evidence/EKO-2-04/README.md`
+  (runs R5 base and R6 head on 2026-12-20, one discarded warm-up capture per state, the
+  authenticator-app list masked in cross-run comparisons, per-channel tolerance 1; no screenshot is
+  committed because no state differs). QA's mutations are listed in the capability register's
+  mutation table: G2, F1-ps_helpers, F1-ps_assign, F1-ps_sig and F1-GATE-HEAD survived the
+  developer's tests first and are killed by QA's added tests; N01b and N02 are equivalent for K-04,
+  and N01 stands in as its contrast. Verdicts: round 0 at `2362c09` (QA at `41c5ad8`): QA PROOF
+  HOLDS (undecidable K-04), Invariant Guardian PASS (undecidable K-02, K-04), Security Auditor PASS
+  (undecidable K-04), Reviewer STOP (R-01 Medium: the live change-set checks not inert after the
+  merge; R-02, R-03, R-04 Low; undecidable U-01); fix round 1 at `410c27b` (QA at `cbee39d`): QA
+  PROOF HOLDS, Invariant Guardian PASS, Reviewer PASS with one new Low finding (R-05). CI: all nine
+  required checks passed at the head, both runtime jobs included. Gate 2 (2026-12-21): K-02 passed
+  from CI; K-04 accepted (no light-scheme difference beyond tolerance 1, N01 as contrast); U-01
+  accepted (the K-03 test stays in both CI runtime jobs); assumptions A-01..A-10 accepted and
+  amended into the criteria on #403 (scope lock `81e3b8a3afc8f10a543fee3fcdba6f2da4142d4e`);
+  recorded exceptions EKO-2-04/weakening-1, weakening-2, weakening-3 and review-5 (exception
+  register). Not proven: production behaviour (one Windows host and CI only); the dark values of
+  unwalked states (disabled, read-only, tertiary, warning and danger buttons, hover, focus,
+  active); a change of at most 1 per channel; anything inside the masked app list; K-04 in CI (it
+  needs a same-host base capture, Exception EKO-2-04/weakening-1); the K-03 tolerance on Linux
+  beyond the PR's one CI run. Mutation patches: [round 0, Base
+  `2362c09`](https://github.com/TanerCRB/Eko_CRM/pull/406#issuecomment-7892790915) and [fix round
+  1, Base `410c27b`](https://github.com/TanerCRB/Eko_CRM/pull/406#issuecomment-7892791260) (PR
+  comments).
 
 ## EKO-3 — Customers
 
