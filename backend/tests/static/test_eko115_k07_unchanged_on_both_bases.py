@@ -71,9 +71,10 @@ def test_eko115_k07_ci_check_fails_on_a_plant_on_both_bases(which: str, case_id:
 
 @pytest.mark.parametrize("which", BASES)
 def test_eko115_k07_contrast_packages_read_on_a_record_job_on_both_bases(which: str) -> None:
-    planted = _job("backend", "permissions", {"contents": "read", "packages": "read"})(
-        claim_head(which)
-    )
+    # The base's own permissions plus packages: read (EKO-1-48 added attestations: read live).
+    before = rw.effective_permissions(base(which), base(which)["jobs"]["backend"])
+    granted = {**(before if isinstance(before, dict) else {}), "packages": "read"}
+    planted = _job("backend", "permissions", granted)(claim_head(which))
     assert rw.ci_unchanged_violations(base(which), planted) == []
 
 

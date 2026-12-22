@@ -63,6 +63,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      attestations: read
     steps:
       # Full history: the previous release counts only when its commit is reachable from main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -167,6 +168,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      attestations: read
     steps:
       # Full history: the previous release counts only when its commit is reachable from main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -249,6 +251,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      attestations: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
