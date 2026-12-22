@@ -22,7 +22,8 @@ ID_ENV = {
     f"{name.upper()}_ID": f"${{{{ needs.{BUILD_JOB}.outputs.{name}-id }}}}"
     for name in rw.PROJECT_IMAGES
 }
-RELEASE_MODE_PERMISSIONS = {"contents": "read", "packages": "read"}
+# EKO-1-48 (#84): the record reader also reads the entries' provenance attestations.
+RELEASE_MODE_PERMISSIONS = {"contents": "read", "packages": "read", "attestations": "read"}
 # A download with any of these inputs can read another run's artifact.
 FOREIGN_ARTIFACT_INPUTS = ("run-id", "github-token", "repository")
 SNAPSHOT = "uv run python -m tests.support.session_images snapshot"

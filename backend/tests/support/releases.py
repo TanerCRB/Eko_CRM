@@ -4,6 +4,7 @@ release (ADR-0004 addendum 2026-11-04; EKO-1-15, #56).
     uv run python -m tests.support.releases admit                 # in a release run
     uv run python -m tests.support.releases previous [--exclude TAG]
     uv run python -m tests.support.releases published TAG         # exit 0 only if not published
+    uv run python -m tests.support.releases digest --tag T --commit C --composition FILE
     uv run python -m tests.support.releases publish --tag T --commit C --composition FILE
     uv run python -m tests.support.releases tag-commit --tag T --commit C   # exit 0: T names C
 
@@ -11,6 +12,12 @@ The record is the OCI artifact repository `ghcr.io/tanercrb/eko-crm/release`: on
 release tag, holding the release composition and the tagged commit. A tag the record holds is a
 published release; images alone never make one. `main` is `origin/main` in the checkout (override:
 RELEASE_MAIN_REF); the record token is RELEASE_RECORD_TOKEN (the run's own GITHUB_TOKEN).
+
+Provenance (EKO-1-48, #84): any workflow that can request `packages: write` can push an entry, so
+an entry counts as a release only when it is proven — attested by `release.yml` running on the tag
+it names, at the commit it names (`digest` gives the manifest digest the publish job attests before
+it pushes), or, for the entries published before attestation existed, at the exact manifest digest
+its release run logged (LEGACY_RELEASES). An unproven entry is skipped, never read as a release.
 
 Exit codes: 0 = admitted, or decided; 1 = refused; 2 = cannot tell (the check itself failed,
 never read as "no release").
@@ -25,6 +32,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -57,6 +65,15 @@ class CannotTell(Exception):
     """The record, a release in it, or reachability from `main` could not be determined."""
 
 
+class Unproven(Exception):
+    """A record entry with no proof that `release.yml` published it: not a release (#84)."""
+
+
+class NotARelease(CannotTell):
+    """The registry served the tag, but what it holds is not a release artifact. Raw readers see
+    it as CannotTell; ProvenRecord skips it, since release.yml never writes such an entry."""
+
+
 def version(tag: str) -> tuple[int, int, int] | None:
     match = RELEASE_TAG.fullmatch(tag)
     if match is None:
@@ -70,6 +87,12 @@ class Release:
     tag: str
     commit: str
     composition: str
+    # The entry's manifest as the registry served it; empty for an entry not read from GHCR.
+    manifest: bytes = b""
+
+    @property
+    def manifest_digest(self) -> str:
+        return "sha256:" + hashlib.sha256(self.manifest).hexdigest() if self.manifest else ""
 
 
 class Record(Protocol):
@@ -83,11 +106,18 @@ class Reachability(Protocol):
 
 
 def previous_release(record: Record, reach: Reachability, exclude: str | None) -> Release | None:
-    """The highest release in numeric tag order, other than `exclude`, whose tagged commit is
-    reachable from `main` now (G-1 A, G-6 A+); None when the record holds no such release."""
+    """The highest proven release in numeric tag order, other than `exclude`, whose tagged commit
+    is reachable from `main` now (G-1 A, G-6 A+; #84); None when the record holds no such release.
+    An unproven entry is skipped: a planted entry neither runs as the previous release nor, being
+    higher, blocks the admission of a real one."""
     candidates = [tag for tag in record.tags() if version(tag) is not None and tag != exclude]
     for tag in sorted(candidates, key=lambda t: version(t) or (0, 0, 0), reverse=True):
-        found = record.release(tag)
+        try:
+            found = record.release(tag)
+        except Unproven as skipped:
+            # Visible in the job log: a real release skipped here weakens the baseline (#84).
+            sys.stderr.write(f"::warning::release record: {skipped}; skipped\n")
+            continue
         if found.tag != tag or not COMMIT.fullmatch(found.commit):
             raise CannotTell(f"{tag}: the record entry names no tagged commit")
         if reach.reachable(found.commit):
@@ -238,6 +268,32 @@ def _error_codes(response: Response) -> set[str]:
 NEXT_LINK = re.compile(r'<([^>]+)>\s*;\s*rel="?next"?')
 
 
+def _blob_digest(blob: bytes) -> str:
+    return "sha256:" + hashlib.sha256(blob).hexdigest()
+
+
+def release_manifest(tag: str, commit: str, composition: str) -> bytes:
+    """The release artifact's manifest, byte for byte as `publish` pushes it: content-addressed,
+    so its digest is known before the push and the publish job attests it first (#84)."""
+    content = composition.encode("utf-8")
+    manifest = {
+        "schemaVersion": 2,
+        "mediaType": MANIFEST_TYPE,
+        "artifactType": ARTIFACT_TYPE,
+        "config": {"mediaType": EMPTY_TYPE, "digest": _blob_digest(EMPTY_BLOB), "size": 2},
+        "layers": [
+            {
+                "mediaType": COMPOSITION_TYPE,
+                "digest": _blob_digest(content),
+                "size": len(content),
+                "annotations": {"org.opencontainers.image.title": "compose.release.yaml"},
+            }
+        ],
+        "annotations": {REVISION: commit, VERSION: tag},
+    }
+    return json.dumps(manifest, sort_keys=True).encode("utf-8")
+
+
 class GhcrRecord:
     def __init__(
         self,
@@ -317,10 +373,10 @@ class GhcrRecord:
             commit = str(manifest["annotations"][REVISION])
             [layer] = [x for x in manifest["layers"] if x.get("mediaType") == COMPOSITION_TYPE]
             digest = str(layer["digest"])
-        except (ValueError, KeyError, TypeError):
-            raise CannotTell(f"{tag}: not a release artifact") from None
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise NotARelease(f"{tag}: not a release artifact") from None
         if manifest.get("artifactType") != ARTIFACT_TYPE:
-            raise CannotTell(f"{tag}: not a release artifact")
+            raise NotARelease(f"{tag}: not a release artifact")
         blob = self._call("GET", f"/v2/{self.repository}/blobs/{digest}")
         if blob.status != 200:
             raise CannotTell(f"{tag}: release composition cannot be obtained ({blob.status})")
@@ -329,8 +385,8 @@ class GhcrRecord:
         try:
             composition = blob.body.decode("utf-8")
         except UnicodeDecodeError:
-            raise CannotTell(f"{tag}: release composition is not text") from None
-        return Release(tag=tag, commit=commit, composition=composition)
+            raise NotARelease(f"{tag}: release composition is not text") from None
+        return Release(tag=tag, commit=commit, composition=composition, manifest=answer.body)
 
     def _upload(self, blob: bytes) -> str:
         digest = "sha256:" + hashlib.sha256(blob).hexdigest()
@@ -358,23 +414,9 @@ class GhcrRecord:
             raise CannotTell(
                 f"{tag}: the record already holds it or cannot tell ({existing.status})"
             )
-        content = composition.encode("utf-8")
-        manifest = {
-            "schemaVersion": 2,
-            "mediaType": MANIFEST_TYPE,
-            "artifactType": ARTIFACT_TYPE,
-            "config": {"mediaType": EMPTY_TYPE, "digest": self._upload(EMPTY_BLOB), "size": 2},
-            "layers": [
-                {
-                    "mediaType": COMPOSITION_TYPE,
-                    "digest": self._upload(content),
-                    "size": len(content),
-                    "annotations": {"org.opencontainers.image.title": "compose.release.yaml"},
-                }
-            ],
-            "annotations": {REVISION: commit, VERSION: tag},
-        }
-        body = json.dumps(manifest, sort_keys=True).encode("utf-8")
+        self._upload(EMPTY_BLOB)
+        self._upload(composition.encode("utf-8"))
+        body = release_manifest(tag, commit, composition)
         put = self._call(
             "PUT",
             f"/v2/{self.repository}/manifests/{tag}",
@@ -385,6 +427,208 @@ class GhcrRecord:
         if put.status != 201:
             raise CannotTell(f"{tag}: release manifest push failed ({put.status})")
         return "sha256:" + hashlib.sha256(body).hexdigest()
+
+
+# Provenance of a record entry (EKO-1-48, #84) ---------------------------------------------------
+
+SOURCE_REPOSITORY = "TanerCRB/Eko_CRM"
+# GitHub's numeric id of SOURCE_REPOSITORY: a repository deleted and re-created under the same
+# name gets a new one, so its workflows cannot pass for this repository's.
+SOURCE_REPOSITORY_ID = str(1_428_731_800)
+RELEASE_WORKFLOW = ".github/workflows/release.yml"
+PROVENANCE_PREDICATE = "https://slsa.dev/provenance/v1"
+MANIFEST_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+# The most attestations one entry may carry: gh verifies at most this many (`--limit`).
+MAX_ATTESTATIONS = 300
+
+# The entries published before the publish job attested anything (#84): each is accepted only at
+# the manifest digest and commit its own release run logged ("releases publish: published TAG as
+# DIGEST", runs of 2026-11-07 and 2026-11-20). Overwriting one changes its digest, which then
+# proves nothing. Closed list: a new release is proven by its attestation, never added here.
+LEGACY_RELEASES: dict[str, tuple[str, str]] = {
+    "v0.1.1": (
+        "sha256:52f8dcb0a7de3b420676e8f785a2c73e3cf92fc13f5cf1bfd7f464cce91a1d6f",
+        "794c04abb0c92292c506861e819ea0919b8d5fb6",
+    ),
+    "v0.1.2": (
+        "sha256:a0b4ccf53682bf5381712aeaa0d65db50af698077e00a9ce577b17324476f43d",
+        "be0c5f73bc5d2b479ce912a2e398ffa663f6dee9",
+    ),
+}
+
+
+class Provenance(Protocol):
+    def attested(self, found: Release) -> bool: ...
+
+
+def proven(found: Release, provenance: Provenance) -> bool:
+    """Was `found` published by `release.yml` on its own tag and commit? A legacy tag is proven
+    by its logged digest alone; any other entry by its attestation."""
+    if not MANIFEST_DIGEST.fullmatch(found.manifest_digest) or not COMMIT.fullmatch(found.commit):
+        return False
+    legacy = LEGACY_RELEASES.get(found.tag)
+    if legacy is not None:
+        return (found.manifest_digest, found.commit) == legacy
+    return provenance.attested(found)
+
+
+@dataclass(frozen=True)
+class ProvenRecord:
+    """The record as its readers see it: every tag is listed (a tag the record holds stays
+    published, so it is never published twice), but only a proven entry is a release."""
+
+    inner: Record
+    provenance: Provenance
+
+    def tags(self) -> list[str]:
+        return self.inner.tags()
+
+    def release(self, tag: str) -> Release:
+        try:
+            found = self.inner.release(tag)
+        except NotARelease as error:
+            raise Unproven(str(error)) from None
+        if not proven(found, self.provenance):
+            raise Unproven(f"{tag}: no proof that {RELEASE_WORKFLOW} published this entry")
+        return found
+
+
+def expected_certificate(found: Release) -> dict[str, str]:
+    """The signing certificate of `release.yml` of this repository, run by a push of this tag at
+    this commit, on a GitHub-hosted runner."""
+    signer = f"https://github.com/{SOURCE_REPOSITORY}/{RELEASE_WORKFLOW}@refs/tags/{found.tag}"
+    return {
+        "issuer": "https://token.actions.githubusercontent.com",
+        "buildSignerURI": signer,
+        "buildSignerDigest": found.commit,
+        "sourceRepositoryURI": f"https://github.com/{SOURCE_REPOSITORY}",
+        "sourceRepositoryIdentifier": SOURCE_REPOSITORY_ID,
+        "sourceRepositoryDigest": found.commit,
+        "sourceRepositoryRef": f"refs/tags/{found.tag}",
+        "buildTrigger": "push",
+        "runnerEnvironment": "github-hosted",
+    }
+
+
+def certificate_matches(certificate: dict[str, object], found: Release) -> bool:
+    """Does `certificate` prove `found`? CannotTell when gh's output lacks a field this check
+    reads (its format changed: a silent "unproven" would skip every real release), or when the
+    certificate is release.yml's on this tag but differs elsewhere (the tag was moved, or the
+    record is not what the release run wrote)."""
+    expected = expected_certificate(found)
+    missing = sorted(key for key in expected if key not in certificate)
+    if missing:
+        raise CannotTell(f"{found.tag}: gh attestation output lacks {', '.join(missing)}")
+    if all(certificate[key] == value for key, value in expected.items()):
+        return True
+    if certificate["buildSignerURI"] == expected["buildSignerURI"]:
+        raise CannotTell(f"{found.tag}: release.yml attested it at another commit or context")
+    return False
+
+
+Runner = Callable[[list[str], dict[str, str]], subprocess.CompletedProcess[str]]
+
+
+GH_TIMEOUT_SECONDS = 300
+
+
+def run_gh(args: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            ["gh", *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, **env},
+            timeout=GH_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise CannotTell(f"gh attestation verify could not run: {type(error).__name__}") from None
+
+
+class GitHubAttestations:
+    """Attestations of a record entry, over the GitHub REST API and `gh attestation verify`.
+
+    No attestation at all (404, or an empty list) proves nothing: the entry is skipped. Once any
+    attestation exists, `gh` checks every signature and that it covers this manifest; a failure
+    there cannot tell a forged bundle from an unreachable trust root, so it is red (CannotTell),
+    never a skip. The certificate fields are then checked here (certificate_matches)."""
+
+    def __init__(
+        self, token: str, transport: Transport = https_transport, run: Runner = run_gh
+    ) -> None:
+        if not token:
+            raise CannotTell("no token to read the attestations")
+        self._token = token
+        self._transport = transport
+        self._run = run
+
+    def _listed(self, digest: str) -> int:
+        """How many provenance attestations the repository holds for `digest` (0 on a 404).
+        More than MAX_ATTESTATIONS is red: gh reads at most that many, and a flood of
+        attestations from other workflows must not hide release.yml's."""
+        query = urllib.parse.urlencode({"predicate_type": PROVENANCE_PREDICATE, "per_page": 100})
+        url: str | None = (
+            f"{GITHUB_API}/repos/{SOURCE_REPOSITORY}/attestations/"
+            f"{urllib.parse.quote(digest)}?{query}"
+        )
+        headers = {
+            "Authorization": f"Bearer {self._token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "eko-crm-release-record",
+        }
+        count = 0
+        while url is not None:
+            answer = self._transport("GET", url, headers, None)
+            if answer.status == 404 and count == 0:
+                return 0
+            if answer.status != 200:
+                raise CannotTell(f"{digest}: the attestations cannot be listed ({answer.status})")
+            try:
+                count += len(json.loads(answer.body)["attestations"])
+            except (ValueError, KeyError, TypeError):
+                raise CannotTell(f"{digest}: the attestation listing is unreadable") from None
+            if count > MAX_ATTESTATIONS:
+                raise CannotTell(f"{digest}: more than {MAX_ATTESTATIONS} attestations")
+            link = NEXT_LINK.search(answer.headers.get("link", ""))
+            url = link.group(1) if link else None
+        return count
+
+    def attested(self, found: Release) -> bool:
+        digest = found.manifest_digest
+        if not MANIFEST_DIGEST.fullmatch(digest):
+            return False
+        if self._listed(digest) == 0:
+            return False
+        with tempfile.TemporaryDirectory() as scratch:
+            # gh verifies an artifact by its file's digest: the manifest bytes are that artifact.
+            artifact = Path(scratch) / "manifest.json"
+            artifact.write_bytes(found.manifest)
+            done = self._run(
+                [
+                    "attestation",
+                    "verify",
+                    str(artifact),
+                    "--repo",
+                    SOURCE_REPOSITORY,
+                    "--predicate-type",
+                    PROVENANCE_PREDICATE,
+                    "--format",
+                    "json",
+                    "--limit",
+                    str(MAX_ATTESTATIONS),
+                ],
+                {"GH_TOKEN": self._token},
+            )
+        if done.returncode != 0:
+            raise CannotTell(f"{found.tag}: gh attestation verify exited {done.returncode}")
+        try:
+            results = json.loads(done.stdout)
+            certificates = [r["verificationResult"]["signature"]["certificate"] for r in results]
+        except (ValueError, KeyError, TypeError):
+            raise CannotTell(f"{found.tag}: gh attestation verify output unreadable") from None
+        return any(isinstance(c, dict) and certificate_matches(c, found) for c in certificates)
 
 
 # The tag in the repository, over the GitHub REST API -------------------------------------------
@@ -452,8 +696,14 @@ def report(out: TextIO, line: str) -> None:
     out.write(line + "\n")
 
 
-def record_from_environment() -> GhcrRecord:
+def ghcr_from_environment() -> GhcrRecord:
+    """The raw record, for the publish job's push only; every reader goes through ProvenRecord."""
     return GhcrRecord(os.environ.get("RELEASE_RECORD_TOKEN", ""))
+
+
+def record_from_environment() -> ProvenRecord:
+    token = os.environ.get("RELEASE_RECORD_TOKEN", "")
+    return ProvenRecord(GhcrRecord(token), GitHubAttestations(token))
 
 
 def reach_from_environment() -> GitReachability:
@@ -495,12 +745,26 @@ def main(
     publish.add_argument("--tag", required=True)
     publish.add_argument("--commit", required=True)
     publish.add_argument("--composition", required=True)
+    publish.add_argument("--expect-digest", help="refuse to push any other manifest")
+    digest_of = commands.add_parser("digest")
+    digest_of.add_argument("--tag", required=True)
+    digest_of.add_argument("--commit", required=True)
+    digest_of.add_argument("--composition", required=True)
     args = parser.parse_args(argv)
     prefix = f"releases {args.command}:"
     try:
+        if args.command == "digest":
+            if version(args.tag) is None or not COMMIT.fullmatch(args.commit):
+                raise CannotTell(f"{args.tag} at {args.commit!r}: not a release tag and commit")
+            text = Path(args.composition).read_text(encoding="utf-8")
+            report(out, f"digest={_blob_digest(release_manifest(args.tag, args.commit, text))}")
+            return 0
         if args.command == "publish":
             text = Path(args.composition).read_text(encoding="utf-8")
-            digest = record_from_environment().publish(args.tag, args.commit, text)
+            body = release_manifest(args.tag, args.commit, text)
+            if args.expect_digest is not None and _blob_digest(body) != args.expect_digest:
+                raise CannotTell(f"{args.tag}: the manifest is not the attested one")
+            digest = ghcr_from_environment().publish(args.tag, args.commit, text)
             report(out, f"{prefix} published {args.tag} as {digest}")
             return 0
         if args.command == "tag-commit":

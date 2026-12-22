@@ -3,8 +3,9 @@
 # then run on the tagged commit, each project image is built once and the checked images are
 # pushed to ghcr.io/tanercrb/eko-crm/*, and the release composition naming their digests is
 # published as an OCI artifact. Only the publish job holds packages: write; it runs only when the
-# admission and every check succeeded. No stored secret: every registry call uses this run's own
-# GITHUB_TOKEN. A failed run publishes nothing; images pushed by a run that failed afterwards are
+# admission and every check succeeded; it attests the release record entry before pushing it, so
+# readers accept only entries this workflow wrote (EKO-1-48, #84). No stored secret: every
+# registry call uses this run's own GITHUB_TOKEN. A failed run publishes nothing; images pushed by a run that failed afterwards are
 # not a release (G-9 A).
 name: release
 
@@ -28,6 +29,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      attestations: read
     outputs:
       admitted: ${{ steps.admit.outputs.admitted }}
       tag: ${{ steps.admit.outputs.tag }}
@@ -64,6 +66,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      attestations: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -188,6 +191,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      attestations: read
     outputs:
       postgres: ${{ steps.pulled-digests.outputs.postgres }}
     steps:
@@ -248,6 +252,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # EKO-1-48 (#84): the OIDC token signs the record entry's provenance attestation.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -316,6 +323,20 @@ jobs:
         run: |
           uv run python -m tests.support.release_composition render --tag "$RELEASE_TAG" --digests "$RUNNER_TEMP/digests.env" --postgres "$POSTGRES_DIGEST" --out "$RUNNER_TEMP/compose.release.yaml"
           uv run python -m tests.support.release_composition check --composition "$RUNNER_TEMP/compose.release.yaml"
+      # EKO-1-48 (#84): the entry's manifest is content-addressed, so its digest is known before
+      # the push; it is attested first, and publish refuses any other manifest.
+      - name: Digest of the release record entry
+        id: entry
+        working-directory: backend
+        env:
+          RELEASE_TAG: ${{ needs.admission.outputs.tag }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: uv run python -m tests.support.releases digest --tag "$RELEASE_TAG" --commit "$RELEASE_COMMIT" --composition "$RUNNER_TEMP/compose.release.yaml" >> "$GITHUB_OUTPUT"
+      - name: Attest the release record entry (EKO-1-48, #84)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/tanercrb/eko-crm/release
+          subject-digest: ${{ steps.entry.outputs.digest }}
       # The release exists from this step on; publish refuses a tag the record already holds.
       - name: Publish the release composition
         working-directory: backend
@@ -323,4 +344,5 @@ jobs:
           RELEASE_RECORD_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.admission.outputs.tag }}
           RELEASE_COMMIT: ${{ github.sha }}
-        run: uv run python -m tests.support.releases publish --tag "$RELEASE_TAG" --commit "$RELEASE_COMMIT" --composition "$RUNNER_TEMP/compose.release.yaml"
+          ENTRY_DIGEST: ${{ steps.entry.outputs.digest }}
+        run: uv run python -m tests.support.releases publish --tag "$RELEASE_TAG" --commit "$RELEASE_COMMIT" --composition "$RUNNER_TEMP/compose.release.yaml" --expect-digest "$ENTRY_DIGEST"

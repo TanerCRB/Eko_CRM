@@ -169,7 +169,12 @@ def test_eko115_k07_contrast_packages_read_is_allowed_on_a_record_reading_job() 
 def test_eko115_k07_ci_reads_the_record_in_the_runtime_job() -> None:
     _, head = base_and_head()
     runtime = head["jobs"]["runtime"]
-    assert runtime["permissions"] == {"contents": "read", "packages": "read"}
+    # EKO-1-48 (#84): a record reader also reads the entries' provenance attestations.
+    assert runtime["permissions"] == {
+        "contents": "read",
+        "packages": "read",
+        "attestations": "read",
+    }
     assert rw.CI_LOGIN_STEP in runtime["steps"]
     assert runtime["steps"][0]["with"]["fetch-depth"] == 0
     tests = [s for s in runtime["steps"] if "pytest" in str(s.get("run", ""))]
@@ -180,7 +185,12 @@ def test_eko115_k07_ci_reads_the_record_in_the_runtime_job() -> None:
 def test_eko115_k07_ci_reads_the_record_in_the_backend_job() -> None:
     _, head = base_and_head()
     backend = head["jobs"]["backend"]
-    assert backend["permissions"] == {"contents": "read", "packages": "read"}
+    # EKO-1-48 (#84): a record reader also reads the entries' provenance attestations.
+    assert backend["permissions"] == {
+        "contents": "read",
+        "packages": "read",
+        "attestations": "read",
+    }
     assert rw.CI_LOGIN_STEP in backend["steps"]
     assert backend["steps"][0]["with"]["fetch-depth"] == 0
     compat = [s for s in backend["steps"] if "openapi_compat" in str(s.get("run", ""))]

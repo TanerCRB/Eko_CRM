@@ -64,6 +64,8 @@ def read_only_token(workflow: Workflow) -> list[str]:
         allowed = [{"contents": "read"}]
         if job_id in RECORD_JOBS and reads_release_record(job):
             allowed.append({"contents": "read", "packages": "read"})
+            # EKO-1-48 (#84): a record reader verifies each entry's provenance attestation.
+            allowed.append({"contents": "read", "packages": "read", "attestations": "read"})
         if permissions is not None and permissions not in allowed:
             problems.append(f"{job_id}: permissions {permissions!r}")
     return problems
