@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict
 
+from app.auth.addresses import FORWARDED_FOR, counted_address
 from app.auth.gate import (
     LOGIN_COOKIE,
     SESSION_COOKIE,
@@ -73,9 +74,9 @@ def _clear(response: Response, name: str, samesite: Literal["lax", "strict"]) ->
 
 
 # A refused or unavailable callback is a top-level navigation the SPA never sees, so it goes to
-# the SPA's failure page instead of a JSON body (Reviewer R-03).
+# the SPA's failure page instead of a JSON body (Reviewer R-03); so does a refused login start
+# (EKO-2-05, #170 R-08).
 LOGIN_FAILED_PAGE = "/logowanie-nieudane"
-_LOGIN_UNAVAILABLE: dict[int | str, dict[str, Any]] = {503: {"model": Problem}}
 _UNAUTHENTICATED: dict[int | str, dict[str, Any]] = {
     401: {"model": Problem},
     403: {"model": Problem},
@@ -89,12 +90,24 @@ _UNAUTHENTICATED: dict[int | str, dict[str, Any]] = {
     status_code=303,
     response_model=Redirect,
     responses={
-        303: {"model": Redirect, "description": "To the identity server's login page."},
-        **_LOGIN_UNAVAILABLE,
+        303: {
+            "model": Redirect,
+            "description": (
+                f"To the identity server's login page; to {LOGIN_FAILED_PAGE} when the start was "
+                "refused (open login transactions at their limit, overall or from the caller's "
+                "address) or storage is unavailable, with no cookie set."
+            ),
+        },
     },
 )
 def login_start(request: Request, response: Response, return_to: str | None = None) -> Redirect:
-    started = authenticator(request).start_login(return_to)
+    address = counted_address(
+        request.headers.get(FORWARDED_FOR), request.client.host if request.client else None
+    )
+    try:
+        started = authenticator(request).start_login(return_to, address)
+    except (Unavailable, StorageUnavailable):
+        return _redirect(response, LOGIN_FAILED_PAGE)
     response.set_cookie(
         LOGIN_COOKIE,
         started.transaction,
@@ -157,7 +170,21 @@ def login_callback(
     "/session", operation_id="session_read", response_model=SessionInfo, responses=_UNAUTHENTICATED
 )
 def session_read(caller: Annotated[Caller, Depends(current_caller)]) -> SessionInfo:
-    return SessionInfo(subject=caller.subject, name=caller.name, roles=sorted(caller.roles))
+    return SessionInfo(
+        subject=caller.subject, name=_sendable(caller.name), roles=sorted(caller.roles)
+    )
+
+
+def _sendable(name: str | None) -> str | None:
+    """The token's name as the answer can carry it: a name UTF-8 cannot encode (a lone surrogate)
+    is sent as null, as the display-name copy stores it (EKO-2-05, #242; EKO-3-08 A-11)."""
+    if name is None:
+        return None
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return name
 
 
 @router.post("/logout", operation_id="logout", response_model=LoggedOut, responses=_UNAUTHENTICATED)

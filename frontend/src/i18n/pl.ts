@@ -460,10 +460,12 @@ export const messages = {
     heldBody:
       "Kalendarz Google jest połączony, ale Eko CRM jeszcze nie zapisuje w nim wizyt, bo nie potwierdził, że to ten sam kalendarz co przy poprzednim połączeniu. Jeśli połączono inne konto Google, połącz ponownie poprzednie. Twoje wizyty są zapisane w Eko CRM.",
   },
+  // EKO-2-05 (#170 R-08): a refused login start lands here too (too many logins started at once, or
+  // the server briefly unavailable), so the text names both causes.
   loginFailed: {
     title: "Logowanie nie powiodło się",
     explanation:
-      "Logowanie trwało zbyt długo albo zostało przerwane. Zaloguj się jeszcze raz, aby przejść do aplikacji.",
+      "Logowanie trwało zbyt długo, zostało przerwane albo serwer jest chwilowo niedostępny. Zaloguj się jeszcze raz za chwilę, aby przejść do aplikacji.",
     retry: "Spróbuj ponownie",
   },
 } as const;

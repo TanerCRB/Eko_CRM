@@ -85,6 +85,12 @@ http://{$APP_HOST}, http://{$AUTH_HOST} {
 	header Strict-Transport-Security "max-age=31536000"
 	route {
 		import no_api_description
+		# EKO-2-05 (#196): a request body for the backend is cut here, one layer before the
+		# backend's own 413 at 2 MiB (`REQUEST_BODY_LIMIT`); the margin keeps that 413 the answer a
+		# valid client meets, and a body past it never reaches the backend container.
+		request_body /api/* {
+			max_size 2112KiB
+		}
 		reverse_proxy /api/* backend:8000
 		reverse_proxy frontend:8080
 	}
