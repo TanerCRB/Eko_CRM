@@ -59,9 +59,11 @@ class AppSession(Base):
 
 
 class LoginTransaction(Base):
-    """A login between its start and its callback; no personal data (ADR-0005). Revision 0003."""
+    """A login between its start and its callback (revision 0003). Personal data only in
+    `client_key`, PD-S2 (ADR-0005, as extended by the EKO-2-05 addendum; revision 0019)."""
 
     __tablename__ = "login_transaction"
+    __table_args__ = (Index("ix_login_transaction_client_key", "client_key", "created_at"),)
 
     # SHA-256 of the transaction cookie's identifier.
     transaction_hash: Mapped[str] = mapped_column(Text(collation="C"), primary_key=True)
@@ -72,6 +74,9 @@ class LoginTransaction(Base):
     # A path of the single-page application; opaque identifiers only (ADR-0005).
     return_to: Mapped[str] = mapped_column(Text(collation="C"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    # HMAC-SHA256 of the client address the start came from, under a key derived from the session
+    # key (EKO-2-05); null for a start with no known address and for rows before revision 0019.
+    client_key: Mapped[str | None] = mapped_column(Text(collation="C"))
 
 
 class StaffDisplayNameRow(Base):

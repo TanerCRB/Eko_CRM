@@ -277,7 +277,7 @@ def test_fix1_b01_the_cap_is_the_named_policy_value() -> None:
 
 
 @pytest.mark.parametrize(("planted", "accepted"), [(CAP - 1, True), (CAP, False), (CAP + 1, False)])
-def test_fix1_b01_login_start_beyond_the_open_transaction_cap_answers_503(
+def test_fix1_b01_login_start_beyond_the_open_transaction_cap_goes_to_the_failure_page(
     make_app: AppFactory,
     browser_for: Any,
     clock: FakeClock,
@@ -291,8 +291,8 @@ def test_fix1_b01_login_start_beyond_the_open_transaction_cap_answers_503(
         assert answer.status_code == 303, answer.text
         assert transaction_count(pg) == planted + 1
     else:
-        assert answer.status_code == 503, answer.text
-        assert answer.json() == {"detail": "temporarily unavailable"}
+        # A top-level navigation: the SPA's failure page, never a JSON body (EKO-2-05, #170 R-08).
+        assert (answer.status_code, answer.headers["location"]) == (303, FAILURE_PAGE), answer.text
         assert set_cookies(answer) == []
         assert transaction_count(pg) == planted
 

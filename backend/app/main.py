@@ -38,7 +38,7 @@ from app.api.reference import router as reference_router
 from app.api.reps import router as reps_router
 from app.api.visits import LARGEST_VISIT_BODY
 from app.api.visits import router as visits_router
-from app.auth.crypto import Sealer
+from app.auth.crypto import Sealer, derive_key
 from app.auth.gate import (
     AccessFirstRoute,
     OriginRefused,
@@ -438,6 +438,7 @@ def create_app() -> FastAPI:
             oidc=OidcClient(auth_settings, http),
             sealer=Sealer(auth_settings.session_key()),
             clock=clock,
+            address_key=derive_key(auth_settings.session_key(), "login-start client address"),
         )
 
         @asynccontextmanager
