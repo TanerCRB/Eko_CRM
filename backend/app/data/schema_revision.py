@@ -9,6 +9,7 @@ migration tool (ADR-0004 *Migrations*).
 import ast
 import enum
 import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,6 +22,12 @@ from app.data.database import connect_args, database_url
 logger = logging.getLogger(__name__)
 
 VERSIONS_DIR = Path(__file__).resolve().parents[2] / "migrations" / "versions"
+
+# The one form a revision identifier may take (EKO-1-47, #128): ASCII letters, digits and
+# underscores, at most the 32 characters of `alembic_version.version_num`. Identifiers reach the
+# plain-text refusal lines ADR-0005's addendum keeps as they are, so a newline or a terminal escape
+# must never be one; the shipped tree is refused before any identifier of it is written anywhere.
+REVISION_IDENTIFIER = re.compile(r"[A-Za-z0-9_]{1,32}")
 
 
 class RevisionRefused(Exception):
@@ -84,7 +91,15 @@ def tree_from_files(versions_dir: Path) -> RevisionTree:
         found = _revision_assignments(path.read_text(encoding="utf-8"))
         revision, parent = found.get("revision"), found.get("down_revision")
         if not isinstance(revision, str) or not (parent is None or isinstance(parent, str)):
-            raise RevisionRefused(f"{path.name}: no single revision and parent")
+            raise RevisionRefused(f"{path.name!a}: no single revision and parent")
+        # The refusal names the file, never the identifier it refuses.
+        if not REVISION_IDENTIFIER.fullmatch(revision) or not (
+            parent is None or REVISION_IDENTIFIER.fullmatch(parent)
+        ):
+            raise RevisionRefused(
+                f"{path.name!a}: a revision identifier outside letters, digits and underscores"
+                " (at most 32)"
+            )
         if revision in parents:
             raise RevisionRefused(f"revision {revision} defined twice")
         parents[revision] = parent
@@ -126,8 +141,25 @@ def place(database: DatabaseRevision, tree: RevisionTree) -> Placement:
     return Placement.UNPLACEABLE
 
 
+# At most this many `alembic_version` rows are named in a refusal (EKO-1-47).
+NAMED_ROWS = 3
+
+
+def _shown(value: object) -> str:
+    """A database-read identifier as a refusal line may carry it: kept when it is in the rule's
+    form, else escaped to printable ASCII and cut, so no row writes a newline or terminal escape."""
+    if isinstance(value, str) and REVISION_IDENTIFIER.fullmatch(value):
+        return value
+    return ascii(value)[:40]
+
+
 def _reason(placement: Placement, database: DatabaseRevision, tree: RevisionTree) -> str:
-    found = ", ".join(database.versions or ()) or "none"
+    # The rows come from the database, not from the code's tree: a row an older release, a restore
+    # or a manual stamp wrote is not bound by the tree's rule, so each is shown bounded.
+    versions = database.versions or ()
+    found = ", ".join(_shown(v) for v in versions[:NAMED_ROWS]) or "none"
+    if len(versions) > NAMED_ROWS:
+        found += f" and {len(versions) - NAMED_ROWS} more"
     return f"database revision {found} is {placement.value} ({tree.head})"
 
 
