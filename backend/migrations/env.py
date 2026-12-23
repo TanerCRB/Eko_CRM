@@ -79,7 +79,13 @@ def refuse_any_step(
 
 
 def run_upgrade() -> None:
-    tree = code_tree()
+    # A destination Alembic resolves on a branched tree (`upgrade heads`, a revision, `stamp`,
+    # `downgrade`) reaches here, not destination()'s handler: refuse naming every head too
+    # (EKO-1-47, #127), before any connection.
+    try:
+        tree = code_tree()
+    except RevisionRefused as refused:
+        raise SystemExit(f"migrate refused: {refused}") from None
     target = destination()
     if not isinstance(target, str) or target != tree.head:
         raise SystemExit(f"migrate refused: it upgrades only to the code's head ({tree.head})")
