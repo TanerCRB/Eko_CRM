@@ -11,6 +11,10 @@ LOGIN_TRANSACTION_VALIDITY = timedelta(minutes=10)
 # start a few logins each per ten minutes; 1000 leaves that twentyfold room while bounding what
 # anonymous callers can make persist to about 2.4 MB (a row is at most ~2.4 KB).
 OPEN_LOGIN_TRANSACTION_LIMIT = 1000
+# Open login transactions at once from one client address (EKO-2-05, #170, B-03), so that one
+# source cannot hold the cap above: an office behind one address keeps about fifty staff starting
+# logins together, and a caller filling the cap needs at least 17 addresses.
+OPEN_LOGIN_TRANSACTIONS_PER_ADDRESS_LIMIT = 60
 # Retention bounds count from creation; "no later than" includes the bound (ADR-0005).
 SESSION_RETENTION = ABSOLUTE_LIMIT
 LOGIN_TRANSACTION_RETENTION = timedelta(hours=1)

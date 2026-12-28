@@ -23,7 +23,9 @@ describe("R-03: the refused-login page explains the failure and offers a new log
 
     expect(screen.getByRole("heading", { level: 1, name: "Logowanie nie powiodło się" })).toBeVisible();
     expect(screen.getByText("Eko CRM")).toBeInTheDocument();
-    expect(screen.getByText(/trwało zbyt długo albo zostało przerwane/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/trwało zbyt długo, zostało przerwane albo serwer jest chwilowo niedostępny/),
+    ).toBeInTheDocument();
     expect(calls).toEqual([]);
     expect(assign).not.toHaveBeenCalled();
   });

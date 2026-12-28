@@ -16,6 +16,7 @@ from app.auth.crypto import (
     Sealer,
     digest,
     is_opaque,
+    keyed_digest,
     new_opaque,
     new_verifier,
     pkce_challenge,
@@ -37,6 +38,7 @@ from app.domain.caller import Caller
 from app.domain.session_policy import (
     LOGIN_TRANSACTION_VALIDITY,
     OPEN_LOGIN_TRANSACTION_LIMIT,
+    OPEN_LOGIN_TRANSACTIONS_PER_ADDRESS_LIMIT,
     SessionTimes,
     login_transaction_valid_at,
 )
@@ -107,6 +109,8 @@ class Authenticator:
     sealer: Sealer
     clock: Clock
     public_routes: tuple[object, ...] = field(default=())
+    # The key client addresses are counted under (EKO-2-05), derived from the session key.
+    address_key: bytes = field(default=b"", repr=False)
 
     # Sealing -----------------------------------------------------------------------------------
 
@@ -120,12 +124,25 @@ class Authenticator:
 
     # Login -------------------------------------------------------------------------------------
 
-    def start_login(self, return_to: str | None) -> LoginStart:
+    def start_login(self, return_to: str | None, address: str | None = None) -> LoginStart:
+        """`address` is the client address the start is counted under (`auth.addresses`), or None
+        when none is known; it is stored only as a keyed digest, never as it is (ADR-0005)."""
         now = self.clock.now()
+        since = now - LOGIN_TRANSACTION_VALIDITY
+        # One address may hold only part of the cap below (EKO-2-05, #170, Auditor B-03).
+        client_key = None
+        if address is not None:
+            if not self.address_key:
+                raise RuntimeError("no address key: client addresses are never stored unkeyed")
+            client_key = keyed_digest(self.address_key, address)
+            if self.store.count_transactions_from(client_key, since) >= (
+                OPEN_LOGIN_TRANSACTIONS_PER_ADDRESS_LIMIT
+            ):
+                # Neither the address nor its digest is logged (ADR-0005 *What may appear in logs*).
+                logger.warning("open login transactions from one address at their limit; refused")
+                raise Unavailable
         # Anonymous callers start logins; their open transactions are capped (Auditor B-01).
-        if self.store.count_transactions_since(now - LOGIN_TRANSACTION_VALIDITY) >= (
-            OPEN_LOGIN_TRANSACTION_LIMIT
-        ):
+        if self.store.count_transactions_since(since) >= OPEN_LOGIN_TRANSACTION_LIMIT:
             logger.warning("open login transactions at their limit; login start refused")
             raise Unavailable
         transaction, state, nonce = new_opaque(), new_opaque(), new_opaque()
@@ -138,6 +155,7 @@ class Authenticator:
             self.sealer.seal(verifier.encode("ascii"), key),
             safe_return_to(return_to),
             now,
+            client_key,
         )
         location = self.oidc.authorization_url(state, nonce, pkce_challenge(verifier))
         return LoginStart(transaction, location)

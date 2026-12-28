@@ -153,7 +153,7 @@ def upgraded(
     assert rows_of(pg, SIDE, "SELECT to_regclass('note')::text") == [(None,)]
     code, output = run_migrate(pg, SIDE)
     assert code == 0, output[-2000:]
-    assert versions(pg, SIDE) == ["0018"]
+    assert versions(pg, SIDE) == ["0019"]
     # The reference: the same rows, restored into a database of their own at head.
     head_twin(pg, TWIN, rows)
     reference = side_app(make_app, browser_for, pg, stub, TWIN).login(REP_A, ["rep"])

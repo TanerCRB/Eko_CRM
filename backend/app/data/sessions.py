@@ -168,6 +168,7 @@ class SessionStore:
         verifier: bytes,
         return_to: str,
         now: datetime,
+        client_key: str | None = None,
     ) -> None:
         with self._connection() as connection:
             connection.execute(
@@ -178,6 +179,7 @@ class SessionStore:
                     verifier=verifier,
                     return_to=return_to,
                     created_at=now,
+                    client_key=client_key,
                 )
             )
             connection.commit()
@@ -189,6 +191,21 @@ class SessionStore:
                 select(func.count())
                 .select_from(LoginTransaction)
                 .where(LoginTransaction.created_at > created_after)
+            ).scalar_one()
+            connection.commit()
+        return int(count)
+
+    def count_transactions_from(self, client_key: str, created_after: datetime) -> int:
+        """Transactions from one client address created after the instant (EKO-2-05; an index on
+        `client_key, created_at` serves it)."""
+        with self._connection() as connection:
+            count = connection.execute(
+                select(func.count())
+                .select_from(LoginTransaction)
+                .where(
+                    LoginTransaction.client_key == client_key,
+                    LoginTransaction.created_at > created_after,
+                )
             ).scalar_one()
             connection.commit()
         return int(count)

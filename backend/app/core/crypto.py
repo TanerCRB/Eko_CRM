@@ -8,6 +8,7 @@ these names for `auth`'s own modules.
 
 import base64
 import hashlib
+import hmac
 import re
 import secrets
 
@@ -30,6 +31,17 @@ def is_opaque(value: str | None) -> bool:
 def digest(value: str) -> str:
     """What is stored for a browser identifier, state or nonce: never the value itself."""
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def derive_key(key: bytes, purpose: str) -> bytes:
+    """A key for one purpose from a server key, never usable as the server key itself."""
+    return hmac.new(key, f"eko-crm derived key: {purpose}".encode(), hashlib.sha256).digest()
+
+
+def keyed_digest(key: bytes, value: str) -> str:
+    """What is stored for a value that must be counted but not read back (EKO-2-05): HMAC-SHA256
+    under a server key, so a small value space (an IPv4 address) cannot be enumerated from it."""
+    return hmac.new(key, value.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def new_verifier() -> str:
