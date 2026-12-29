@@ -68,10 +68,12 @@ export interface VisitList {
   items: Visit[];
 }
 
-// Both inclusive Europe/Warsaw dates; a day is `first` = `last`.
+// Both inclusive Europe/Warsaw dates; a day is `first` = `last`. `own`: only the visits the caller
+// owns, of those it may read.
 export interface VisitPeriodQuery {
   first: string;
   last: string;
+  own?: boolean;
 }
 
 // Not exported, as `EditResult` in customers.ts: the contract check compares every exported type.
@@ -250,6 +252,9 @@ export function listVisitPeriod(query: VisitPeriodQuery): Promise<VisitsResult> 
     return Promise.resolve({ kind: "failed" });
   }
   const params = new URLSearchParams({ first: query.first, last: query.last });
+  if (query.own === true) {
+    params.set("own", "true");
+  }
   return readList(`/api/visits/period?${params.toString()}`);
 }
 

@@ -384,10 +384,18 @@ def list_visits(caller: CurrentCaller, store: Store, clock: CurrentClock) -> Vis
     responses=_REFUSALS,
 )
 def list_period(
-    caller: CurrentCaller, store: Store, clock: CurrentClock, period: Period
+    caller: CurrentCaller,
+    store: Store,
+    clock: CurrentClock,
+    period: Period,
+    own: Annotated[
+        bool,
+        Query(description="Only the visits the caller owns, of those it may read."),
+    ] = False,
 ) -> VisitList:
-    """The visits the caller may read whose start falls in the period's Warsaw days."""
-    return VisitList.of(service.list_visits(store, caller, period, clock))
+    """The visits the caller may read whose start falls in the period's Warsaw days; with `own`,
+    only those it owns (EKO-4-14, Issue #276)."""
+    return VisitList.of(service.list_visits(store, caller, period, clock, own))
 
 
 @router.get(

@@ -8,6 +8,8 @@ export interface Reminders {
   state: RemindersState;
   // Called once the server accepted a status change or a create made in this SPA (K-07).
   written: () => void;
+  // The user's own retry after a failed read (EKO-4-14, decision D11 on #322).
+  retry: () => void;
 }
 
 // `null` where no reminders are read: outside the signed-in app, or for a session holding

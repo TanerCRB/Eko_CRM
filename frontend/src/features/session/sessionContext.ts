@@ -13,6 +13,12 @@ export function holdsManager(session: SessionInfo | null): boolean {
   return session?.roles.includes("manager") ?? false;
 }
 
+// Reads every rep's records and also plans as a rep (EKO-4-14, #276): a screen for the caller's own
+// work asks the server for its own records only.
+export function holdsRepAndManager(session: SessionInfo | null): boolean {
+  return holdsRep(session) && holdsManager(session);
+}
+
 export function holdsRep(session: SessionInfo | null): boolean {
   return session?.roles.includes("rep") ?? false;
 }

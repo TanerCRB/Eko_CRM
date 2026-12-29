@@ -100,6 +100,8 @@ export const messages = {
     customerNotFound: "Nie znaleziono tego klienta wśród Twoich klientów.",
     restoreFirst: "Ten klient jest zarchiwizowany. Przywróć go, aby zaplanować wizytę.",
     refused: "Twoje konto nie może planować wizyt.",
+    customerNotOwn:
+      "Ten klient należy do innego handlowca. Wizytę u niego może zaplanować tylko jego opiekun.",
     saveFailed: "Nie udało się zaplanować wizyty. Spróbuj ponownie.",
     // EKO-4-02: moving, deleting (reschedule or cancel) and "did not happen".
     move: "Zmień termin",
@@ -125,6 +127,8 @@ export const messages = {
     changeCancelled: "Ta wizyta została odwołana i nie można jej już zmienić.",
     changeRestoreFirst:
       "Klient tej wizyty jest zarchiwizowany. Przywróć go, aby zmienić termin wizyty.",
+    changeOvertaken:
+      "Wizyta zmieniła się, zanim zmiana została zapisana. Sprawdź ją i spróbuj ponownie.",
     changeNotFound: "Nie znaleziono tej wizyty wśród Twoich wizyt.",
     changeFailed: "Nie udało się zapisać zmiany. Spróbuj ponownie.",
     // EKO-5-04 (VIS-11): the shell's prompt for a visit whose event was deleted in Google.
@@ -236,6 +240,7 @@ export const messages = {
     nothingDue: "Nic nie czeka na dziś",
     nothingDueExplanation: "Nie masz zadań z terminem na dziś ani zaległych.",
     loadFailed: "Nie udało się wczytać przypomnień.",
+    retry: "Spróbuj ponownie",
     badge: (count: number) => `Zadania na dziś i zaległe: ${String(count)}`,
     // My day's second column (EKO-4-10, P2 "Sprawy do załatwienia"): the same read, read-only.
     columnTitle: "Sprawy do załatwienia",

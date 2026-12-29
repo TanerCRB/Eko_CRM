@@ -113,7 +113,7 @@ export function App({ account, linkCallback = null }: AppProps = {}) {
             <h1>{messages.dashboard}</h1>
             <p>{messages.dashboardIntro}</p>
           </div>
-          {reminders === null ? null : <RemindersArea state={reminders.state} />}
+          {reminders === null ? null : <RemindersArea reminders={reminders} />}
         </>
       ) : (
         <Suspense fallback={<p role="status">{messages.loading}</p>}>

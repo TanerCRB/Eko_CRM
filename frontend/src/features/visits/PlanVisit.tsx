@@ -9,6 +9,7 @@ import { messages } from "../../i18n/pl";
 import { followLink } from "../../routing/location";
 import { today } from "../../time/warsaw";
 import { NEW_CUSTOMER_PATH } from "../customers/paths";
+import { holdsRepAndManager, useSession } from "../session/sessionContext";
 import { MY_DAY_PATH } from "./paths";
 import { fieldErrors, type Rejection } from "./wallTimeErrors";
 
@@ -21,25 +22,31 @@ type Outcome =
   | { kind: "rejected"; fields: Rejection[] }
   | { kind: "message"; text: string };
 
-function failureText(result: Exclude<PlanResult, { kind: "planned" } | { kind: "rejected" }>) {
+// The SPA cannot tell which 403 it got (the client reads no 403 body), so the caller's roles choose
+// the text: a caller who may plan was refused for another rep's customer (EKO-4-14, #276).
+function failureText(
+  result: Exclude<PlanResult, { kind: "planned" } | { kind: "rejected" }>,
+  ownOnly: boolean,
+) {
   switch (result.kind) {
     case "notFound":
       return messages.visit.customerNotFound;
     case "restoreFirst":
       return messages.visit.restoreFirst;
     case "refused":
-      return messages.visit.refused;
+      return ownOnly ? messages.visit.customerNotOwn : messages.visit.refused;
     case "failed":
       return messages.visit.saveFailed;
   }
 }
 
-function useCustomerChoices(): { state: CustomersState; retry: () => void } {
+// The customers offered: every one the server lists for the caller, or `owner`'s only when given.
+function useCustomerChoices(owner: string | undefined): { state: CustomersState; retry: () => void } {
   const [attempt, setAttempt] = useState(0);
   const [answer, setAnswer] = useState<{ attempt: number; result: ListResult } | null>(null);
   useEffect(() => {
     let current = true;
-    void listCustomers().then((result) => {
+    void listCustomers(owner === undefined ? {} : { owner }).then((result) => {
       if (current) {
         setAnswer({ attempt, result });
       }
@@ -47,7 +54,7 @@ function useCustomerChoices(): { state: CustomersState; retry: () => void } {
     return () => {
       current = false;
     };
-  }, [attempt]);
+  }, [attempt, owner]);
   return {
     state: answer?.attempt === attempt ? answer.result : { kind: "loading" },
     retry: () => {
@@ -66,7 +73,10 @@ interface PlanVisitProps {
 // shown at the field it names. One create per submit: a second one waits for the first.
 export function PlanVisit({ onPlanned }: PlanVisitProps) {
   const titleId = useId();
-  const customers = useCustomerChoices();
+  const session = useSession();
+  const ownOnly = holdsRepAndManager(session);
+  // The server lists every rep's customers to a manager, but plans only for the caller's own.
+  const customers = useCustomerChoices(ownOnly ? session?.subject : undefined);
   const [customerId, setCustomerId] = useState("");
   const [startDate, setStartDate] = useState(() => today());
   const [startTime, setStartTime] = useState("");
@@ -102,7 +112,7 @@ export function PlanVisit({ onPlanned }: PlanVisitProps) {
     } else if (result.kind === "rejected") {
       setOutcome({ kind: "rejected", fields: result.fields });
     } else {
-      setOutcome({ kind: "message", text: failureText(result) });
+      setOutcome({ kind: "message", text: failureText(result, ownOnly) });
     }
   }
 

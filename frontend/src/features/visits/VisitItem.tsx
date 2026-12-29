@@ -6,6 +6,7 @@ import { formatInstantTime } from "../../time/warsaw";
 import { customerLabel } from "./customerLabel";
 import { visitPath } from "./paths";
 import { VisitActions } from "./VisitActions";
+import { useVisitChanges } from "./visitChanges";
 import "../../styles/visits.css";
 
 // The visit's own address when it has one, else the customer's current address (VIS-3, G-8 A).
@@ -48,8 +49,10 @@ export function VisitFlags({ visit }: { visit: Visit }) {
 // Cancelled visit's notes stay and take new ones (VIS-12, K-07). A link, not an action on the visit.
 export function OpenVisitLink({ visit }: { visit: Visit }) {
   const path = visitPath(visit.id);
+  const changes = useVisitChanges();
   return (
     <a
+      ref={changes.opener(visit.id, "open")}
       className="text-link"
       href={path}
       aria-label={messages.visit.actionOn(messages.visit.open, customerLabel(visit), timeRange(visit))}
