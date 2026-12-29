@@ -18,7 +18,9 @@ kinds of function live here:
   (`app.services.calendar_sync`, `app.services.calendar_poll`): `read_owner_events`, by one
   owner's subject, reads no customer value; `apply_provider_times` and `record_awaiting_decision`,
   by one visit's identifier, under that visit's row lock and only while it is Planned, each write
-  only the visit columns they name, with the event record's in the same transaction.
+  only the visit columns they name, with the event record's in the same transaction. EKO-4-11 adds
+  `create_sent`, by one visit's identifier: it judges the customer under its row lock before a
+  create is sent, and writes the event record only.
 
 A job names its event record by identifier and holds its retry schedule, never a customer value,
 event content or a provider message. A visit's jobs are ordered by `position`, computed under the
@@ -779,15 +781,35 @@ class CalendarEventStore:
             connection.commit()
         return due
 
-    def create_sent(self, record_id: uuid.UUID, now: datetime) -> None:
-        """Before a create is handed to the provider: from now on it may be sent and unanswered."""
+    def create_sent(self, record_id: uuid.UUID, visit_id: uuid.UUID, now: datetime) -> bool:
+        """Before a create is handed to the provider: from now on it may be sent and unanswered.
+        False, with nothing written, when the visit's customer is archived or not the visit
+        owner's (#393). The customer row is locked `FOR SHARE`, before the event record, so an
+        archive or a reassignment in flight is waited for and the customer judged as committed.
+        The visit row is not locked and may be read as it was before the wait, which can only
+        refuse a visit that is moving owner, whose job ends anyway. The lock ends with this
+        transaction, before the provider is called."""
         with self._connection() as connection:
+            allowed = connection.execute(
+                select(
+                    and_(
+                        CustomerRow.archived_at.is_(None),
+                        CustomerRow.owner_subject == VisitRow.owner_subject,
+                    )
+                )
+                .join(VisitRow, VisitRow.customer_id == CustomerRow.id)
+                .where(VisitRow.id == visit_id)
+                .with_for_update(read=True, of=CustomerRow)
+            ).scalar_one_or_none()
+            if not allowed:
+                return False
             connection.execute(
                 update(CalendarEventRow)
                 .where(CalendarEventRow.id == record_id)
                 .values(create_sent_at=now)
             )
             connection.commit()
+        return True
 
     def update_sent(self, record_id: uuid.UUID, starts_at: datetime, ends_at: datetime) -> None:
         """Before an update is handed to the provider: the times it sends (R-01)."""

@@ -218,6 +218,18 @@ def _visit(row: Row[Any]) -> Visit:
     )
 
 
+def _lock_customer(connection: Connection, scope: OwnedBy, visit_id: uuid.UUID) -> None:
+    """The customer of the scope's own visit locked `FOR SHARE` until the transaction ends, before
+    the visit row: the order of an archive and of a reassignment, which this lock waits for and
+    holds back. It selects nothing for a caller who does not own the visit."""
+    connection.execute(
+        select(CustomerRow.id)
+        .join(VisitRow, VisitRow.customer_id == CustomerRow.id)
+        .where(VisitRow.id == visit_id, VisitRow.owner_subject == scope.subject)
+        .with_for_update(read=True, of=CustomerRow)
+    )
+
+
 def _find(
     connection: Connection, scope: VisibilityScope, visit_id: uuid.UUID, written: bool = False
 ) -> Visit | None:
@@ -383,11 +395,12 @@ class VisitStore:
         """The visit, owned by the scope's subject, for the customer `draft` names, which the
         same scope must select: another owner's customer is missing whatever its state, and only
         then is an own customer's archived state judged (scope before state). The state is read
-        from the row the scoped statement selected and locks `FOR KEY SHARE`, in the transaction
-        that inserts the visit: a reassignment holding the customer `FOR UPDATE` makes it wait,
-        and PostgreSQL then judges the owner again on the committed row, so a visit is never
-        stored for a customer that has just moved away (Reviewer R-01 of EKO-3-07). The lock is
-        the one the visit's foreign key takes anyway, so it waits for nothing else. With a calendar
+        from the row the scoped statement selected and locks `FOR SHARE`, in the transaction that
+        inserts the visit: a reassignment, an archive or an edit of the customer makes it wait, and
+        PostgreSQL then judges the owner and the state again on the committed row, so a visit is
+        never stored for a customer that has just moved away (Reviewer R-01 of EKO-3-07) or was
+        just archived (#391). An archive that comes second waits for this commit and cancels the
+        new visit; `FOR KEY SHARE` would not conflict with an archive's `UPDATE`. With a calendar
         queue, the event record and its create are written last, in the same transaction."""
         queued_at = self._queued_at(now)
         visit_id = new_identifier()
@@ -398,7 +411,7 @@ class VisitStore:
                     CustomerRow.id == draft.customer_id,
                     CustomerRow.owner_subject == scope.subject,
                 )
-                .with_for_update(read=True, key_share=True)
+                .with_for_update(read=True)
             ).first()
             if selected is None:
                 return NotPlanned.MISSING
@@ -485,12 +498,7 @@ class VisitStore:
             raise ValueError("an instant needs its offset")
         queued_at = self._queued_at(now)
         with self._connection() as connection:
-            connection.execute(
-                select(CustomerRow.id)
-                .join(VisitRow, VisitRow.customer_id == CustomerRow.id)
-                .where(VisitRow.id == visit_id, VisitRow.owner_subject == scope.subject)
-                .with_for_update(read=True, of=CustomerRow)
-            )
+            _lock_customer(connection, scope, visit_id)
             written = connection.execute(
                 update(VisitRow)
                 .where(VisitRow.id == visit_id, _decidable(scope, customer), _ACTIVE_CUSTOMER)
@@ -595,7 +603,9 @@ class VisitStore:
         condition, and only while it is not cancelled, not Held at `now` (`ends_at <= now`;
         with `after_the_end`, a visit Awaiting decision is not Held) and its customer is active
         (G-1 A, G-3 A, Q-4 A). The identifier, customer, owner and Awaiting-decision state are
-        never written."""
+        never written. The customer row is locked first, as in `decide_reschedule`: an archive and
+        a reassignment select no ended visit, so only that row serialises them with the edit of an
+        ended visit Awaiting decision (#392)."""
         if now.utcoffset() is None:
             raise ValueError("an instant needs its offset")
         queued_at = self._queued_at(now)
@@ -603,6 +613,7 @@ class VisitStore:
         if after_the_end:
             still_open = or_(still_open, VisitRow.awaiting_decision)
         with self._connection() as connection:
+            _lock_customer(connection, scope, visit_id)
             row = connection.execute(
                 update(VisitRow)
                 .where(

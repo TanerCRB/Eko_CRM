@@ -1,15 +1,20 @@
 """EKO-4-07 K-01 (EKO-4-02 assumption A-06, accepted at gate 2 of #279; the ADR-0003 addendum of
 2026-11-28, ADR-0003-C44): a move or reschedule refused because the visit's customer is archived,
-with the customer restored between the refused scoped `UPDATE` and the read of the reason, is
+with the customer's restore sent between the refused scoped `UPDATE` and the read of the reason, is
 still answered 409 `restore it first` and writes nothing. The reason is judged on what the
 refused statement saw, not on a later read of the customer.
 
 The interleave is deterministic: a listener on the application's own engine fires right after
 the visit-change `UPDATE` returns with no row written and, before any further statement of that
-request runs, commits the restore on a separate PostgreSQL connection. No sleep, thread or
-polling. Runtime, on real PostgreSQL and the OIDC stub; every value is synthetic.
+request runs, sends the restore on a separate PostgreSQL connection. Since EKO-4-11 the request
+holds the customer row `FOR SHARE`, so the restore cannot commit there: it runs in a thread, the
+request goes on only once the restore is seen waiting on that lock (or has returned), and it
+commits when the request ends. Runtime, on real PostgreSQL and the OIDC stub; every value is
+synthetic.
 """
 
+import threading
+import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from typing import Any
@@ -37,6 +42,10 @@ pytestmark = pytest.mark.runtime
 
 VISIT_UPDATE = "UPDATE visit SET "
 RESTORE = "UPDATE customer SET archived_at = NULL WHERE id = %s"
+RESTORE_WAITS = (
+    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+    "AND starts_with(query, 'UPDATE customer SET archived_at = NULL')"
+)
 # Well before the visit's end (11:00 Warsaw, 10:00Z), so Held cannot be the reason.
 BEFORE = datetime(2026, 11, 30, 7, 0, tzinfo=UTC)
 # 12:00 to 13:00 Warsaw (CET) on DAY: the start differs, so a wrongly accepted change sets Moved.
@@ -71,20 +80,31 @@ def restore_in_sql(pg: Postgres, customer_id: str) -> None:
 
 class RestoreAfterRefusedUpdate:
     """Test instrumentation on the application's own engine: once a visit-change `UPDATE` has
-    run and written no row, the customer is restored before the request sends anything else."""
+    run and written no row, the customer's restore is sent before the request sends anything else,
+    and the request goes on once the restore waits on a lock or has returned."""
 
     def __init__(self, engine: Engine, pg: Postgres, customer_id: str) -> None:
         self.engine = engine
         self.pg = pg
         self.customer_id = customer_id
         self.fired = 0
+        self.waited = False
+        self.restore = threading.Thread(target=restore_in_sql, args=(pg, customer_id))
         event.listen(engine, "after_cursor_execute", self._ran)
 
     def _ran(self, conn: Connection, cursor: Any, statement: str, *rest: Any) -> None:
         if not statement.startswith(VISIT_UPDATE) or cursor.rowcount != 0:
             return
         self.fired += 1
-        restore_in_sql(self.pg, self.customer_id)
+        self.restore.start()
+        while self.restore.is_alive() and not self.waited:  # ends by the restore's lock_timeout
+            [(waiting,)] = self.pg.rows(RESTORE_WAITS)
+            self.waited = waiting > 0
+            time.sleep(0.02)
+
+    def finish(self) -> None:
+        self.restore.join(10)
+        assert not self.restore.is_alive(), "the restore did not return"
 
     def remove(self) -> None:
         event.remove(self.engine, "after_cursor_execute", self._ran)
@@ -136,6 +156,8 @@ def test_k01_restored_between_the_refused_update_and_the_reason_is_still_restore
     before = scene.raw()
     answered = change(scene.rep_a, scene.visit_id)
     assert hook.fired == 1
+    hook.finish()
+    assert hook.waited, "the restore did not wait for the request's lock on the customer"
     assert status_and_json(answered) == RESTORE_FIRST
     assert scene.raw() == before
     assert not scene.archived()

@@ -58,6 +58,9 @@ CALENDAR_SYNC_READS = frozenset(
         "backend/app/data/calendar_events.py:read_owner_events",
         "backend/app/data/calendar_events.py:apply_provider_times",
         "backend/app/data/calendar_events.py:record_awaiting_decision",
+        # EKO-4-11 (#393): the customer's archived state and owner, judged under a customer lock by
+        # one visit's identifier before a create is sent; it writes no owned row.
+        "backend/app/data/calendar_events.py:create_sent",
     }
 )
 # The owned columns a calendar-sync function may name: the visit's owner, times, own address and
@@ -67,18 +70,29 @@ CALENDAR_SYNC_COLUMNS = frozenset(
     {
         "VisitRow.id", "VisitRow.customer_id", "VisitRow.owner_subject", "VisitRow.starts_at",
         "VisitRow.ends_at", "VisitRow.own_address", "VisitRow.cancelled",
-        "CustomerRow.id", "CustomerRow.archived_at", "CustomerRow.name", "CustomerRow.street",
-        "CustomerRow.postal_code", "CustomerRow.town", "CustomerRow.country",
+        "CustomerRow.id", "CustomerRow.archived_at",
+        "CustomerRow.name", "CustomerRow.street", "CustomerRow.postal_code",
+        "CustomerRow.town", "CustomerRow.country",
         "CustomerContactRow.customer_id", "CustomerContactRow.kind",
         "CustomerContactRow.is_primary", "CustomerContactRow.value",
     }
 )  # fmt: skip
+# EKO-4-11 (#393): the only listed function that names the customer's owner, and all it may name.
+CUSTOMER_JUDGEMENTS: dict[str, frozenset[str]] = {
+    "create_sent": frozenset(
+        {
+            "VisitRow.id", "VisitRow.customer_id", "VisitRow.owner_subject",
+            "CustomerRow.id", "CustomerRow.owner_subject", "CustomerRow.archived_at",
+        }
+    ),
+}  # fmt: skip
 # D-16 on #329: the list is exactly these three functions. Only the two worker sweeps may read
 # without a by-one-visit filter, and they return a count or identifiers, never a row.
 CALENDAR_SYNC_NAMES = frozenset(
     {
         "read_sync_visit", "end_stopped_jobs", "queue_unmirrored_visits",
         "read_owner_events", "apply_provider_times", "record_awaiting_decision",
+        "create_sent",
     }
 )  # fmt: skip
 WHOLE_TABLE_READS = frozenset({"end_stopped_jobs", "queue_unmirrored_visits"})
@@ -599,7 +613,7 @@ def calendar_sync_problems(
                 reason = _writes_owned(function)
                 if reason:
                     problems.append(f"{entry}: {reason}")
-            columns = BY_OWNER_READS.get(
+            columns = {**BY_OWNER_READS, **CUSTOMER_JUDGEMENTS}.get(
                 name, NAMED_WRITE_COLUMNS if name in NAMED_WRITES else CALENDAR_SYNC_COLUMNS
             )
             closure = _module_closure(trees[path], function)
@@ -614,11 +628,15 @@ def calendar_sync_problems(
             elif name in BY_OWNER_READS:
                 if not _filters_by_owner(function):
                     problems.append(f"{entry}: reads without a by-owner filter")
+            elif name in CUSTOMER_JUDGEMENTS:
+                # It also filters its event record by identifier, which says nothing of the visit.
+                if not _filters_by_one_parameter(function, "VisitRow"):
+                    problems.append(f"{entry}: reads without a by-one-visit filter")
             elif not _filters_by_one_parameter(function):
                 problems.append(f"{entry}: reads without a by-one-visit filter")
         if name not in CALENDAR_SYNC_NAMES:
             problems.append(
-                f"{entry}: not one of the six functions the list holds (D-16, EKO-5-03)"
+                f"{entry}: not one of the seven functions the list holds (D-16, EKO-5-03, EKO-4-11)"
             )
         for holder in sorted(request_reached):
             if holder != path and _names_function(trees[holder], name):
@@ -626,14 +644,19 @@ def calendar_sync_problems(
     return problems
 
 
-def _filters_by_one_parameter(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+def _filters_by_one_parameter(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, table: str | None = None
+) -> bool:
     """Whether the function compares an `id` or `visit_id` column for equality with one of its own
-    parameters: the by-one-visit filter of a calendar-sync read (D-16 on #329)."""
+    parameters: the by-one-visit filter of a calendar-sync read (D-16 on #329). With `table`, only
+    that table's column counts."""
     parameters = {a.arg for a in [*function.args.posonlyargs, *function.args.args,
                                   *function.args.kwonlyargs]} - {"self", "cls"}  # fmt: skip
 
     def column(node: ast.AST) -> bool:
-        return isinstance(node, ast.Attribute) and node.attr in ("id", "visit_id")
+        if not isinstance(node, ast.Attribute) or node.attr not in ("id", "visit_id"):
+            return False
+        return table is None or (isinstance(node.value, ast.Name) and node.value.id == table)
 
     def parameter(node: ast.AST) -> bool:
         return isinstance(node, ast.Name) and node.id in parameters

@@ -9,7 +9,8 @@ the repository's sources and on planted fixtures, so each half can fail.
 ADR-0003-C35 as restated by EKO-5-03 (its addendum draft, section 9, Q-A7 A): the list holds three
 more functions, a read by one owner's subject that names no customer column, and two writes by one
 visit's identifier, each writing only the visit columns it names; any other listed function writing
-an owned row still fails.
+an owned row still fails. EKO-4-11 adds `create_sent`, which judges one visit's customer before a
+create is sent and is the only listed function that may name the customer's owner.
 """
 
 import pytest
@@ -28,6 +29,8 @@ CALENDAR_SYNC_READS = frozenset(
         "backend/app/data/calendar_events.py:read_owner_events",
         "backend/app/data/calendar_events.py:apply_provider_times",
         "backend/app/data/calendar_events.py:record_awaiting_decision",
+        # EKO-4-11 (#393).
+        "backend/app/data/calendar_events.py:create_sent",
     }
 )
 WORKER_JOB_CODE = (
@@ -195,13 +198,52 @@ THREE = frozenset(
 )
 
 
-def test_c35_d16_the_check_pins_exactly_the_six_functions() -> None:
+def test_c35_d16_the_check_pins_exactly_the_seven_functions() -> None:
     assert oc.CALENDAR_SYNC_NAMES == {
         "read_sync_visit", "end_stopped_jobs", "queue_unmirrored_visits",
         "read_owner_events", "apply_provider_times", "record_awaiting_decision",
+        "create_sent",
     }  # fmt: skip
     assert {entry.partition(":")[2] for entry in oc.CALENDAR_SYNC_READS} == oc.CALENDAR_SYNC_NAMES
     assert oc.WHOLE_TABLE_READS == {"end_stopped_jobs", "queue_unmirrored_visits"}
+
+
+JUDGEMENT_OK = """
+from app.data.models import CalendarEventRow, CustomerRow, VisitRow
+
+
+def create_sent(self, record_id, visit_id, now) -> bool:
+    allowed = connection.execute(
+        select(CustomerRow.owner_subject == VisitRow.owner_subject)
+        .join(VisitRow, VisitRow.customer_id == CustomerRow.id)
+        .where(VisitRow.id == visit_id)
+    ).scalar_one_or_none()
+    connection.execute(update(CalendarEventRow).where(CalendarEventRow.id == record_id))
+    return bool(allowed)
+"""
+
+
+def test_c35_eko411_the_create_judgement_is_by_one_visit_and_alone_names_the_customers_owner() -> (
+    None
+):
+    judging = frozenset({f"{LISTED}:create_sent"})
+    assert oc.calendar_sync_problems(one_listed(JUDGEMENT_OK), judging) == []
+
+    every_visit = JUDGEMENT_OK.replace("        .where(VisitRow.id == visit_id)\n", "")
+    assert oc.calendar_sync_problems(one_listed(every_visit), judging) == [
+        f"{LISTED}:create_sent: reads without a by-one-visit filter"
+    ]
+    more = JUDGEMENT_OK.replace("select(CustomerRow.owner_subject", "select(CustomerRow.name")
+    assert oc.calendar_sync_problems(one_listed(more), judging) == [
+        f"{LISTED}:create_sent: names CustomerRow.name, outside the calendar-sync columns"
+    ]
+    other = READING_OK.replace("CustomerRow.name", "CustomerRow.owner_subject")
+    assert oc.calendar_sync_problems(
+        one_listed(other), frozenset({f"{LISTED}:read_sync_visit"})
+    ) == [
+        f"{LISTED}:read_sync_visit: names CustomerRow.owner_subject, outside the calendar-sync"
+        " columns"
+    ]
 
 
 def test_c35_d16_contrast_the_three_within_their_rules_pass() -> None:
@@ -219,7 +261,7 @@ def sweep_every_visit(self) -> int:
     )
     found = oc.calendar_sync_problems(one_listed(source), THREE | {f"{LISTED}:sweep_every_visit"})
     assert f"{LISTED}:sweep_every_visit: reads without a by-one-visit filter" in found
-    assert any("not one of the six functions" in problem for problem in found), found
+    assert any("not one of the seven functions" in problem for problem in found), found
 
 
 @pytest.mark.parametrize(
