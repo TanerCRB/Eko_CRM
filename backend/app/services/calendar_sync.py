@@ -8,6 +8,8 @@ A pass, at one instant:
 - ends, unsent, the jobs of a transfer-marked visit or of one whose owner is not its record's
   (Q-A8 A), and flags every visit whose owner has no working link or whose change is not confirmed
   within 1 minute (Q-A3 A); those owners' jobs stay queued, suspended, never discarded;
+- ends, unsent, a create whose customer is archived or not the visit owner's, the visit flagged
+  (#393);
 - runs every due job whose owner's link works and whose visit has no earlier job left, one job of a
   visit at a time, in queue order. A job reads the visit when it runs and sends its current values:
   a create under the identifier chosen before the first attempt; an update read first and written
@@ -260,7 +262,12 @@ class VisitJobs:
         self, job: ClaimedJob, record: EventRecord, visit: SyncVisit, credential: str, now: datetime
     ) -> None:
         content = self._content_for(record, visit)
-        self._store.create_sent(record.id, now)
+        if not self._store.create_sent(record.id, job.visit_id, now):
+            logger.info(
+                "visit job %s ended unsent: the customer is archived or another owner's", job.id
+            )
+            self._store.ended(job, now)
+            return
         try:
             version = self._provider.create_event(credential, record.event_id, content)
         except EventExists:
