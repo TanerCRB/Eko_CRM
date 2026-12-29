@@ -10,20 +10,20 @@
           "logic": "POSITIVE",
           "decisionStrategy": "UNANIMOUS",
           "config": {
-            "roles": "[{\"id\":\"0e053001-2a7b-4f5c-83d2-383d222e56b3\",\"required\":false}]"
+            "roles": "[{\"id\":\"67b280cc-baa3-4d0b-87ec-06e2d8545f46\",\"required\":false}]"
           }
         },
         {
-          "id": "36774e2c-56bd-4a85-af82-63772697ea3c",
-          "name": "eko112-map-administrator",
+          "id": "03ca0ecb-d4bd-4a31-9df4-25583c284e13",
+          "name": "eko112-map-account-administrator",
           "type": "scope",
           "logic": "POSITIVE",
           "decisionStrategy": "UNANIMOUS",
           "resourceType": "Roles",
           "resourcesData": [
             {
-              "name": "0e053001-2a7b-4f5c-83d2-383d222e56b3",
-              "displayName": "administrator"
+              "name": "67b280cc-baa3-4d0b-87ec-06e2d8545f46",
+              "displayName": "account-administrator"
             }
           ],
           "scopesData": [
@@ -85,19 +85,26 @@
       ]
     }
   },
-  "applicationRoles": [
+  "policyRole": "account-administrator",
+  "mappableRoles": [
     {
-      "id": "0e053001-2a7b-4f5c-83d2-383d222e56b3",
-      "name": "administrator",
+      "id": "67b280cc-baa3-4d0b-87ec-06e2d8545f46",
+      "name": "account-administrator",
+      "container": "realm",
       "composite": true
     },
     {
       "id": "dcd1016b-1009-4a5e-8c68-1306d646b2fb",
-      "name": "manager"
+      "name": "manager",
+      "container": "eko-backend"
     },
     {
       "id": "30dee7c2-432e-460c-940a-1300a2976b1f",
-      "name": "rep"
+      "name": "rep",
+      "container": "eko-backend"
     }
+  ],
+  "retiredPermissions": [
+    "eko112-map-administrator"
   ]
 }

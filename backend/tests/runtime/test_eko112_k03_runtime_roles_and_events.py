@@ -85,12 +85,11 @@ def test_k03_administrator_operations_denials_and_stored_admin_events(
     app = RealmClient(composition, "eko")
     try:
         administrator_name = fixtures.ACCOUNTS["administrator"]
-        token = app.browser_token(
-            administrator_name,
-            composition.env[fixtures.PASSWORD_VARIABLES["administrator"]],
-            client_id="eko-backend",
-            client_secret=composition.env["OIDC_CLIENT_SECRET"],
-        )["access_token"]
+        # EKO-2-06 (#187): the administrator works through the realm's own console client;
+        # the application client's tokens carry no console authority (test_eko206_*).
+        token = app.console_token(
+            administrator_name, composition.env[fixtures.PASSWORD_VARIABLES["administrator"]]
+        )
         administrator = user(app, token, administrator_name)
         managed_name = fixtures.ACCOUNTS["managed"]
         password = secrets.token_urlsafe(32)
@@ -263,18 +262,25 @@ def test_k03_reviewer_reads_required_events_and_mappings_but_cannot_write(
         assert app_admin_events
         administrator = user(master, breakglass, fixtures.ACCOUNTS["administrator"])
         application_client = client_id(master, breakglass, "eko-backend")
-        assert master.admin_json(
-            breakglass,
-            "GET",
-            f"users/{administrator['id']}/role-mappings/clients/{application_client}",
-            realm="eko",
-        ), "bootstrap did not retain the administrator application role"
-        assert master.admin_json(
-            reviewer_token,
-            "GET",
-            f"users/{administrator['id']}/role-mappings/clients/{application_client}",
-            realm="eko",
+        # EKO-2-06 (#187): the bootstrap administrator's status is the realm role.
+        administrator_realm_roles = {
+            item["name"]
+            for item in master.admin_json(
+                breakglass, "GET", f"users/{administrator['id']}/role-mappings/realm", realm="eko"
+            )
+        }
+        assert "account-administrator" in administrator_realm_roles, (
+            "bootstrap did not retain the administrator realm role"
         )
+        assert "account-administrator" in {
+            item["name"]
+            for item in master.admin_json(
+                reviewer_token,
+                "GET",
+                f"users/{administrator['id']}/role-mappings/realm",
+                realm="eko",
+            )
+        }
         assert master.admin(
             reviewer_token,
             "PUT",

@@ -29,12 +29,10 @@ def test_k05_reset_timing_record_is_complete_without_deciding_distinguishability
     administrator = RealmClient(composition, "eko")
     public = RealmClient(composition, "eko", listener="auth")
     try:
-        token = administrator.browser_token(
+        token = administrator.console_token(
             fixtures.ACCOUNTS["administrator"],
             composition.env[fixtures.PASSWORD_VARIABLES["administrator"]],
-            client_id="eko-backend",
-            client_secret=composition.env["OIDC_CLIENT_SECRET"],
-        )["access_token"]
+        )
         ensure_account(
             administrator,
             token,

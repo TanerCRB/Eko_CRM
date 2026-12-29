@@ -154,17 +154,17 @@ def test_k06_otp_enrolment_removal_reenrolment_and_secret_scan(
         mappings = master.admin_json(
             breakglass, "GET", f"users/{administrator['id']}/role-mappings", realm="eko"
         )
-        assert {role["name"] for role in mappings.get("realmMappings", [])} == {"default-roles-eko"}
-        assert {
-            client: sorted(role["name"] for role in body["mappings"])
-            for client, body in mappings.get("clientMappings", {}).items()
-        } == {"eko-backend": ["administrator"]}
-        administrator_token = administrator_client.browser_token(
-            eko112.ACCOUNTS["administrator"],
-            env[eko112.PASSWORD_VARIABLES["administrator"]],
-            client_id="eko-backend",
-            client_secret=env["OIDC_CLIENT_SECRET"],
-        )["access_token"]
+        # EKO-2-06 (#187): administrator status is the realm role `account-administrator`
+        # (the application `administrator` role and the console roles through it), and no
+        # direct client role.
+        assert {role["name"] for role in mappings.get("realmMappings", [])} == {
+            "default-roles-eko",
+            "account-administrator",
+        }
+        assert mappings.get("clientMappings", {}) == {}
+        administrator_token = administrator_client.console_token(
+            eko112.ACCOUNTS["administrator"], env[eko112.PASSWORD_VARIABLES["administrator"]]
+        )
         removed = administrator_client.admin(
             administrator_token, "DELETE", f"users/{user_id}/credentials/{otp[0]['id']}"
         )
