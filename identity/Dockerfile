@@ -1,11 +1,15 @@
 # syntax=docker/dockerfile:1
 # Both bases are pinned by version tag and index digest (EKO-2-01 B-02), as proxy/Dockerfile
 # does: a moved upstream tag cannot change which base images one commit builds from. A base
-# change updates both the tag and the digest, and the theme review record
-# (identity/theme-review.md) for Keycloak. The Maven plugins the build runs are pinned by
-# version: the dependency plugin, called below by goal prefix, in provider/pom.xml (B-04), and
-# the lifecycle plugins by the pinned builder's default bindings. This fixes the inputs by
-# version, not a byte-identical image: artifacts are still downloaded at build time.
+# change updates both the tag and the digest, and for Keycloak also the theme review record
+# (identity/theme-review.md) and the U-02 back-channel logout observation: re-run
+# test_u02_back_channel_logout_with_a_rotated_out_refresh_token against the new base, re-record
+# its result and U02_OBSERVED_BASE in backend/tests/runtime/test_eko201_keycloak_login.py and the
+# evidence (docs/evidence/EKO-2-01/README.md, R13), or the static check
+# backend/tests/static/test_eko206_u02_observed_base.py fails. The Maven plugins the build runs
+# are pinned by version: the dependency plugin, called below by goal prefix, in provider/pom.xml
+# (B-04), and the lifecycle plugins by the pinned builder's default bindings. This fixes the
+# inputs by version, not a byte-identical image: artifacts are still downloaded at build time.
 FROM maven:3.9.14-eclipse-temurin-21@sha256:98819eb3745bd2007c3f1a19b59085c1fa3929aecb7dbfa431dfcf5a4f18ce3c AS provider-build
 WORKDIR /workspace
 COPY provider/pom.xml pom.xml

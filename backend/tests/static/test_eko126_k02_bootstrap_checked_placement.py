@@ -131,6 +131,14 @@ def run_bootstrap(
     }
 
 
+def assert_no_placement_left(run: dict[str, Any]) -> None:
+    """#172: the refusal path creates the placement directory beside the env file
+    (`mktemp -d "${ENV_FILE}.checked.XXXXXX"`) before it validates the list; the refused run
+    must leave none behind."""
+    left = sorted(path.name for path in run["env_file"].parent.glob("*.checked.*"))
+    assert left == [], left
+
+
 def keycloak_up_lines(calls: list[str]) -> list[str]:
     return [
         line for line in calls if " up -d --force-recreate " in line and line.endswith(" keycloak")
@@ -264,6 +272,7 @@ def test_eko126_k02_an_incomplete_checked_list_refuses_before_any_compose_call(
     assert run["rc"] != 0, run["out"]
     assert "names no image for keycloak" in run["out"], run["out"]
     assert run["calls"] == []
+    assert_no_placement_left(run)
 
 
 def test_eko126_k02_a_whitespace_only_checked_list_refuses_rather_than_silently_dev(
@@ -278,6 +287,7 @@ def test_eko126_k02_a_whitespace_only_checked_list_refuses_rather_than_silently_
     assert run["rc"] != 0, run["out"]
     assert "names no image for" in run["out"], run["out"]
     assert run["calls"] == []
+    assert_no_placement_left(run)
 
 
 def test_eko126_k01_the_compose_name_fallback_covers_the_fifth_family_member() -> None:

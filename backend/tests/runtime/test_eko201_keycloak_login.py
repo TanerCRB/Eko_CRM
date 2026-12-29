@@ -194,3 +194,10 @@ def test_u02_back_channel_logout_with_a_rotated_out_refresh_token(
 # SSO sessions left). Keycloak accepts the rotated-out refresh token at the logout endpoint and
 # ends the SSO session, so the race U-02 describes does not leave SSO alive.
 U02_OBSERVED = (204, None, 0)
+# The Keycloak base (identity/Dockerfile) the observation above was recorded on (#171). The
+# disproof holds only for this base: a base change re-runs this test against the new base and
+# re-records both constants, and test_eko206_u02_observed_base.py fails until it does.
+U02_OBSERVED_BASE = (
+    "quay.io/keycloak/keycloak:26.8.1"
+    "@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332"
+)
