@@ -228,6 +228,12 @@ def owner_filter(raw: str) -> str | None:
     return raw
 
 
+def own_records(caller: Caller) -> OwnedBy:
+    """What a request for the caller's own records narrows a visibility scope by (EKO-4-14, Issue
+    #276): the caller's subject, never a request value. It never becomes or widens a scope."""
+    return OwnedBy(caller.subject)
+
+
 def reassignment_target(raw: str) -> str:
     """A reassignment's target as sent, judged on the owner form alone and compared byte-wise,
     never trimmed or folded. Whether a rep holds it is the copy's to say, in the writing

@@ -36,6 +36,7 @@ from app.domain.customers import CustomerArchived, CustomerNotFound
 from app.domain.ownership import (
     NotPermitted,
     not_permitted_scope,
+    own_records,
     refused_write_scope,
     visibility_scope,
     visit_change_scope,
@@ -84,11 +85,11 @@ def read_visit(store: VisitStore, caller: Caller, visit_id: UUID, clock: Clock) 
 
 
 def list_visits(
-    store: VisitStore, caller: Caller, period: Period | None, clock: Clock
+    store: VisitStore, caller: Caller, period: Period | None, clock: Clock, own: bool = False
 ) -> list[ShownVisit]:
-    """The caller's visible visits, narrowed by the period when one is given; a request value
-    never becomes the scope."""
-    found = store.find_all(visibility_scope(caller), period)
+    """The caller's visible visits, narrowed by the period when one is given and, with `own`, to
+    those the caller owns (EKO-4-14); a request value never becomes the scope."""
+    found = store.find_all(visibility_scope(caller), period, own_records(caller) if own else None)
     now = clock.now()
     return [shown(visit, now) for visit in found]
 

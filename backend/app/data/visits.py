@@ -432,11 +432,16 @@ class VisitStore:
         with self._connection() as connection:
             return _find(connection, scope, visit_id)
 
-    def find_all(self, scope: VisibilityScope, period: Period | None) -> list[Visit]:
+    def find_all(
+        self, scope: VisibilityScope, period: Period | None, owned: OwnedBy | None = None
+    ) -> list[Visit]:
         """Every visit in the scope, or those whose start falls in the half-open `period`, the
         period's condition joined to the scope's by AND in one statement (ADR-0003 addendum of
-        EKO-3-04). In start order, the identifier breaking ties so the answer is stable."""
+        EKO-3-04), as is `owned`'s: only the visits that subject owns (EKO-4-14). In start order,
+        the identifier breaking ties so the answer is stable."""
         statement = _shown(scope).order_by(VisitRow.starts_at, VisitRow.id)
+        if owned is not None:
+            statement = statement.where(VisitRow.owner_subject == owned.subject)
         if period is not None:
             statement = statement.where(
                 VisitRow.starts_at >= period.starts, VisitRow.starts_at < period.ends

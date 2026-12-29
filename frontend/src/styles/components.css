@@ -300,6 +300,7 @@
 .action-description { margin: 0; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .action-card-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
 .action-due, .action-people { display: block; margin-top: var(--space-2); color: var(--color-muted); }
+.action-people { overflow-wrap: anywhere; }
 .overdue-mark { border-radius: 4px; padding: 2px 6px; background: var(--color-danger-bg); color: var(--color-danger); font-size: 10px; font-weight: 500; }
 .action-status-control { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
 .action-history { margin: var(--space-2) 0 0; padding-left: var(--space-5); font-size: var(--text-xs); }

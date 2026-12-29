@@ -74,6 +74,9 @@ function day(...items: Visit[]): Record<string, ReplySource> {
   return {
     [`GET ${periodUrl(TODAY, "2026-10-28")}`]: listed(...items),
     [`GET ${periodUrl(TODAY, TODAY)}`]: listed(...items),
+    // A rep who also manages asks for its own visits only (EKO-4-14, #276).
+    [`GET ${periodUrl(TODAY, "2026-10-28")}&own=true`]: listed(...items),
+    [`GET ${periodUrl(TODAY, TODAY)}&own=true`]: listed(...items),
   };
 }
 

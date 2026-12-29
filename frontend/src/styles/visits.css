@@ -14,6 +14,8 @@
 .agenda-detail { border-left: 2px solid var(--color-leaf); padding-left: var(--space-4); }
 .agenda-detail h3 { font-family: var(--font-body); font-size: var(--text-sm); font-weight: 600; }
 .agenda-detail p { margin-bottom: var(--space-2); color: var(--color-muted); font-size: var(--text-xs); }
+/* EKO-4-14 (#361): the card and the agenda clip, so a word with no break opportunity must wrap. */
+.next-visit, .agenda-detail { overflow-wrap: anywhere; }
 .next-visit { position: relative; overflow: hidden; isolation: isolate; margin-bottom: 17px; border-radius: var(--radius-panel); padding: 26px 28px; background: var(--color-forest); color: var(--color-paper); }
 /* EKO-4-10: the field-lines flourish sits behind the card's content and takes no clicks. */
 .next-visit-flourish { position: absolute; inset: 0 0 0 auto; z-index: -1; width: 64%; height: 100%; object-fit: cover; object-position: right center; opacity: .7; pointer-events: none; }

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { Visit } from "../../api/visits";
 import { EmptyState } from "../../components/EmptyState";
 import { messages } from "../../i18n/pl";
@@ -79,6 +79,7 @@ interface ListProps {
 
 function Week({ today, refresh }: ListProps) {
   const week = weekOf(today);
+  const regionRef = useRef<HTMLDivElement>(null);
   const { state, retry } = useVisits(week, refresh);
   const days = state.kind === "listed" ? byWarsawDay(state.visits) : new Map<string, Visit[]>();
   return (
@@ -88,8 +89,18 @@ function Week({ today, refresh }: ListProps) {
           {messages.visit.weekRange(formatDate(week.first), formatDate(week.last))}
         </strong>
       </p>
-      <div className="board-scroll" role="region" aria-label={messages.visit.weekBoard}>
-        <RefusalScope visits={state.kind === "listed" ? state.visits : null}>
+      <div
+        ref={regionRef}
+        // In the tab order, so a week with nothing focusable still scrolls from the keyboard.
+        tabIndex={0}
+        className="board-scroll"
+        role="region"
+        aria-label={messages.visit.weekBoard}
+      >
+        <RefusalScope
+          visits={state.kind === "listed" ? state.visits : null}
+          landing={regionRef}
+        >
           {state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
           {state.kind === "failed" ? <LoadFailed onRetry={retry} /> : null}
           {state.kind === "listed" ? (
@@ -113,9 +124,10 @@ function Week({ today, refresh }: ListProps) {
 
 function AllVisits({ today, refresh }: ListProps) {
   const { state, retry } = useVisits(null, refresh);
+  const regionRef = useRef<HTMLElement>(null);
   return (
-    <section role="region" aria-label={messages.visit.all}>
-      <RefusalScope visits={state.kind === "listed" ? state.visits : null}>
+    <section ref={regionRef} tabIndex={-1} role="region" aria-label={messages.visit.all}>
+      <RefusalScope visits={state.kind === "listed" ? state.visits : null} landing={regionRef}>
         {state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
         {state.kind === "failed" ? <LoadFailed onRetry={retry} /> : null}
         {state.kind === "listed" && state.visits.length === 0 ? (

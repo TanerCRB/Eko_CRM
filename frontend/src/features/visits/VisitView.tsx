@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { readVisit } from "../../api/visits";
 import { messages } from "../../i18n/pl";
 import { followLink } from "../../routing/location";
@@ -37,6 +37,8 @@ export function VisitView({ id }: { id: string }) {
     setAttempt((count) => count + 1);
   });
 
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
   useEffect(() => {
     let current = true;
     void readVisit(id).then((result) => {
@@ -65,11 +67,16 @@ export function VisitView({ id }: { id: string }) {
           {messages.visit.backToVisits}
         </a>
       </p>
-      <RefusalScope visits={state.kind === "found" ? [state.visit] : null}>
+      <RefusalScope
+        visits={state.kind === "found" ? [state.visit] : null}
+        landing={headingRef}
+      >
         {state.kind === "found" ? (
           <>
             <div className="page-heading">
-              <h1>{customerLabel(state.visit)}</h1>
+              <h1 ref={headingRef} tabIndex={-1}>
+                {customerLabel(state.visit)}
+              </h1>
               <p>
                 {formatInstantDate(state.visit.starts_at)}, {timeRange(state.visit)}
               </p>
@@ -85,7 +92,9 @@ export function VisitView({ id }: { id: string }) {
           </>
         ) : (
           <div className="page-heading">
-            <h1>{messages.visits}</h1>
+            <h1 ref={headingRef} tabIndex={-1}>
+              {messages.visits}
+            </h1>
           </div>
         )}
         {state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}

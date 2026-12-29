@@ -168,6 +168,11 @@ export function msUntilNextDay(at: number = nowInstant()): number {
   return startOfDay(addDays(today(at), 1)) - at;
 }
 
+// Milliseconds from now until an instant, negative once it has passed.
+export function msUntil(instant: string): number {
+  return epochOf(instant) - nowInstant();
+}
+
 // Ascending by instant; equal instants keep their order under a stable sort.
 export function compareInstants(a: string, b: string): number {
   return epochOf(a) - epochOf(b);
