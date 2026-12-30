@@ -30,6 +30,15 @@ ADMIN_COMPOSITE = {
     "query-clients",
     "view-clients",
 }
+# EKO-2-06 (#187): administrator status is a realm role. It carries the six console roles and
+# the application's own `administrator` role; the application client role carries nothing, and
+# the application client's role scope is its own roles, so no backend token carries a
+# realm-management role.
+ADMINISTRATOR_REALM_ROLE = "account-administrator"
+ADMINISTRATOR_REALM_COMPOSITE = {
+    "realm-management": ADMIN_COMPOSITE,
+    "eko-backend": {"administrator"},
+}
 
 
 @pytest.fixture
@@ -108,22 +117,109 @@ def test_k01_names_are_admin_editable_only_and_account_console_roles_are_not_def
     assert account_defaults.isdisjoint({"manage-account", "view-profile"})
 
 
+def realm_role(realm: dict[str, Any], name: str) -> dict[str, Any]:
+    return next(item for item in realm["roles"]["realm"] if item["name"] == name)
+
+
+def application_role(realm: dict[str, Any], name: str) -> dict[str, Any]:
+    return next(item for item in realm["roles"]["client"]["eko-backend"] if item["name"] == name)
+
+
 def test_k01_administrator_composite_is_exact_and_no_other_role_or_group_escalates(
     realm: dict[str, Any],
 ) -> None:
-    administrator = next(
-        item for item in realm["roles"]["client"]["eko-backend"] if item["name"] == "administrator"
+    administrator = realm_role(realm, ADMINISTRATOR_REALM_ROLE)
+    assert administrator["composite"] is True
+    composites = administrator["composites"]
+    assert "realm" not in composites
+    assert {name: set(roles) for name, roles in composites["client"].items()} == (
+        ADMINISTRATOR_REALM_COMPOSITE
     )
-    assert set(administrator["composites"]["client"]["realm-management"]) == ADMIN_COMPOSITE
-    for client_name, roles in realm["roles"]["client"].items():
+    bare = application_role(realm, "administrator")
+    assert not bare.get("composite") and not bare.get("composites"), (
+        "the application administrator role carries a composite"
+    )
+    for roles in realm["roles"]["client"].values():
         for role in roles:
-            if client_name == "eko-backend" and role["name"] == "administrator":
-                continue
             assert "realm-management" not in role.get("composites", {}).get("client", {})
     for role in realm["roles"]["realm"]:
+        if role["name"] == ADMINISTRATOR_REALM_ROLE:
+            continue
         assert "realm-management" not in role.get("composites", {}).get("client", {})
     for group in realm.get("groups", []):
         assert "realm-management" not in group.get("clientRoles", {})
+
+
+def test_k01_application_client_role_scope_is_its_own_roles(realm: dict[str, Any]) -> None:
+    """#187: Keycloak's default `fullScopeAllowed` (true) puts every role the user holds in the
+    backend's tokens. False keeps the scope to the client's own roles; with the administrator
+    composite moved off the client role, nothing of realm-management reaches a backend token."""
+    assert client(realm, "eko-backend")["fullScopeAllowed"] is False
+
+
+def test_k01_application_realm_console_client_can_log_in(realm: dict[str, Any]) -> None:
+    """#187: the application realm's own administration console is the administrator's path.
+    The export's console client carries the redirect, root and PKCE settings Keycloak gives the
+    built-in client, so its login works (without them it refuses every redirect URI)."""
+    console = client(realm, "security-admin-console")
+    assert console["rootUrl"] == "${authAdminUrl}"
+    assert console["baseUrl"] == "/admin/eko/console/"
+    assert console["redirectUris"] == ["/admin/eko/console/*"]
+    assert console["webOrigins"] == ["+"]
+    assert console["publicClient"] is True
+    assert console["directAccessGrantsEnabled"] is False
+    assert console["attributes"]["pkce.code.challenge.method"] == "S256"
+
+
+@pytest.mark.parametrize(
+    ("mutation", "guard"),
+    [
+        pytest.param(
+            lambda r: application_role(r, "administrator").update(
+                composite=True, composites={"client": {"realm-management": ["manage-users"]}}
+            ),
+            test_k01_administrator_composite_is_exact_and_no_other_role_or_group_escalates,
+            id="client-role-composite-back",
+        ),
+        pytest.param(
+            lambda r: realm_role(r, ADMINISTRATOR_REALM_ROLE)["composites"]["client"].pop(
+                "eko-backend"
+            ),
+            test_k01_administrator_composite_is_exact_and_no_other_role_or_group_escalates,
+            id="realm-role-without-application-role",
+        ),
+        pytest.param(
+            lambda r: realm_role(r, "default-roles-eko")["composites"]["client"].update(
+                {"realm-management": ["view-users"]}
+            ),
+            test_k01_administrator_composite_is_exact_and_no_other_role_or_group_escalates,
+            id="other-realm-role-escalates",
+        ),
+        pytest.param(
+            lambda r: client(r, "eko-backend").pop("fullScopeAllowed"),
+            test_k01_application_client_role_scope_is_its_own_roles,
+            id="full-scope-default",
+        ),
+        pytest.param(
+            lambda r: client(r, "eko-backend").update(fullScopeAllowed=True),
+            test_k01_application_client_role_scope_is_its_own_roles,
+            id="full-scope-true",
+        ),
+        pytest.param(
+            lambda r: client(r, "security-admin-console").update(redirectUris=[]),
+            test_k01_application_realm_console_client_can_log_in,
+            id="console-without-redirect",
+        ),
+    ],
+)
+def test_k01_role_model_contrasts_fail_their_guard(
+    realm: dict[str, Any], mutation: Any, guard: Any
+) -> None:
+    mutated = copy.deepcopy(realm)
+    mutation(mutated)
+    assert mutated != realm
+    with pytest.raises((AssertionError, KeyError)):
+        guard(mutated)
 
 
 def test_k01_fine_grained_mapping_allow_list_is_exactly_three_application_roles(
@@ -138,10 +234,19 @@ def test_k01_fine_grained_mapping_allow_list_is_exactly_three_application_roles(
         item for item in policies if item["name"] == "eko112-application-administrator"
     )
     assert role_policy["type"] == "role"
-    application_roles = {item["name"]: item["id"] for item in document["applicationRoles"]}
-    assert set(application_roles) == {"rep", "manager", "administrator"}
+    # EKO-2-06 (#187): administrator status is granted only through the realm role; the bare
+    # application `administrator` client role is no longer on the list (its permission retired).
+    mappable = {item["name"]: item for item in document["mappableRoles"]}
+    assert {name: item["container"] for name, item in mappable.items()} == {
+        ADMINISTRATOR_REALM_ROLE: "realm",
+        "manager": "eko-backend",
+        "rep": "eko-backend",
+    }
+    assert document["policyRole"] == ADMINISTRATOR_REALM_ROLE
+    assert document["retiredPermissions"] == ["eko112-map-administrator"]
+    application_roles = {name: item["id"] for name, item in mappable.items()}
     assert json.loads(role_policy["config"]["roles"]) == [
-        {"id": application_roles["administrator"], "required": False}
+        {"id": application_roles[ADMINISTRATOR_REALM_ROLE], "required": False}
     ]
     permissions = [
         item
@@ -152,7 +257,7 @@ def test_k01_fine_grained_mapping_allow_list_is_exactly_three_application_roles(
     assert {item["name"] for item in permissions} == {
         "eko112-map-rep",
         "eko112-map-manager",
-        "eko112-map-administrator",
+        "eko112-map-account-administrator",
     }
     for permission in permissions:
         role_name = permission["name"].removeprefix("eko112-map-")
@@ -227,13 +332,11 @@ def test_k01_direct_access_and_email_scope_mutations_change_guarded_values(
 
 def test_k01_adding_view_events_breaks_the_exact_composite(realm: dict[str, Any]) -> None:
     mutated = copy.deepcopy(realm)
-    administrator = next(
-        item
-        for item in mutated["roles"]["client"]["eko-backend"]
-        if item["name"] == "administrator"
-    )
+    administrator = realm_role(mutated, ADMINISTRATOR_REALM_ROLE)
     administrator["composites"]["client"]["realm-management"].append("view-events")
     assert set(administrator["composites"]["client"]["realm-management"]) != ADMIN_COMPOSITE
+    with pytest.raises(AssertionError):
+        test_k01_administrator_composite_is_exact_and_no_other_role_or_group_escalates(mutated)
 
 
 def test_k01_export_path_is_inside_identity() -> None:

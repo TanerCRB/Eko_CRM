@@ -45,12 +45,10 @@ def test_eko112_unknown_username_d5(keycloak_running: Started) -> None:
     password = secrets.token_urlsafe(32)
     wrong_password = secrets.token_urlsafe(32)
     try:
-        administrator_token = admin.browser_token(
+        administrator_token = admin.console_token(
             fixtures.ACCOUNTS["administrator"],
             composition.env[fixtures.PASSWORD_VARIABLES["administrator"]],
-            client_id="eko-backend",
-            client_secret=composition.env["OIDC_CLIENT_SECRET"],
-        )["access_token"]
+        )
         ensure_account(
             admin,
             administrator_token,

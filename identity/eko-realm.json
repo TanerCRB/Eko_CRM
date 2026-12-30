@@ -72,6 +72,25 @@
       },
       {
         "name": "uma_authorization"
+      },
+      {
+        "name": "account-administrator",
+        "composite": true,
+        "composites": {
+          "client": {
+            "eko-backend": [
+              "administrator"
+            ],
+            "realm-management": [
+              "manage-users",
+              "view-users",
+              "query-users",
+              "query-groups",
+              "query-clients",
+              "view-clients"
+            ]
+          }
+        }
       }
     ],
     "client": {
@@ -147,20 +166,7 @@
           "name": "manager"
         },
         {
-          "name": "administrator",
-          "composite": true,
-          "composites": {
-            "client": {
-              "realm-management": [
-                "manage-users",
-                "view-users",
-                "query-users",
-                "query-groups",
-                "query-clients",
-                "view-clients"
-              ]
-            }
-          }
+          "name": "administrator"
         }
       ]
     }
@@ -237,12 +243,24 @@
     {
       "clientId": "security-admin-console",
       "name": "Security admin console",
+      "rootUrl": "${authAdminUrl}",
+      "baseUrl": "/admin/eko/console/",
       "publicClient": true,
       "bearerOnly": false,
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "/admin/eko/console/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
+      },
       "defaultClientScopes": [],
       "optionalClientScopes": []
     },
@@ -254,6 +272,7 @@
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": false,
       "serviceAccountsEnabled": false,
       "secret": "${OIDC_CLIENT_SECRET}",
       "redirectUris": [

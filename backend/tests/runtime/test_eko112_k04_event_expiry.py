@@ -201,12 +201,10 @@ def test_k04_inherited_expiry_paths_delete_at_accepted_retentions(fresh: Composi
             fixtures.ACCOUNTS["breakglass_one"],
             fresh.env[fixtures.PASSWORD_VARIABLES["breakglass_one"]],
         )
-        administrator_token = app.browser_token(
+        administrator_token = app.console_token(
             fixtures.ACCOUNTS["administrator"],
             fresh.env[fixtures.PASSWORD_VARIABLES["administrator"]],
-            client_id="eko-backend",
-            client_secret=fresh.env["OIDC_CLIENT_SECRET"],
-        )["access_token"]
+        )
         # eko authentication events: two LOGIN_ERROR for a KNOWN account (oldest gets aged,
         # newest is the control). The account is created here — this composition's fixture is
         # its own `fresh`, and the refused logins must fail on a wrong password, not on a

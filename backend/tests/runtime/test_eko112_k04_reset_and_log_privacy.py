@@ -489,16 +489,12 @@ def test_k04_every_required_event_type_is_stored(keycloak_running: Started) -> N
         # call.
         fresh = RealmClient(composition, "eko")
         try:
-            tokens = fresh.browser_token(
+            return fresh.console_token(
                 fixtures.ACCOUNTS["administrator"],
                 composition.env[fixtures.PASSWORD_VARIABLES["administrator"]],
-                client_id="eko-backend",
-                client_secret=composition.env["OIDC_CLIENT_SECRET"],
             )
         finally:
             fresh.close()
-        token: str = str(tokens["access_token"])
-        return token
 
     def delete_fixture_account(token: str, account_name: str) -> None:
         for item in admin.admin_json(
@@ -675,12 +671,10 @@ def test_k04_reset_and_log_privacy(keycloak_running: Started) -> None:
     disabled_password = secrets.token_urlsafe(32)
     wrong_password = secrets.token_urlsafe(32)
     try:
-        administrator_token = app_admin.browser_token(
+        administrator_token = app_admin.console_token(
             fixtures.ACCOUNTS["administrator"],
             composition.env[fixtures.PASSWORD_VARIABLES["administrator"]],
-            client_id="eko-backend",
-            client_secret=composition.env["OIDC_CLIENT_SECRET"],
-        )["access_token"]
+        )
         known = ensure_account(
             app_admin,
             administrator_token,

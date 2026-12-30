@@ -337,8 +337,9 @@ class RealmClient:
         *,
         client_id: str = "admin-cli",
         client_secret: str | None = None,
+        redirect_uri: str | None = None,
     ) -> dict[str, Any]:
-        redirect_uri = callback_uri(self.composition)
+        redirect_uri = redirect_uri or callback_uri(self.composition)
         verifier = secrets.token_urlsafe(64)
         challenge = (
             base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
@@ -391,6 +392,18 @@ class RealmClient:
         result: dict[str, Any] = exchanged.json()
         result["_authorization_code"] = code
         return result
+
+    def console_token(self, username: str, password: str) -> str:
+        """An access token of this realm's own administration console (security-admin-console,
+        PKCE, over the admin listener): the path an application administrator manages accounts
+        through (EKO-2-06, #187). The application client's tokens carry no console authority."""
+        env = self.composition.env
+        console = f"https://{env['AUTH_ADMIN_HOST']}:{env['PROXY_ADMIN_PORT']}/admin/{self.realm}/console/"
+        tokens = self.browser_token(
+            username, password, client_id="security-admin-console", redirect_uri=console
+        )
+        token: str = tokens["access_token"]
+        return token
 
     def refresh(self, client_id: str, refresh_token: str, client_secret: str) -> dict[str, Any]:
         response = self.request(
