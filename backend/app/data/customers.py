@@ -359,6 +359,20 @@ def _is_nip_taken(error: IntegrityError) -> bool:
     )
 
 
+def _nip_holder(
+    connection: Connection, scope: VisibilityScope, nip: str | None
+) -> uuid.UUID | None:
+    """The identifier, and nothing else, of the customer in the scope holding `nip`. Read
+    on the connection the refused write held, once that write is rolled back: the read is a
+    transaction of its own and sees the committed customer (gate 1 of EKO-3-03, A-3 A), and
+    no second connection is needed (#255)."""
+    if nip is None:
+        return None
+    return connection.execute(
+        select(CustomerRow.id).where(CustomerRow.nip == nip, _visible(scope))
+    ).scalar_one_or_none()
+
+
 def _row(customer_id: uuid.UUID, scope: OwnedBy, draft: CustomerDraft) -> dict[str, object]:
     """The customer's own columns for a new row owned by the scope's subject."""
     return {
@@ -419,16 +433,21 @@ class CustomerStore:
             logger.warning("customer storage unavailable: %s", type(exc).__name__)
             raise StorageUnavailable from None
 
-    def create(self, scope: OwnedBy, draft: CustomerDraft) -> Customer:
-        """The customer, owned by the scope's subject, and its contacts in the order given."""
+    def create(
+        self, scope: OwnedBy, draft: CustomerDraft, reference: VisibilityScope | None = None
+    ) -> Customer:
+        """The customer, owned by the scope's subject, and its contacts in the order given. A NIP
+        another customer holds is `NipTaken`, naming that customer only under `reference`."""
         customer_id = new_identifier()
         with self._connection() as connection:
             try:
                 connection.execute(insert(CustomerRow).values(_row(customer_id, scope, draft)))
             except IntegrityError as error:
                 if _is_nip_taken(error):
-                    # Leaving the block rolls the transaction back: nothing of this create stays.
-                    raise NipTaken from None
+                    connection.rollback()
+                    if reference is None:
+                        raise NipTaken from None
+                    raise NipTaken(_nip_holder(connection, reference, draft.tax_id.nip)) from None
                 raise
             _insert_contacts(connection, scope, customer_id, draft)
             connection.commit()
@@ -470,15 +489,6 @@ class CustomerStore:
             connection.commit()
         return True
 
-    def find_by_nip(self, scope: VisibilityScope, nip: str) -> uuid.UUID | None:
-        """The identifier, and nothing else, of the customer in the scope holding `nip`. Read
-        after a create or an edit was refused for that NIP, in a transaction of its own, so the
-        stored customer that refused it is committed and seen (gate 1 of EKO-3-03, A-3 A)."""
-        statement = select(CustomerRow.id).where(CustomerRow.nip == nip, _visible(scope))
-        with self._connection() as connection:
-            found: uuid.UUID | None = connection.execute(statement).scalar_one_or_none()
-        return found
-
     def find(self, scope: VisibilityScope, customer_id: uuid.UUID) -> Customer | None:
         """The customer by identifier and scope, with its contacts in order."""
         with self._connection() as connection:
@@ -490,11 +500,13 @@ class CustomerStore:
         customer_id: uuid.UUID,
         draft: CustomerDraft,
         now: datetime | None = None,
+        reference: VisibilityScope | None = None,
     ) -> Edited | Unchanged:
         """The whole customer as `draft` states it, its contacts replaced in the order given, in
         one transaction (G-5 A, G-6 A); only an active customer is edited (G-4 A). The owner is
         the stored one: the `UPDATE` does not name it. A NIP another customer holds is refused
-        by the constraint on that `UPDATE`, as on create (C40); the target keeps its own.
+        by the constraint on that `UPDATE`, as on create (C40), and named only under
+        `reference`; the target keeps its own.
 
         Which of the draft's values the customer already held is judged in this transaction,
         under the scope, before they are replaced: by that `UPDATE`'s own `RETURNING` for the
@@ -526,9 +538,12 @@ class CustomerStore:
                 ).one_or_none()
             except IntegrityError as error:
                 # Reached only by a row the scope and the state let through (ADR-0003-C40);
-                # leaving the block rolls the edit back, its contacts untouched.
+                # the refusal rolls the edit back, its contacts untouched.
                 if _is_nip_taken(error):
-                    raise NipTaken from None
+                    connection.rollback()
+                    if reference is None:
+                        raise NipTaken from None
+                    raise NipTaken(_nip_holder(connection, reference, draft.tax_id.nip)) from None
                 raise
             if written is None:
                 return _unchanged(connection, scope, customer_id)
@@ -547,10 +562,11 @@ class CustomerStore:
             if self._calendar is not None and now is not None:
                 self._queue_updates(connection, scope, written_id, draft, before, old_phone, now)
             found = _find(connection, scope, written_id)
+            if found is None:
+                # The row the scoped UPDATE wrote, read back under the same scope; raised before
+                # the commit, so leaving the block rolls the edit back.
+                raise RuntimeError("an edited customer could not be read back")
             connection.commit()
-        if found is None:
-            # The row the scoped UPDATE wrote, read back under the same scope and transaction.
-            raise RuntimeError("an edited customer could not be read back")
         return Edited(found, HeldValues(place_held is True, held_contacts))
 
     def _queue_updates(
@@ -628,6 +644,9 @@ class CustomerStore:
                     # Last, after the history rows: the lock order of ADR-0003-C51.
                     calendar_events.queue_jobs(connection, cancelled, JobKind.DELETE, at)
             found = _find(connection, scope, customer_id)
+            if found is None and moved is not None:
+                # Raised before the commit: the archive and its effects are rolled back.
+                raise RuntimeError("an archived customer could not be read back")
             connection.commit()
         return found
 
@@ -635,7 +654,7 @@ class CustomerStore:
         """The customer active again. One already active keeps its row, so a repeat changes
         nothing (K-04); nothing else of the row is written."""
         with self._connection() as connection:
-            connection.execute(
+            restored: uuid.UUID | None = connection.execute(
                 update(CustomerRow)
                 .where(
                     CustomerRow.id == customer_id,
@@ -643,8 +662,12 @@ class CustomerStore:
                     CustomerRow.archived_at.is_not(None),
                 )
                 .values(archived_at=None)
-            )
+                .returning(CustomerRow.id)
+            ).scalar_one_or_none()
             found = _find(connection, scope, customer_id)
+            if found is None and restored is not None:
+                # Raised before the commit, so leaving the block rolls the restore back.
+                raise RuntimeError("a restored customer could not be read back")
             connection.commit()
         return found
 

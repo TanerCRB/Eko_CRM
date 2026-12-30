@@ -35,7 +35,6 @@ from app.domain.customers import (
     CustomerSearch,
     CustomerSummary,
     HeldValues,
-    NipTaken,
     NotReassigned,
     Reassignment,
     Saved,
@@ -50,13 +49,10 @@ logger = logging.getLogger(__name__)
 
 def create_customer(store: CustomerStore, caller: Caller, draft: CustomerDraft) -> Saved:
     """`creation_scope` decides first, so a caller without `rep` is refused before any NIP is
-    judged. A taken NIP is refused by the insert; the stored customer is then read under the
-    reference scope, never under the caller's own (ADR-0003-C38)."""
-    scope = creation_scope(caller)
-    try:
-        created = store.create(scope, draft)
-    except NipTaken:
-        raise _with_reference(store, caller, draft) from None
+    judged. A taken NIP is refused by the insert, which names the stored customer only under the
+    reference scope, never under the caller's own: every record for a caller holding `manager`,
+    none for any other (ADR-0003-C38)."""
+    created = store.create(creation_scope(caller), draft, reference_scope(caller))
     return _warned(store, caller, created, None)
 
 
@@ -70,14 +66,12 @@ def edit_customer(
     """The whole customer replaced by `draft`; an archived one is refused, but only once the
     scope selected it, so another rep's customer is missing whatever its state (G-4 A). A NIP
     another customer holds is refused only for a target inside the scope and active, by the
-    scoped `UPDATE` itself, and answered exactly as create's (ADR-0003-C40). A value the
-    customer already held does not warn again (EKO-3-09 G-5 A). The instant, read once, is the
-    one the calendar jobs of the edit carry (EKO-5-02)."""
-    try:
-        edited = store.edit(visibility_scope(caller), customer_id, draft, clock.now())
-    except NipTaken:
-        # The same reference rule as create's; never the caller's visibility scope (C40).
-        raise _with_reference(store, caller, draft) from None
+    scoped `UPDATE` itself, and answered exactly as create's, under the same reference scope
+    (ADR-0003-C40). A value the customer already held does not warn again (EKO-3-09 G-5 A).
+    The instant, read once, is the one the calendar jobs of the edit carry (EKO-5-02)."""
+    edited = store.edit(
+        visibility_scope(caller), customer_id, draft, clock.now(), reference_scope(caller)
+    )
     if edited is Unchanged.MISSING:
         raise CustomerNotFound
     if edited is Unchanged.ARCHIVED:
@@ -140,13 +134,3 @@ def _found(customer: Customer | None) -> Customer:
     if customer is None:
         raise CustomerNotFound
     return customer
-
-
-def _with_reference(store: CustomerStore, caller: Caller, draft: CustomerDraft) -> NipTaken:
-    """The NIP-taken refusal, naming the stored customer only under the reference scope: every
-    record for a caller holding `manager`, none for any other (ADR-0003-C38, C40)."""
-    reference = reference_scope(caller)
-    nip = draft.tax_id.nip
-    if reference is None or nip is None:
-        return NipTaken()
-    return NipTaken(store.find_by_nip(reference, nip))

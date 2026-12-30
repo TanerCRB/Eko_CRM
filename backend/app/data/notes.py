@@ -288,8 +288,21 @@ class NoteStore:
         """The note's text, written by one `UPDATE` that selects the note by identifier under the
         customer's scope and its author together (ADR-0003-C46 as restated by EKO-3-07): a note the
         caller reads only as its author on its own visit is not written. Nothing but the text is
-        written. `NOT_AUTHOR` for a note inside the note scope that this rule refuses."""
+        written. `NOT_AUTHOR` for a note inside the note scope that this rule refuses. The note's
+        customer is locked first, as for an action's edit (ADR-0003-C54), so a reassignment in
+        flight is waited for and one that comes second waits for this commit (#307)."""
         with self._connection() as connection:
+            # The customer is found by identifier alone only to pick the row to lock; the scoped
+            # statement below, started after the lock, decides the answer.
+            customer_id = connection.execute(
+                select(NoteRow.customer_id).where(NoteRow.id == note_id)
+            ).scalar_one_or_none()
+            if customer_id is not None:
+                connection.execute(
+                    select(CustomerRow.id)
+                    .where(CustomerRow.id == customer_id)
+                    .with_for_update(read=True, key_share=True)
+                )
             in_scope = exists().where(
                 CustomerRow.id == NoteRow.customer_id, _customer_visible(scope)
             )
@@ -309,7 +322,8 @@ class NoteStore:
                     return NotEdited.MISSING
                 return NotEdited.NOT_AUTHOR
             found = _find(connection, scope, written)
+            if found is None:
+                # Raised before the commit, so leaving the block rolls the edit back.
+                raise RuntimeError("an edited note could not be read back")
             connection.commit()
-        if found is None:
-            raise RuntimeError("an edited note could not be read back")
         return found
