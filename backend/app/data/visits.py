@@ -534,7 +534,9 @@ class VisitStore:
     ) -> Visit | NotDecided:
         """The owner's cancel decision: `cancelled` set, only while the visit is decidable, its
         customer archived or not; nothing else of the row is written. It queues what a cancel
-        queues: a "deleted" record is not removable, so nothing is sent for the deleted event."""
+        queues: a "deleted" record is not removable, so nothing is sent for the deleted event.
+        It holds no customer lock either, so a customer reassigned since the `UPDATE` is shown by
+        its identifier only, as `cancel` shows it (ADR-0003-C53)."""
         if now.utcoffset() is None:
             raise ValueError("an instant needs its offset")
         queued_at = self._queued_at(now)
@@ -547,7 +549,8 @@ class VisitStore:
             ).scalar_one_or_none()
             if written is None:
                 return _undecided(connection, scope, customer, visit_id)
-            found = _find(connection, scope, written, written=True)
+            # `customer` is None only for a caller who reads every customer.
+            found = _find(connection, scope, written, written=customer is None)
             if found is None:
                 raise RuntimeError("a decided visit could not be read back")
             if queued_at is not None:
@@ -654,7 +657,13 @@ class VisitStore:
         """The visit cancelled, Planned or Held, its customer archived or not (G-3 A, Q-4 A). One
         already cancelled keeps its row, so a repeat changes nothing (A-7 A); nothing else of the
         row is written, its Moved flag included. `None` for a visit outside the owner scope and
-        the customer condition, whatever its state."""
+        the customer condition, whatever its state.
+
+        A visit this call cancelled is read back by its identifier under the visit scope, before
+        the commit: its customer may have been reassigned since the `UPDATE`, which holds no
+        customer lock, and the write stands (#297). A customer that has moved away is then shown
+        by its identifier only, as an ordinary read shows it (ADR-0003-C53). Only when nothing was
+        written does the customer condition decide between a visit already cancelled and `None`."""
         writable = (VisitRow.id == visit_id, VisitRow.owner_subject == scope.subject)
         queued_at = self._queued_at(now)
         with self._connection() as connection:
@@ -664,14 +673,21 @@ class VisitStore:
                 .values(cancelled=True)
                 .returning(VisitRow.id)
             ).scalar_one_or_none()
-            row = connection.execute(
-                _shown(scope, written=True).where(*writable, visit_writable(scope, customer))
-            ).first()
-            # A repeated cancel writes nothing, so it queues nothing either.
-            if cancelled is not None and queued_at is not None:
+            if cancelled is None:
+                # A repeated cancel writes nothing, so it queues nothing either.
+                row = connection.execute(
+                    _shown(scope, written=True).where(*writable, visit_writable(scope, customer))
+                ).first()
+                return None if row is None else _visit(row)
+            # `customer` is None only for a caller who reads every customer.
+            found = _find(connection, scope, cancelled, written=customer is None)
+            if found is None:
+                # Raised before the commit, so leaving the block rolls the cancel back.
+                raise RuntimeError("a cancelled visit could not be read back")
+            if queued_at is not None:
                 calendar_events.queue_jobs(connection, [cancelled], JobKind.DELETE, queued_at)
             connection.commit()
-        return None if row is None else _visit(row)
+        return found
 
 
 def reassign_future_visits(
