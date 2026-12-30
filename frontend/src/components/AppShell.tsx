@@ -76,6 +76,10 @@ export function AppShell({
   }, [navOpen]);
 
   const activateDestination = (href: string, event: MouseEvent<HTMLAnchorElement>) => {
+    if (navOpen) {
+      // The closed menu turns inert, so focus moves to its button and has a place to return to.
+      menuRef.current?.focus();
+    }
     setNavOpen(false);
     const ordinaryClick =
       event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;

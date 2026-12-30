@@ -8,8 +8,8 @@ interface SideSheetProps {
   // The sheet's accessible name.
   label: string;
   closeLabel: string;
-  // The close button.
-  onClose: () => void;
+  // The close button; `forced` when the browser closes the dialog on an Escape whatever the page does.
+  onClose: (forced: boolean) => void;
   // A keyboard Escape while no dialog nested in the sheet is open and no form in it holds typed
   // input: the feature decides whether that closes an inner layer of its own or the sheet.
   onEscape: () => void;
@@ -157,7 +157,7 @@ export function SideSheet({
         // closes too; an Escape still closes it as the close button does (C-8).
         if (!event.cancelable) {
           if (key) {
-            onClose();
+            onClose(true);
           } else {
             onCloseRequest(true);
           }
@@ -173,7 +173,10 @@ export function SideSheet({
       onKeyDown={keyDown}
     >
       <div className="side-sheet-header">
-        <IconButton label={closeLabel} icon={<Icon name="close" />} onClick={onClose} />
+        <IconButton label={closeLabel} icon={<Icon name="close" />} onClick={() => {
+            onClose(false);
+          }}
+        />
       </div>
       <div className="side-sheet-body">
         <SheetLayersContext value={layers}>{children}</SheetLayersContext>

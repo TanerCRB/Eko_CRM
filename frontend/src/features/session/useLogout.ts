@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { logout } from "../../api/auth";
 import { pageNavigation } from "../../api/navigation";
+import { leaveBy } from "../../routing/location";
+import { dropUnloadWarning } from "../../routing/unsaved";
 
 export interface LogoutControl {
   pending: boolean;
@@ -29,6 +31,7 @@ export function useLogout(): LogoutControl {
       return;
     }
     // A full load of "/" drops every in-memory per-user state; the gate then starts a fresh login.
+    dropUnloadWarning();
     pageNavigation.assign("/");
   };
 
@@ -36,7 +39,10 @@ export function useLogout(): LogoutControl {
     pending,
     failed,
     signOut: () => {
-      void run();
+      // Asked before the session ends, never after it (EKO-4-13).
+      leaveBy(() => {
+        void run();
+      });
     },
   };
 }

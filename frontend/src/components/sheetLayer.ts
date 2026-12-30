@@ -20,7 +20,10 @@ export const SheetLayersContext = createContext<SheetLayers | null>(null);
 // holds typed input; so does a keyboard Escape no form handled (D-6). True when a layer took the
 // request, so the sheet stays.
 export function layerTakesCloseRequest(layers: SheetLayers): boolean {
-  const all = Array.from(layers, (entry) => entry.current);
+  // A layer the screen has hidden is not one the user can close or see text in (EKO-4-13).
+  const all = Array.from(layers, (entry) => entry.current).filter(
+    (layer) => !layer.form?.closest("[hidden]"),
+  );
   const active = document.activeElement;
   const focused = all.find((layer) => active !== null && layer.form?.contains(active) === true);
   if (focused?.cancel !== undefined) {

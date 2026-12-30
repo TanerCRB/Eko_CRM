@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { startLink } from "../../api/calendarLink";
 import { pageNavigation } from "../../api/navigation";
+import { leaveBy } from "../../routing/location";
+import { dropUnloadWarning } from "../../routing/unsaved";
 
 type Failure = "refused" | "tryLater" | "unavailable";
 export type LinkStartState = { kind: "idle" } | { kind: "starting" } | { kind: "failed"; reason: Failure };
@@ -27,7 +29,7 @@ export function useLinkStart() {
     };
   }, []);
 
-  const start = () => {
+  const begin = () => {
     if (inFlight.current) {
       return;
     }
@@ -35,12 +37,17 @@ export function useLinkStart() {
     setState({ kind: "starting" });
     void startLink().then((result) => {
       if (result.kind === "started") {
+        dropUnloadWarning();
         pageNavigation.assign(result.url);
         return;
       }
       inFlight.current = false;
       setState({ kind: "failed", reason: result.kind });
     });
+  };
+  // The reconnect notice stands on every page, so typed text is asked about first (EKO-4-13).
+  const start = () => {
+    leaveBy(begin);
   };
   return { state, start };
 }

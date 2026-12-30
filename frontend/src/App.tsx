@@ -11,6 +11,7 @@ import { CALENDAR_PATH, isCalendarPath } from "./features/calendar/paths";
 import { ReconnectNotice } from "./features/calendar/ReconnectNotice";
 import { CUSTOMERS_PATH } from "./features/customers/paths";
 import { findCustomer, useSearchFocusExpiry } from "./features/customers/searchFocus";
+import { LeavePrompt } from "./features/leave/LeavePrompt";
 import { holdsRep, useSession } from "./features/session/sessionContext";
 import { DecisionPrompt } from "./features/visits/DecisionPrompt";
 import { isVisitsPath, MY_DAY_PATH, VISITS_PATH } from "./features/visits/paths";
@@ -104,6 +105,7 @@ export function App({ account, linkCallback = null }: AppProps = {}) {
             <HeldNotice />
           ) : null}
           <DecisionPrompt />
+          <LeavePrompt />
         </>
       }
     >

@@ -13,6 +13,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { CustomerSheet, type SheetDetail } from "../../components/CustomerSheet";
 import { SideSheet } from "../../components/SideSheet";
 import { messages } from "../../i18n/pl";
+import { waiveNextLeave } from "../../routing/unsaved";
 import { CustomerNotes } from "../notes/CustomerNotes";
 import type { CustomerDraft } from "./CustomerForm";
 import { DuplicateWarning } from "./DuplicateWarning";
@@ -150,6 +151,10 @@ export function CustomerDetail({
       setEditing(null);
       return;
     }
+    if (forced) {
+      // The dialog is already closed, so there is no sheet to stay in (EKO-3-14 D-2).
+      waiveNextLeave();
+    }
     onCloseRequest();
   };
 
@@ -157,7 +162,12 @@ export function CustomerDetail({
     <SideSheet
       label={state.kind === "found" ? state.customer.name : messages.customer.sheetTitle}
       closeLabel={messages.customer.closeSheet}
-      onClose={onClose}
+      onClose={(forced) => {
+        if (forced) {
+          waiveNextLeave();
+        }
+        onClose();
+      }}
       onEscape={escape}
       onCloseRequest={closeRequest}
     >
@@ -240,8 +250,15 @@ export function CustomerDetail({
               }}
             />
           ) : null}
-          <CustomerNotes customerId={state.customer.id} actionsRevision={actionsRevision} />
         </>
+      ) : null}
+      {/* Outside the branches above, so opening the edit form keeps typed note text (EKO-4-13). */}
+      {state.kind === "found" ? (
+        <CustomerNotes
+          customerId={state.customer.id}
+          actionsRevision={actionsRevision}
+          hidden={editing !== null}
+        />
       ) : null}
       {state.kind === "loading" ? <p role="status">{messages.loading}</p> : null}
       {state.kind === "notFound" ? <p role="alert">{messages.customer.notFound}</p> : null}

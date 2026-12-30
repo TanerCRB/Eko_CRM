@@ -3,6 +3,7 @@ import type { editNote, NoteInput } from "../../api/notes";
 import { Button } from "../../components/Button";
 import { useSheetLayer } from "../../components/sheetLayer";
 import { messages } from "../../i18n/pl";
+import { useUnsavedText } from "../../routing/unsaved";
 
 type WriteResult = Awaited<ReturnType<typeof editNote>>;
 type Refusal = Exclude<WriteResult, { kind: "saved" }>["kind"];
@@ -52,6 +53,8 @@ export function NoteForm({
     refusal: null,
   }));
   const { text, busy, refusal } = held?.draft ?? own;
+  // A held draft may outlive this form, so the screen holding it says whether it is unsaved.
+  useUnsavedText(held === undefined && text !== initialText);
   const update: DraftUpdate = held?.update ?? setOwn;
   const inFlight = useRef(false);
   const fieldId = useId();

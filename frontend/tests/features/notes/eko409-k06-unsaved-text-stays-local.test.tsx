@@ -32,7 +32,7 @@ import { clockAt, inDeviceZone } from "../../support/zone";
 
 // EKO-4-09 K-06 (ADR-0005, PD-C3 free text): until Save, the text typed into a kept edit reaches no
 // request, no location, no history state and no console call, whichever re-read keeps it (an add,
-// a sibling save, a failed visit re-read); and it leaves with the screen. The storage half is the
+// a sibling save, a failed visit re-read); and it leaves with the screen, once the user confirmed leaving it (EKO-4-13). The storage half is the
 // ADR-0005-C12 static check's. Device in New York, every answer stubbed, synthetic values only.
 inDeviceZone();
 
@@ -187,9 +187,15 @@ describe("K-06 contrasts", () => {
   });
 
   it.each(TRIGGERS)("after %s, going to another visit and back shows A with no field", async (trigger) => {
-    await markedThenPulled(trigger);
+    const { user } = await markedThenPulled(trigger);
 
     go(`/wizyty/${OTHER_VISIT_ID}`);
+    // EKO-4-13: leaving asks first, and shows the visit still.
+    expect(fieldOf(noteA)).toHaveValue(MARKER);
+    await user.click(screen.getByRole("button", { name: "Odrzuć tekst i wyjdź" }));
+    await vi.waitFor(() => {
+      expect(window.location.pathname).toBe(`/wizyty/${OTHER_VISIT_ID}`);
+    });
     await screen.findByRole("heading", { level: 2, name: "Notatki" });
     expect(screen.queryByDisplayValue(MARKER)).toBeNull();
     go(VISIT_PATH);

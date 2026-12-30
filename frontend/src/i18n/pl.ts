@@ -179,6 +179,13 @@ export const messages = {
     editNotFound: "Nie znaleziono tej notatki wśród notatek, które możesz czytać.",
     saveFailed: "Nie udało się zapisać notatki. Spróbuj ponownie.",
   },
+  // EKO-4-13: asked before a move inside the application drops typed note text.
+  leave: {
+    title: "Masz niezapisaną notatkę",
+    consequence: "Jeśli wyjdziesz z tego widoku, wpisany tekst przepadnie.",
+    stay: "Zostań",
+    discard: "Odrzuć tekst i wyjdź",
+  },
   // EKO-4-04: actions from notes and the Follow-ups screen (P2 FollowUpCard material).
   action: {
     title: "Zadania",

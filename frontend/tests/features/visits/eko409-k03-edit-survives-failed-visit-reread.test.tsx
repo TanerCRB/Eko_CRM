@@ -141,6 +141,17 @@ describe("K-03: an unsaved edit survives a failed re-read of the visit", () => {
 });
 
 describe("K-03 edges", () => {
+  it("EKO-4-13: text typed in the add form survives the failed re-read too", async () => {
+    const { user } = await openWithA(SERVER_ERROR);
+    await user.click(screen.getByRole("textbox", { name: /^Nowa notatka/ }));
+    await user.paste(TYPED);
+
+    await moveVisit(user);
+
+    expect(await screen.findByText(READ_FAILED)).toBeVisible();
+    expect(screen.getByRole("textbox", { name: /^Nowa notatka/ })).toHaveValue(TYPED);
+  });
+
   it("regression: a successful visit re-read keeps the edit", async () => {
     const { calls, user } = await openWithA({ status: 200, body: moved });
     await editText(user, noteA, TYPED);
