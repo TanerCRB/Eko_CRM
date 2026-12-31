@@ -106,5 +106,7 @@
   ],
   "retiredPermissions": [
     "eko112-map-administrator"
-  ]
+  ],
+  "retiredRoles": [],
+  "retiredClients": []
 }

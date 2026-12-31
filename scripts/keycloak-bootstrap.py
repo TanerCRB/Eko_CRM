@@ -44,6 +44,81 @@ CALLBACK_PATH = "/api/auth/callback"
 # tokens the backend obtains and stores carry no realm-management role.
 ADMINISTRATOR_REALM_ROLE = "account-administrator"
 APPLICATION_ADMINISTRATOR = "administrator"
+APPLICATION_CLIENT = "eko-backend"
+# Clients of the application realm the export does not list but Keycloak itself creates (the
+# fine-grained admin permissions client, with `adminPermissionsEnabled`).
+KEYCLOAK_OWNED_CLIENTS = ("admin-permissions",)
+# Built-in clients and roles of the realm: never retired by the role-mapping policy.
+BUILT_IN_CLIENTS = (
+    "realm-management",
+    "admin-permissions",
+    "account",
+    "account-console",
+    "admin-cli",
+    "broker",
+    "security-admin-console",
+)
+BUILT_IN_REALM_ROLES = ("default-roles-eko", "offline_access", "uma_authorization")
+# Application client attributes Keycloak writes itself (measured on Keycloak 26.8.1): kept as
+# they are. Any other live attribute the export does not name fails the run closed.
+KEYCLOAK_GENERATED_ATTRIBUTES = ("realm_client", "client.secret.creation.time")
+# The application client's fields the export leaves to Keycloak's defaults, written explicitly
+# so a hand change cannot survive a rerun.
+APPLICATION_FIXED = {
+    "protocol": "openid-connect",
+    "enabled": True,
+    "consentRequired": False,
+    "clientAuthenticatorType": "client-secret",
+    "authorizationServicesEnabled": False,
+}
+# Written as the export says; an empty string clears them (Keycloak ignores a null on update).
+APPLICATION_URLS = ("adminUrl", "baseUrl")
+# EKO-2-07 D3: every role of every client other than `eko-backend`, with its direct composites,
+# as Keycloak 26.8.1 leaves them on a realm created from this export with fine-grained admin
+# permissions enabled (measured 2026-12-30 on a fresh realm from identity/eko-realm.json, official
+# image of the identity/Dockerfile base). Only `realm-management` and `account` carry roles;
+# `account-console`, `admin-cli`, `admin-permissions`, `broker` and `security-admin-console`
+# carry none. A role or composite added to any of them would grant through it what the
+# allow-list governs; any difference, a client missing from here included, fails the run closed.
+BUILT_IN_ROLE_COMPOSITES: dict[str, tuple[str, ...]] = {
+    "account:delete-account": (),
+    "account:manage-account": (),
+    "account:view-profile": (),
+    "realm-management:create-client": (),
+    "realm-management:impersonation": (),
+    "realm-management:manage-authorization": (),
+    "realm-management:manage-clients": (),
+    "realm-management:manage-events": (),
+    "realm-management:manage-identity-providers": (),
+    "realm-management:manage-organizations": (),
+    "realm-management:manage-realm": (),
+    "realm-management:manage-users": (),
+    "realm-management:query-clients": (),
+    "realm-management:query-groups": (),
+    "realm-management:query-organizations": (),
+    "realm-management:query-realms": (),
+    "realm-management:query-users": (),
+    "realm-management:realm-admin": (
+        "realm-management:manage-organizations",
+        "realm-management:query-organizations",
+        "realm-management:query-realms",
+        "realm-management:view-organizations",
+    ),
+    "realm-management:view-authorization": (),
+    "realm-management:view-clients": ("realm-management:query-clients",),
+    "realm-management:view-events": (),
+    "realm-management:view-identity-providers": (),
+    "realm-management:view-organizations": ("realm-management:query-organizations",),
+    "realm-management:view-realm": (),
+    "realm-management:view-users": (
+        "realm-management:query-groups",
+        "realm-management:query-users",
+    ),
+}
+# EKO-2-07 D2: holders read per role with Keycloak's paginated role-users endpoint, which lists
+# direct holders only (measured on Keycloak 26.8.1: an account holding the bare application role
+# through `account-administrator`, or a role through a group, is not listed).
+HOLDER_PAGE = 100
 CONSOLE_CLIENT = "security-admin-console"
 # The console client is a realm built-in a partial import never touches, so these settings are
 # applied from the versioned export on every run and read back live (the eko realm's own
@@ -380,7 +455,7 @@ def configure_mapping_allow_list(client: ApiClient, token: str) -> None:
     permissions_client = management_client(client, token, "eko", "admin-permissions")
     base = f"/admin/realms/eko/clients/{permissions_client['id']}/authz/resource-server"
     # The allow-list names roles by container: the administrator realm role, the application's
-    # client roles. Identifiers are read live (a partial import recreates the roles).
+    # client roles. Identifiers are read live (a role the export added on this run is new).
     role_ids: dict[str, str] = {}
     for item in mappable:
         if item["container"] == "realm":
@@ -467,10 +542,15 @@ def configure_mapping_allow_list(client: ApiClient, token: str) -> None:
             )
 
     # A permission of the earlier role model (the bare client role `administrator`) would keep
-    # granting what this allow-list no longer names. The partial import that precedes this step
-    # recreates that role and Keycloak drops the role's permission with it (measured on
-    # Keycloak 26.8.1, EKO-2-06), so nothing deletes it here; it is verified absent below.
+    # granting what this allow-list no longer names. Under the earlier OVERWRITE import Keycloak
+    # dropped it with the re-created role (EKO-2-06); the import now keeps existing roles
+    # (EKO-2-07), so the permission survives and is deleted here, then verified absent below.
     retired = set(document.get("retiredPermissions", []))
+    for item in request(client, "GET", f"{base}/permission", token=token).body:
+        if item.get("name") in retired:
+            request(
+                client, "DELETE", f"{base}/permission/{item['id']}", token=token, expected=(204,)
+            )
 
     def live_names(path: str) -> set[str]:
         body = request(client, "GET", f"{base}/{path}", token=token).body
@@ -490,29 +570,36 @@ def configure_mapping_allow_list(client: ApiClient, token: str) -> None:
         raise RuntimeError("a retired map-role permission is still present after reconciliation")
 
 
+def remove_direct_application_administrator(
+    client: ApiClient, token: str, user_id: str, application_id: str
+) -> None:
+    """The bootstrap's own administrator account holds administrator status through the realm
+    role only (EKO-2-06). A direct mapping of the bare client role that an earlier role model
+    left behind is removed; the import no longer wipes it (EKO-2-07)."""
+    path = f"/admin/realms/eko/users/{user_id}/role-mappings/clients/{application_id}"
+    held = [
+        item
+        for item in request(client, "GET", path, token=token).body or []
+        if item.get("name") == APPLICATION_ADMINISTRATOR
+    ]
+    if held:
+        request(client, "DELETE", path, token=token, body=held, expected=(204,))
+
+
 def configure_application(client: ApiClient) -> None:
     token = master_token(client, False)
     if setting("EKO112_APPLICATION_IMPORT", "true") != "true":
         emit("application realm import incomplete")
         raise SystemExit(4)
     emit("application realm import complete")
-    application = management_client(client, token, "eko", "eko-backend")
-    application["secret"] = required("OIDC_CLIENT_SECRET")
-    application["directAccessGrantsEnabled"] = False
     # The real callback: the export registers its path relative to the client's root URL, and
     # the root URL is the application's own origin from the backend's own environment
-    # (compose.yaml wires APP_ORIGIN into this container), like the secret above.
-    application["rootUrl"] = application_origin()
-    request(
-        client,
-        "PUT",
-        f"/admin/realms/eko/clients/{application['id']}",
-        token=token,
-        body=application,
-        expected=(204,),
-    )
+    # (compose.yaml wires APP_ORIGIN into this container), like the secret. The reconcile step
+    # applies both together with the rest of the export's application client and roles.
+    application = reconcile_role_model(client, token)
     administrator = ensure_user(client, token, "eko", "administrator")
     assign_realm_roles(client, token, "eko", administrator["id"], (ADMINISTRATOR_REALM_ROLE,))
+    remove_direct_application_administrator(client, token, administrator["id"], application["id"])
     configure_console(client, token)
     configure_mapping_allow_list(client, token)
     reviewer = find_user(client, token, "master", ACCOUNTS["reviewer"])
@@ -572,6 +659,232 @@ def export_realm_role(name: str) -> dict[str, Any]:
     return found
 
 
+def policy_document() -> dict[str, Any]:
+    document: dict[str, Any] = json.loads(POLICY_FILE.read_text(encoding="utf-8"))
+    return document
+
+
+def export_role_names(document: dict[str, Any]) -> dict[str, set[str]]:
+    """The roles the export owns, by container: `realm` and the application client."""
+    return {
+        "realm": {str(item["name"]) for item in document["roles"]["realm"]},
+        APPLICATION_CLIENT: {
+            str(item["name"]) for item in document["roles"]["client"][APPLICATION_CLIENT]
+        },
+    }
+
+
+def export_composites(role: dict[str, Any]) -> set[str]:
+    """`realm:<name>` / `<clientId>:<name>` for the composites an exported role carries."""
+    composites = role.get("composites") or {}
+    return {f"realm:{name}" for name in composites.get("realm", [])} | {
+        f"{owner}:{name}"
+        for owner, names in (composites.get("client") or {}).items()
+        for name in names
+    }
+
+
+def role_path(container: str, name: str, client_id: str) -> str:
+    if container == "realm":
+        return f"/admin/realms/eko/roles/{urllib.parse.quote(name, safe='')}"
+    return f"/admin/realms/eko/clients/{client_id}/roles/{urllib.parse.quote(name, safe='')}"
+
+
+def composite_role(client: ApiClient, token: str, named: str, clients: dict[str, str]) -> Any:
+    owner, name = named.split(":", 1)
+    return request(client, "GET", role_path(owner, name, clients.get(owner, "")), token=token).body
+
+
+def reconcile_role(
+    client: ApiClient,
+    token: str,
+    path: str,
+    expected: dict[str, Any],
+    clients: dict[str, str],
+) -> None:
+    """One export-owned role: description, attributes and exactly the export's composites."""
+    live = request(client, "GET", path, token=token).body
+    request(
+        client,
+        "PUT",
+        path,
+        token=token,
+        body={
+            "id": live["id"],
+            "name": live["name"],
+            "description": expected.get("description"),
+            "attributes": expected.get("attributes") or {},
+        },
+        expected=(204,),
+    )
+    wanted = export_composites(expected)
+    held = request(client, "GET", f"{path}/composites", token=token).body or []
+    held_names = role_names_in_order(client, token, held)
+    names = set(held_names)
+    surplus = [item for item, named in zip(held, held_names, strict=True) if named not in wanted]
+    if surplus:
+        request(client, "DELETE", f"{path}/composites", token=token, body=surplus, expected=(204,))
+    missing = [composite_role(client, token, named, clients) for named in sorted(wanted - names)]
+    if missing:
+        request(client, "POST", f"{path}/composites", token=token, body=missing, expected=(204,))
+
+
+def reconcile_client_scopes(
+    client: ApiClient, token: str, application_id: str, wanted: dict[str, list[str]]
+) -> None:
+    """The application client's default and optional client scopes, exactly the export's (a
+    client update leaves them alone). Every removal of both kinds runs before any addition:
+    Keycloak ignores adding a scope the client holds in the other kind (measured on Keycloak
+    26.8.1), so a scope moving between the kinds converges in one run."""
+    base = f"/admin/realms/eko/clients/{application_id}"
+    held: dict[str, dict[str, str]] = {}
+    for kind in wanted:
+        held[kind] = {
+            str(item["name"]): str(item["id"])
+            for item in request(client, "GET", f"{base}/{kind}-client-scopes", token=token).body
+        }
+    for kind, names in wanted.items():
+        for name, scope_id in sorted(held[kind].items()):
+            if name not in names:
+                request(
+                    client,
+                    "DELETE",
+                    f"{base}/{kind}-client-scopes/{scope_id}",
+                    token=token,
+                    expected=(204,),
+                )
+    missing = {kind: [n for n in names if n not in held[kind]] for kind, names in wanted.items()}
+    if any(missing.values()):
+        realm_scopes = {
+            str(item["name"]): str(item["id"])
+            for item in request(client, "GET", "/admin/realms/eko/client-scopes", token=token).body
+        }
+        for kind, names in missing.items():
+            for name in names:
+                if name not in realm_scopes:
+                    raise RuntimeError(f"client scope {name} is absent from the realm")
+                request(
+                    client,
+                    "PUT",
+                    f"{base}/{kind}-client-scopes/{realm_scopes[name]}",
+                    token=token,
+                    expected=(204,),
+                )
+
+
+def refuse_retiring_what_the_export_owns(document: dict[str, Any], policy: dict[str, Any]) -> None:
+    """A retired name must be neither the export's own nor a Keycloak built-in: retiring it
+    would delete a role or client the realm needs, with every mapping to it."""
+    owned = export_role_names(document)
+    exported_clients = {str(item["clientId"]) for item in document["clients"]}
+    for name in policy.get("retiredClients", []):
+        if name in exported_clients or name in BUILT_IN_CLIENTS:
+            raise RuntimeError("a retired client is the export's own or a built-in")
+    for retired in policy.get("retiredRoles", []):
+        container, name = retired["container"], retired["name"]
+        if container not in ("realm", APPLICATION_CLIENT):
+            raise RuntimeError("a retired role names a container the export does not own")
+        if name in owned[container] or (container == "realm" and name in BUILT_IN_REALM_ROLES):
+            raise RuntimeError("a retired role is the export's own or a built-in")
+
+
+def reconcile_role_model(client: ApiClient, token: str) -> dict[str, Any]:
+    """EKO-2-07 (#436): the export's roles and application client on an existing realm.
+
+    The import on an existing realm only adds what is missing (SKIP), so every user's role
+    mappings, group memberships and the allow-list permissions survive a rerun; what the export
+    changes on resources that already exist is applied here. Nothing here touches a user's
+    mappings. Roles and clients the export retires (the role-mapping policy names them) are
+    deleted explicitly; any other role or client the export does not own is left in place and
+    keeps the public listener closed (`role_model_drift`)."""
+    document = export_document()
+    policy = policy_document()
+    refuse_retiring_what_the_export_owns(document, policy)
+    for name in policy.get("retiredClients", []):
+        found = request(
+            client, "GET", f"/admin/realms/eko/clients?clientId={name}", token=token
+        ).body
+        for item in found:
+            request(
+                client,
+                "DELETE",
+                f"/admin/realms/eko/clients/{item['id']}",
+                token=token,
+                expected=(204,),
+            )
+    application = management_client(client, token, "eko", APPLICATION_CLIENT)
+    clients = {
+        str(item["clientId"]): str(item["id"])
+        for item in request(client, "GET", "/admin/realms/eko/clients", token=token).body
+    }
+    for retired in policy.get("retiredRoles", []):
+        path = role_path(retired["container"], retired["name"], application["id"])
+        if request(client, "GET", path, token=token, expected=(200, 404)).status_code == 200:
+            request(client, "DELETE", path, token=token, expected=(204,))
+    # The application client: the export's representation (protocol mappers included, which a
+    # client update replaces), the fields the export leaves to defaults written explicitly, no
+    # flow override, with the live identifier, the deployment's secret and the application's
+    # own origin as root URL. Keycloak merges attributes and overrides on update: a key left
+    # out keeps its value, an empty value removes it (measured on Keycloak 26.8.1). Live
+    # attributes outside the export and Keycloak's own are left for the live read to refuse.
+    expected = dict(export_client(APPLICATION_CLIENT))
+    live = application
+    live_attributes = live.get("attributes") or {}
+    application = {
+        **expected,
+        **APPLICATION_FIXED,
+        **{key: expected.get(key) or "" for key in APPLICATION_URLS},
+        "id": live["id"],
+        "secret": required("OIDC_CLIENT_SECRET"),
+        "attributes": {
+            **{
+                key: value
+                for key, value in live_attributes.items()
+                if key in KEYCLOAK_GENERATED_ATTRIBUTES
+            },
+            **expected["attributes"],
+        },
+        "authenticationFlowBindingOverrides": {
+            key: "" for key in live.get("authenticationFlowBindingOverrides") or {}
+        },
+    }
+    application["rootUrl"] = application_origin()
+    request(
+        client,
+        "PUT",
+        f"/admin/realms/eko/clients/{application['id']}",
+        token=token,
+        body=application,
+        expected=(204,),
+    )
+    # The registration access token survives the SKIP import; a fresh one is issued and
+    # discarded on every run, which invalidates the earlier one (measured on Keycloak 26.8.1).
+    # The answer also carries the client secret: nothing of it is kept or logged.
+    request(
+        client,
+        "POST",
+        f"/admin/realms/eko/clients/{application['id']}/registration-access-token",
+        token=token,
+    )
+    reconcile_client_scopes(
+        client,
+        token,
+        application["id"],
+        {kind: list(expected[f"{kind}ClientScopes"]) for kind in ("default", "optional")},
+    )
+    for role in document["roles"]["realm"]:
+        reconcile_role(client, token, role_path("realm", role["name"], ""), role, clients)
+    for role in document["roles"]["client"][APPLICATION_CLIENT]:
+        reconcile_role(
+            client,
+            token,
+            role_path(APPLICATION_CLIENT, role["name"], application["id"]),
+            role,
+            clients,
+        )
+    return management_client(client, token, "eko", APPLICATION_CLIENT)
+
+
 def configure_console(client: ApiClient, token: str) -> None:
     """The application realm's administration console client, from the export (EKO-2-06)."""
     expected = export_client(CONSOLE_CLIENT)
@@ -595,21 +908,29 @@ def configure_console(client: ApiClient, token: str) -> None:
 def role_model_drift(client: ApiClient, token: str, application: dict[str, Any]) -> list[str]:
     """EKO-2-06 (#187): the live role model the export defines. A role or client the read
     needs and cannot find is drift too (the documented exit 7), never an unexplained exit 1."""
+    drift: list[str] = []
     try:
-        return role_model_reads(client, token, application)
-    except RuntimeError:
-        return ["role model unreadable"]
+        role_model_reads(client, token, application, drift)
+    except (RuntimeError, OSError, KeyError, TypeError, ValueError):
+        # Labels collected before the failure are kept (an unreachable or malformed read is
+        # drift too, never an exit 1 that hides what was already found).
+        drift.append("role model unreadable")
+    return sorted(set(drift))
 
 
 def role_names_by_container(
     client: ApiClient, token: str, roles: list[dict[str, Any]]
 ) -> set[str]:
     """`realm:<name>` or `<clientId>:<name>` for each role of a composite or mapping list."""
+    return set(role_names_in_order(client, token, roles))
+
+
+def role_names_in_order(client: ApiClient, token: str, roles: list[dict[str, Any]]) -> list[str]:
     client_ids: dict[str, str] = {}
-    named: set[str] = set()
+    named: list[str] = []
     for item in roles:
         if not item.get("clientRole"):
-            named.add(f"realm:{item.get('name')}")
+            named.append(f"realm:{item.get('name')}")
             continue
         container = str(item.get("containerId"))
         if container not in client_ids:
@@ -617,20 +938,282 @@ def role_names_by_container(
                 client, "GET", f"/admin/realms/eko/clients/{container}", token=token
             ).body
             client_ids[container] = str(owner.get("clientId"))
-        named.add(f"{client_ids[container]}:{item.get('name')}")
+        named.append(f"{client_ids[container]}:{item.get('name')}")
     return named
 
 
-def role_model_reads(client: ApiClient, token: str, application: dict[str, Any]) -> list[str]:
+def mapper_shape(mapper: dict[str, Any]) -> tuple[str, str, str, str]:
+    return (
+        str(mapper.get("name")),
+        str(mapper.get("protocol")),
+        str(mapper.get("protocolMapper")),
+        json.dumps(mapper.get("config") or {}, sort_keys=True),
+    )
+
+
+# The application client's fields the reconcile step applies from the export and the precondition
+# reads back; the secret, the root URL (the deployment's own) and the parts with their own checks
+# (mappers, client scopes, attributes) are compared separately.
+APPLICATION_FIELDS = (
+    "name",
+    "publicClient",
+    "bearerOnly",
+    "standardFlowEnabled",
+    "implicitFlowEnabled",
+    "directAccessGrantsEnabled",
+    "fullScopeAllowed",
+    "serviceAccountsEnabled",
+    "redirectUris",
+    "webOrigins",
+    "frontchannelLogout",
+)
+
+
+def export_ownership_drift(client: ApiClient, token: str, application: dict[str, Any]) -> list[str]:
+    """EKO-2-07 (#436): the realm holds exactly the export's clients and roles (no unknown, no
+    retired one), the application client matches the export field by field, with exactly its
+    protocol mappers and client scopes, and every exported role carries exactly its composites."""
+    document = export_document()
+    drift: list[str] = []
+    live_clients = {
+        str(item["clientId"]): str(item["id"])
+        for item in request(client, "GET", "/admin/realms/eko/clients", token=token).body
+    }
+    exported_clients = {str(item["clientId"]) for item in document["clients"]}
+    if set(live_clients) != exported_clients | set(KEYCLOAK_OWNED_CLIENTS):
+        drift.append("client set")
+    owned = export_role_names(document)
+    live_realm_roles = {
+        str(item["name"])
+        for item in request(client, "GET", "/admin/realms/eko/roles", token=token).body
+    }
+    if live_realm_roles != owned["realm"]:
+        drift.append("realm role set")
+    application_id = application["id"]
+    live_application_roles = {
+        str(item["name"])
+        for item in request(
+            client, "GET", f"/admin/realms/eko/clients/{application_id}/roles", token=token
+        ).body
+    }
+    if live_application_roles != owned[APPLICATION_CLIENT]:
+        drift.append("application role set")
+    expected = export_client(APPLICATION_CLIENT)
+    attributes = application.get("attributes") or {}
+    fixed = {**APPLICATION_FIXED, "authorizationServicesEnabled": None}
+    if (
+        any(application.get(key) != expected[key] for key in APPLICATION_FIELDS)
+        or any(application.get(key) != value for key, value in fixed.items() if value is not None)
+        or bool(application.get("authorizationServicesEnabled"))
+        or any(
+            (application.get(key) or "") != (expected.get(key) or "") for key in APPLICATION_URLS
+        )
+        or bool(application.get("authenticationFlowBindingOverrides"))
+        # Keycloak stores no attribute with an empty value (the export's empty
+        # `post.logout.redirect.uris`), so an absent attribute reads as the empty string.
+        or any(attributes.get(key, "") != value for key, value in expected["attributes"].items())
+        or bool(set(attributes) - set(expected["attributes"]) - set(KEYCLOAK_GENERATED_ATTRIBUTES))
+    ):
+        drift.append("application client")
+    if sorted(map(mapper_shape, application.get("protocolMappers") or [])) != sorted(
+        map(mapper_shape, expected["protocolMappers"])
+    ):
+        drift.append("application protocol mappers")
+    for kind in ("default", "optional"):
+        held = {
+            str(item["name"])
+            for item in request(
+                client,
+                "GET",
+                f"/admin/realms/eko/clients/{application_id}/{kind}-client-scopes",
+                token=token,
+            ).body
+        }
+        if held != set(expected[f"{kind}ClientScopes"]):
+            drift.append(f"application {kind} client scopes")
+    exported_roles = [("realm", role) for role in document["roles"]["realm"]] + [
+        (APPLICATION_CLIENT, role) for role in document["roles"]["client"][APPLICATION_CLIENT]
+    ]
+    for container, role in exported_roles:
+        held_now = live_realm_roles if container == "realm" else live_application_roles
+        if role["name"] not in held_now:
+            continue  # the set checks above report it
+        live_role = request(
+            client, "GET", role_path(container, role["name"], application_id), token=token
+        ).body
+        if (live_role.get("description") or None) != (role.get("description") or None) or (
+            live_role.get("attributes") or {}
+        ) != (role.get("attributes") or {}):
+            drift.append("role description or attributes")
+    for role in document["roles"]["realm"]:
+        if role["name"] == ADMINISTRATOR_REALM_ROLE or role["name"] not in live_realm_roles:
+            continue  # the administrator realm role has its own labelled check below
+        held_composites = request(
+            client, "GET", f"{role_path('realm', role['name'], '')}/composites", token=token
+        ).body
+        if role_names_by_container(client, token, held_composites or []) != export_composites(role):
+            drift.append("realm role composites")
+    return drift
+
+
+def paged(client: ApiClient, token: str, path: str) -> list[dict[str, Any]]:
+    """Every item of a paginated admin listing, `first`/`max` pages of HOLDER_PAGE."""
+    found: list[dict[str, Any]] = []
+    first = 0
+    separator = "&" if "?" in path else "?"
+    while True:
+        page = request(
+            client, "GET", f"{path}{separator}first={first}&max={HOLDER_PAGE}", token=token
+        ).body
+        found.extend(page)
+        if len(page) < HOLDER_PAGE:
+            return found
+        first += HOLDER_PAGE
+
+
+def direct_holders(client: ApiClient, token: str, path: str) -> list[str]:
+    """Identifiers of the accounts holding the role at `path` directly, every page read."""
+    found: list[str] = []
+    first = 0
+    while True:
+        page = request(
+            client,
+            "GET",
+            f"{path}/users?first={first}&max={HOLDER_PAGE}&briefRepresentation=true",
+            token=token,
+        ).body
+        found.extend(str(item["id"]) for item in page)
+        if len(page) < HOLDER_PAGE:
+            return found
+        first += HOLDER_PAGE
+
+
+def group_holders(client: ApiClient, token: str, path: str) -> list[str]:
+    found: list[str] = []
+    first = 0
+    while True:
+        page = request(
+            client,
+            "GET",
+            f"{path}/groups?first={first}&max={HOLDER_PAGE}&briefRepresentation=true",
+            token=token,
+        ).body
+        found.extend(str(item["id"]) for item in page)
+        if len(page) < HOLDER_PAGE:
+            return found
+        first += HOLDER_PAGE
+
+
+def stray_holder_drift(client: ApiClient, token: str, application_id: str) -> list[str]:
+    """EKO-2-07 D2: no account or group holds a `realm-management` role or the bare application
+    role `administrator` directly; those come only through `account-administrator`. Holders are
+    named by identifier only. Nothing here changes a mapping."""
+    drift: list[str] = []
+    management = management_client(client, token, "eko", "realm-management")
+    paths = [
+        (f"realm-management:{role['name']}", role_path("client", role["name"], management["id"]))
+        for role in request(
+            client, "GET", f"/admin/realms/eko/clients/{management['id']}/roles", token=token
+        ).body
+    ]
+    paths.append(
+        (
+            f"{APPLICATION_CLIENT}:{APPLICATION_ADMINISTRATOR}",
+            role_path(APPLICATION_CLIENT, APPLICATION_ADMINISTRATOR, application_id),
+        )
+    )
+    for named, path in paths:
+        drift.extend(
+            f"stray holder of {named}: user {holder}"
+            for holder in direct_holders(client, token, path)
+        )
+        drift.extend(
+            f"stray holder of {named}: group {holder}"
+            for holder in group_holders(client, token, path)
+        )
+    return drift
+
+
+def transitive(client: ApiClient, token: str, start: set[str], clients: dict[str, str]) -> set[str]:
+    """Every role reached from `start` (`owner:name`) through live composites."""
+    seen: set[str] = set()
+    pending = list(start)
+    while pending:
+        named = pending.pop()
+        if named in seen:
+            continue
+        seen.add(named)
+        owner, name = named.split(":", 1)
+        path = role_path(owner, name, clients.get(owner, ""))
+        pending.extend(
+            role_names_by_container(
+                client, token, request(client, "GET", f"{path}/composites", token=token).body or []
+            )
+        )
+    return seen
+
+
+def expected_transitive(start: set[str], document: dict[str, Any]) -> set[str]:
+    """The same closure over the export's roles and the built-in expected composites."""
+    composites: dict[str, set[str]] = {
+        named: set(values) for named, values in BUILT_IN_ROLE_COMPOSITES.items()
+    }
+    for role in document["roles"]["realm"]:
+        composites[f"realm:{role['name']}"] = export_composites(role)
+    for role in document["roles"]["client"][APPLICATION_CLIENT]:
+        composites[f"{APPLICATION_CLIENT}:{role['name']}"] = export_composites(role)
+    seen: set[str] = set()
+    pending = list(start)
+    while pending:
+        named = pending.pop()
+        if named not in seen:
+            seen.add(named)
+            pending.extend(composites.get(named, set()))
+    return seen
+
+
+def built_in_composite_drift(client: ApiClient, token: str) -> list[str]:
+    """EKO-2-07 D3: built-in client roles carry exactly Keycloak's composites, and the
+    administrator realm role and the default role reach exactly the expected role closure."""
+    drift: list[str] = []
+    clients = {
+        str(item["clientId"]): str(item["id"])
+        for item in request(client, "GET", "/admin/realms/eko/clients", token=token).body
+    }
+    live: dict[str, set[str]] = {}
+    for owner in sorted(clients):
+        if owner == APPLICATION_CLIENT:
+            continue
+        for role in request(
+            client, "GET", f"/admin/realms/eko/clients/{clients[owner]}/roles", token=token
+        ).body:
+            path = role_path(owner, str(role["name"]), clients[owner])
+            live[f"{owner}:{role['name']}"] = role_names_by_container(
+                client, token, request(client, "GET", f"{path}/composites", token=token).body or []
+            )
+    expected = {named: set(values) for named, values in BUILT_IN_ROLE_COMPOSITES.items()}
+    if live != expected:
+        drift.append("built-in role composites")
+    document = export_document()
+    for name in (ADMINISTRATOR_REALM_ROLE, "default-roles-eko"):
+        start = {f"realm:{name}"}
+        if transitive(client, token, start, clients) != expected_transitive(start, document):
+            drift.append(f"transitive composites of {name}")
+    return drift
+
+
+def role_model_reads(
+    client: ApiClient, token: str, application: dict[str, Any], drift: list[str]
+) -> None:
     """The application client's effective role scope is exactly its own three roles, which
     carry nothing; the administrator realm role carries exactly the export's composites; no
     other role and no group reaches a realm-management role or the administrator realm role;
     the bootstrap administrator holds the realm role and no direct application `administrator`;
-    the console client has the export's settings."""
-    drift: list[str] = []
+    the console client has the export's settings. Labels go into `drift` as they are found."""
     if application.get("fullScopeAllowed") is not False:
         drift.append("application role scope")
     application_id = application["id"]
+    drift.extend(export_ownership_drift(client, token, application))
     # Effective scope, as Keycloak evaluates it (client scope mappings and every assigned
     # client scope's mappings included): granted realm roles and roles of every client.
     evaluate = f"/admin/realms/eko/clients/{application_id}/evaluate-scopes/scope-mappings"
@@ -656,8 +1239,8 @@ def role_model_reads(client: ApiClient, token: str, application: dict[str, Any])
     expected = {f"realm:{name}" for name in exported.get("realm", [])} | {
         f"{owner}:{name}" for owner, names in exported["client"].items() for name in names
     }
-    role_path = f"/admin/realms/eko/roles/{ADMINISTRATOR_REALM_ROLE}"
-    live = request(client, "GET", f"{role_path}/composites", token=token).body
+    administrator_path = f"/admin/realms/eko/roles/{ADMINISTRATOR_REALM_ROLE}"
+    live = request(client, "GET", f"{administrator_path}/composites", token=token).body
     if role_names_by_container(client, token, live) != expected:
         drift.append("administrator realm role composites")
     # Nothing else grants console authority or administrator status: no other realm role
@@ -669,22 +1252,23 @@ def role_model_reads(client: ApiClient, token: str, application: dict[str, Any])
             for name in names
         )
 
+    live_clients = {
+        str(item["clientId"]): str(item["id"])
+        for item in request(client, "GET", "/admin/realms/eko/clients", token=token).body
+    }
     for role in request(client, "GET", "/admin/realms/eko/roles", token=token).body:
         if role.get("name") == ADMINISTRATOR_REALM_ROLE or not role.get("composite"):
             continue
         composites = request(
-            client, "GET", f"/admin/realms/eko/roles/{role['name']}/composites", token=token
+            client, "GET", f"{role_path('realm', str(role['name']), '')}/composites", token=token
         ).body
         if escalates(role_names_by_container(client, token, composites)):
             drift.append("another role grants administration")
-    groups = list(request(client, "GET", "/admin/realms/eko/groups", token=token).body)
+    # Every group at every level, every page (children default to a page of 10, measured).
+    groups = paged(client, token, "/admin/realms/eko/groups")
     while groups:
         group = groups.pop()
-        groups.extend(
-            request(
-                client, "GET", f"/admin/realms/eko/groups/{group['id']}/children", token=token
-            ).body
-        )
+        groups.extend(paged(client, token, f"/admin/realms/eko/groups/{group['id']}/children"))
         mappings = request(
             client, "GET", f"/admin/realms/eko/groups/{group['id']}/role-mappings", token=token
         ).body
@@ -694,8 +1278,25 @@ def role_model_reads(client: ApiClient, token: str, application: dict[str, Any])
                 {**item, "clientRole": True, "containerId": body["id"]}
                 for item in body["mappings"]
             )
-        if escalates(role_names_by_container(client, token, held)):
-            drift.append("a group grants administration")
+        # The export defines no group: a group mapped to a console role, the administrator realm
+        # role or any application role (the bare `administrator` included) grants through
+        # membership what the allow-list governs per account.
+        group_held = role_names_by_container(client, token, held)
+        known = set(BUILT_IN_ROLE_COMPOSITES) | {
+            f"{APPLICATION_CLIENT}:{name}" for name in APPLICATION_ROLES
+        }
+        # Defence in depth: today every role a group can hold is flagged directly (an unknown
+        # client role, an application role, a directly escalating role) or has its composites
+        # pinned (per-client baseline, exported realm roles), so no realm state reaches this
+        # closure that the direct checks miss and its mutation survives by design. It guards
+        # against a future weakening of those direct checks.
+        reached = transitive(client, token, group_held, live_clients)
+        if (
+            escalates(reached)
+            or any(name.startswith(f"{APPLICATION_CLIENT}:") for name in reached)
+            or any(not name.startswith("realm:") and name not in known for name in group_held)
+        ):
+            drift.append(f"a group grants administration: group {group['id']}")
     administrator = find_user(client, token, "eko", ACCOUNTS["administrator"])
     if administrator is None:
         drift.append("administrator account")
@@ -707,10 +1308,23 @@ def role_model_reads(client: ApiClient, token: str, application: dict[str, Any])
             token=token,
         ).body
         realm_names = {str(item.get("name")) for item in mappings.get("realmMappings") or []}
-        direct = (mappings.get("clientMappings") or {}).get("eko-backend", {})
-        direct_names = {str(item.get("name")) for item in direct.get("mappings") or []}
-        if ADMINISTRATOR_REALM_ROLE not in realm_names or APPLICATION_ADMINISTRATOR in direct_names:
+        # D2: the bootstrap's own account holds no client role directly, of any client.
+        if ADMINISTRATOR_REALM_ROLE not in realm_names or mappings.get("clientMappings"):
             drift.append("administrator account roles")
+    drift.extend(stray_holder_drift(client, token, application_id))
+    drift.extend(built_in_composite_drift(client, token))
+    # The allow-list's authorization entries are exactly the policy document's: a hand-added
+    # policy or permission on the fine-grained permissions client could grant beyond it.
+    permissions_client = management_client(client, token, "eko", "admin-permissions")
+    authorization = f"/admin/realms/eko/clients/{permissions_client['id']}/authz/resource-server"
+    live_authorization = {
+        str(item.get("name"))
+        for item in request(client, "GET", f"{authorization}/policy", token=token).body
+    }
+    settings = policy_document()["adminPermissionsClient"]["authorizationSettings"]
+    expected_authorization = {str(item["name"]) for item in settings["policies"]}
+    if live_authorization != expected_authorization:
+        drift.append("allow-list authorization entries")
     console = management_client(client, token, "eko", CONSOLE_CLIENT)
     console_expected = export_client(CONSOLE_CLIENT)
     if any(console.get(key) != console_expected[key] for key in CONSOLE_SETTINGS) or any(
@@ -718,7 +1332,6 @@ def role_model_reads(client: ApiClient, token: str, application: dict[str, Any])
         for key in CONSOLE_ATTRIBUTES
     ):
         drift.append("console client")
-    return sorted(set(drift))
 
 
 def flow_aliases(client: ApiClient, token: str) -> set[str]:
@@ -765,6 +1378,11 @@ def verify_application_settings(client: ApiClient, token: str, expected: dict[st
         drift.append("audience")
     drift.extend(role_model_drift(client, token, application))
     if drift:
+        # What differs, for the operator: labels and identifiers only, never a name or address.
+        # Control characters escaped: a role or group name cannot forge a line of its own.
+        labels = (label.encode("unicode_escape").decode("ascii") for label in sorted(set(drift)))
+        notice = "keycloak-bootstrap: drift: " + "; ".join(labels)
+        sys.stderr.write(notice + "\n")
         emit("application security settings not applied")
         raise SystemExit(7)
     emit("application security settings verified")
