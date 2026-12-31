@@ -9,13 +9,18 @@ let requested = false;
 const takers = new Set<() => void>();
 
 export function findCustomer(path: string): void {
-  requested = true;
-  for (const take of takers) {
-    take();
-  }
+  const request = () => {
+    requested = true;
+    for (const take of takers) {
+      take();
+    }
+  };
   // On the list itself only focus moves: pushing it again would add a history entry for nothing.
-  if (path !== CUSTOMERS_PATH) {
-    navigateTo(CUSTOMERS_PATH);
+  if (path === CUSTOMERS_PATH) {
+    request();
+  } else {
+    // Requested only once the page is left: a user who stays has asked for no focus (EKO-4-13).
+    navigateTo(CUSTOMERS_PATH, request);
   }
 }
 

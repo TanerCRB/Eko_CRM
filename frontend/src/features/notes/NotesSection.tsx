@@ -5,6 +5,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { NoteCard } from "../../components/NoteCard";
 import { NoteActions } from "../actions/NoteActions";
 import { messages } from "../../i18n/pl";
+import { useUnsavedText } from "../../routing/unsaved";
 import { formatInstant } from "../../time/warsaw";
 import { NoteForm, type DraftUpdate, type NoteDraft, type RefusalTexts } from "./NoteForm";
 import { useNotes, type NotesOwner, type NotesState } from "./useNotes";
@@ -15,6 +16,8 @@ interface NotesSectionProps {
   canAdd: boolean;
   // Bumped by the screen when it changed these notes' actions elsewhere (an archive, EKO-4-06 R-01).
   actionsRevision?: number;
+  // Bumped by the screen each time it shows this section again, so the list is read again.
+  showing?: number;
 }
 
 // Each refused write has its own text: 403 `not permitted`, not found, and a failure (K-07); the
@@ -54,7 +57,8 @@ function contextOf(owner: NotesOwner, note: Note): string | undefined {
 
 // `opening` tells one opening of a note's edit from a later one, so a save's late answer reaches
 // only the edit it was sent from, never one opened again after Cancel or a prune (EKO-4-09 R-01).
-type HeldDraft = NoteDraft & { opening: number };
+// `original` is the text the edit started from, so an edit that changed nothing is not unsaved.
+type HeldDraft = NoteDraft & { opening: number; original: string };
 type Drafts = ReadonlyMap<string, HeldDraft>;
 
 // The open edits the latest answer still allows: one per note id it lists as the caller's own; a
@@ -77,15 +81,25 @@ function keptFor(drafts: Drafts, answer: Exclude<NotesState, { kind: "loading" }
 // with the add form where the screen offers it and an edit only on a note whose answer says the
 // caller wrote it (`authored_by_caller`, D-1 Q-E A), never from the session's roles. After a
 // write the list is read again, so what is shown is always the server's. Each open edit is held
-// here by its note's id, so it outlives the list's unmount while a re-read is pending and a save of
-// another note (EKO-4-09, G-2 A); it lives in this screen's memory only and leaves with it.
-export function NotesSection({ owner, canAdd, actionsRevision = 0 }: NotesSectionProps) {
-  const { state, reread } = useNotes(owner);
+// here by its note's id, so it outlives the list's unmount after a failed re-read and a save of
+// another note (EKO-4-09, G-2 A); it lives in this screen's memory only and leaves with it, after
+// the user was asked (EKO-4-13). While a re-read is pending the last list stays, and no edit can be
+// opened on it: it may still show a just saved note's old text, which a new edit would bring back.
+export function NotesSection({ owner, canAdd, actionsRevision = 0, showing = 0 }: NotesSectionProps) {
+  const { state, rereading, reread } = useNotes(owner, showing);
   const [drafts, setDrafts] = useState<Drafts>(() => new Map());
   const [judged, setJudged] = useState<NotesState | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeShowing, setNoticeShowing] = useState(showing);
   const openings = useRef(0);
   const headingId = useId();
+  useUnsavedText([...drafts.values()].some((draft) => draft.text !== draft.original));
+
+  // Shown again, the section starts without the last write's notice.
+  if (showing !== noticeShowing) {
+    setNoticeShowing(showing);
+    setNotice(null);
+  }
 
   // Each new answer drops the edits it no longer allows, before anything of it is shown.
   if (state.kind !== "loading" && state !== judged) {
@@ -115,7 +129,7 @@ export function NotesSection({ owner, canAdd, actionsRevision = 0 }: NotesSectio
         const draft = current.get(noteId);
         return draft?.opening !== opening
           ? current
-          : new Map(current).set(noteId, { ...change(draft), opening });
+          : new Map(current).set(noteId, { ...change(draft), opening, original: draft.original });
       });
     };
   }
@@ -143,13 +157,20 @@ export function NotesSection({ owner, canAdd, actionsRevision = 0 }: NotesSectio
     const action = note.authored_by_caller ? (
       <Button
         variant="ghost"
+        disabled={rereading}
         label={messages.note.editOn(formatInstant(note.created_at))}
         onClick={() => {
           setNotice(null);
           openings.current += 1;
           const opening = openings.current;
           setDrafts((current) =>
-            new Map(current).set(note.id, { text: note.text, busy: false, refusal: null, opening }),
+            new Map(current).set(note.id, {
+              text: note.text,
+              original: note.text,
+              busy: false,
+              refusal: null,
+              opening,
+            }),
           );
         }}
       />
@@ -201,11 +222,11 @@ export function NotesSection({ owner, canAdd, actionsRevision = 0 }: NotesSectio
         <EmptyState title={messages.note.emptyTitle} explanation={messages.note.emptyExplanation} />
       ) : null}
       {state.kind === "listed" && state.notes.length > 0 ? (
-        <ol className="note-list" aria-label={messages.note.list}>
+        <ol className="note-list" aria-label={messages.note.list} aria-busy={rereading}>
           {state.notes.map((note) => (
             <li key={note.id}>
               {card(note)}
-              <NoteActions note={note} revision={actionsRevision} />
+              <NoteActions note={note} revision={actionsRevision + showing} />
             </li>
           ))}
         </ol>
