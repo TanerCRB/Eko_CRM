@@ -605,9 +605,13 @@ import_with_kcadm() {
     /opt/keycloak/bin/kcadm.sh config credentials --server http://127.0.0.1:8080 \
       --realm master --user eko112-breakglass-one \
       --password "$EKO112_BREAKGLASS_ONE_PASSWORD" >/dev/null
+    # EKO-2-07 (#436): an existing realm takes only what it lacks (SKIP). OVERWRITE deleted and
+    # re-created every exported role and the application client, and every user lost each
+    # mapping to them (default-roles-eko included). Changes to existing roles and clients are
+    # applied by the reconcile step of scripts/keycloak-bootstrap.py instead.
     if /opt/keycloak/bin/kcadm.sh get realms/eko >/dev/null 2>&1; then
       /opt/keycloak/bin/kcadm.sh create partialImport -r eko \
-        -s ifResourceExists=OVERWRITE -f /tmp/eko112-realm.json
+        -s ifResourceExists=SKIP -f /tmp/eko112-realm.json
     else
       /opt/keycloak/bin/kcadm.sh create realms -f /tmp/eko112-realm.json
     fi

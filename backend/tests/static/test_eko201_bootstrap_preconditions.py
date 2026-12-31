@@ -5,6 +5,7 @@ keep the public listener closed. Runs the bootstrap's own functions against a fa
 
 import importlib.util
 import json
+import urllib.parse
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -15,6 +16,7 @@ from tests.support.repo import REPO_ROOT
 
 BOOTSTRAP = REPO_ROOT / "scripts" / "keycloak-bootstrap.py"
 EXPORT = REPO_ROOT / "identity" / "eko-realm.json"
+POLICY = REPO_ROOT / "identity" / "eko-role-mapping-policy.json"
 ORIGIN = "https://app.example.test:8443"
 
 
@@ -24,6 +26,7 @@ def bootstrap(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "EXPORT_FILE", EXPORT)
+    monkeypatch.setattr(module, "POLICY_FILE", POLICY)
     monkeypatch.setenv("APP_ORIGIN", ORIGIN)
     return module
 
@@ -44,40 +47,65 @@ class FakeKeycloak:
         self.module = module
         self.realm = realm
         self.flows = flows
-        self.client = {
-            "id": "c1",
-            "clientId": "eko-backend",
-            "rootUrl": ORIGIN,
-            "redirectUris": ["/api/auth/callback"],
-            "fullScopeAllowed": False,
-            "protocolMappers": [
-                {
-                    "protocolMapper": "oidc-audience-mapper",
-                    "config": {"included.client.audience": "eko-backend"},
-                }
-            ],
-        }
         export = export_document()
-        console = next(
-            item for item in export["clients"] if item["clientId"] == "security-admin-console"
-        )
+        exported = {item["clientId"]: item for item in export["clients"]}
+        # EKO-2-07: the application client as the reconcile step leaves it, the export's
+        # representation with the live identifier and the deployment's root URL. Keycloak
+        # stores no attribute with an empty value, so the export's empty
+        # `post.logout.redirect.uris` reads back absent (measured on Keycloak 26.8.1).
+        application = {
+            key: value for key, value in exported["eko-backend"].items() if key != "secret"
+        }
+        attributes = {key: value for key, value in application["attributes"].items() if value}
+        assert attributes != application["attributes"], "the export has an empty attribute"
+        self.client = {
+            **application,
+            "id": "c1",
+            "rootUrl": ORIGIN,
+            "attributes": {**attributes, "realm_client": "false"},
+            "protocol": "openid-connect",
+            "enabled": True,
+            "consentRequired": False,
+            "clientAuthenticatorType": "client-secret",
+            "authenticationFlowBindingOverrides": {},
+        }
+        policy = json.loads(POLICY.read_text(encoding="utf-8"))
+        self.authorization = [
+            {"name": item["name"]}
+            for item in policy["adminPermissionsClient"]["authorizationSettings"]["policies"]
+        ]
+        self.role_meta: dict[str, dict[str, Any]] = {}
+        # D3: built-in client roles and their composites (`owner:name`), as Keycloak leaves them.
+        self.built_in: dict[str, set[str]] = {
+            named: set(values) for named, values in module.BUILT_IN_ROLE_COMPOSITES.items()
+        }
+        # D2: direct holders (account or group identifiers) per role, `owner:name`.
+        self.user_holders: dict[str, list[str]] = {}
+        self.group_holders: dict[str, list[str]] = {}
+        self.client_scopes: dict[str, list[str]] = {
+            "default": list(application["defaultClientScopes"]),
+            "optional": list(application["optionalClientScopes"]),
+        }
         self.clients: dict[str, dict[str, Any]] = {
             "eko-backend": self.client,
             "realm-management": {"id": "c2", "clientId": "realm-management"},
-            "security-admin-console": {**console, "id": "c3"},
+            "security-admin-console": {**exported["security-admin-console"], "id": "c3"},
             "account": {"id": "c4", "clientId": "account"},
+            "account-console": {"id": "c5", "clientId": "account-console"},
+            "admin-cli": {"id": "c6", "clientId": "admin-cli"},
+            "broker": {"id": "c7", "clientId": "broker"},
+            "admin-permissions": {"id": "c8", "clientId": "admin-permissions"},
         }
         # Effective scope of eko-backend per role container ("eko" is the realm).
         self.granted: dict[str, list[str]] = {
             "eko": [],
+            **{item["id"]: [] for item in self.clients.values()},
             "c1": ["rep", "manager", "administrator"],
-            "c2": [],
-            "c3": [],
-            "c4": [],
         }
         self.application_roles: dict[str, dict[str, Any]] = {
             name: {"name": name, "composite": False} for name in ("rep", "manager", "administrator")
         }
+        self.application_composites: dict[str, set[str]] = {}
         # The bare client role keeps its own name for the drift cases written against it.
         self.bare_administrator = self.application_roles["administrator"]
         administrator = next(
@@ -94,8 +122,11 @@ class FakeKeycloak:
                 {"name": "offline_access", "clientRole": False},
                 {"name": "uma_authorization", "clientRole": False},
             ],
+            "offline_access": [],
+            "uma_authorization": [],
         }
         self.groups: list[dict[str, Any]] = []
+        self.group_children: dict[str, list[dict[str, Any]]] = {}
         self.group_mappings: dict[str, dict[str, Any]] = {}
         self.administrator_mappings: dict[str, Any] = {
             "realmMappings": [{"name": "default-roles-eko"}, {"name": "account-administrator"}],
@@ -106,9 +137,63 @@ class FakeKeycloak:
             {"providerId": "auth-otp-form", "requirement": "REQUIRED"},
         ]
 
+    def rep(self, named: str) -> dict[str, Any]:
+        owner, name = named.split(":", 1)
+        if owner == "realm":
+            return {"name": name, "clientRole": False}
+        return {"name": name, "clientRole": True, "containerId": self.clients[owner]["id"]}
+
+    def role_answer(self, path: str) -> Any:
+        """Role sub-resources: client role lists, composites, direct users and groups."""
+        realm = "/admin/realms/eko"
+        owners = {item["id"]: name for name, item in self.clients.items()}
+        rest = path.removeprefix(f"{realm}/")
+        query = ""
+        if "?" in rest:
+            rest, query = rest.split("?", 1)
+        parts = [urllib.parse.unquote(part) for part in rest.split("/")]
+        if parts[0] == "clients" and len(parts) >= 3 and parts[2] == "roles":
+            owner = owners.get(parts[1])
+            if owner is None:
+                return None
+            if len(parts) == 3:
+                if owner == "eko-backend":
+                    return list(self.application_roles.values())
+                return [
+                    {"name": key.split(":", 1)[1]}
+                    for key in self.built_in
+                    if key.startswith(f"{owner}:")
+                ]
+            named = f"{owner}:{parts[3]}"
+        elif parts[0] == "roles" and len(parts) >= 2:
+            named = f"realm:{parts[1]}"
+        else:
+            return NotImplemented
+        tail = parts[4:] if parts[0] == "clients" else parts[2:]
+        if tail == ["users"] or tail == ["groups"]:
+            assert "first=" in query and "max=" in query, path
+            first = int(query.split("first=", 1)[1].split("&", 1)[0])
+            holders = (self.user_holders if tail == ["users"] else self.group_holders).get(
+                named, []
+            )
+            return [{"id": item} for item in holders[first : first + 100]]
+        if tail == ["composites"] and named in self.built_in:
+            return [self.rep(item) for item in sorted(self.built_in[named])]
+        if tail == ["composites"] and named.startswith("eko-backend:"):
+            role = self.application_roles.get(named.split(":", 1)[1])
+            if role is None:
+                return None
+            return [
+                self.rep(item) for item in sorted(self.application_composites.get(named, set()))
+            ]
+        return NotImplemented
+
     def answer(self, path: str) -> Any:
         realm = "/admin/realms/eko"
         by_id = {item["id"]: item for item in self.clients.values()}
+        sub = self.role_answer(path)
+        if sub is not NotImplemented:
+            return sub
         evaluate = f"{realm}/clients/c1/evaluate-scopes/scope-mappings/"
         if path == realm:
             return self.realm
@@ -124,23 +209,49 @@ class FakeKeycloak:
         if path.startswith(evaluate) and path.endswith("/granted"):
             container = path[len(evaluate) : -len("/granted")]
             return [{"name": name} for name in self.granted[container]]
+        if path == f"{realm}/clients/c1/roles":
+            return list(self.application_roles.values())
+        for kind, scopes in self.client_scopes.items():
+            if path == f"{realm}/clients/c1/{kind}-client-scopes":
+                return [{"id": f"s-{name}", "name": name} for name in scopes]
+        if path == f"{realm}/clients/c8/authz/resource-server/policy":
+            return self.authorization
         if path.startswith(f"{realm}/clients/c1/roles/"):
-            return self.application_roles.get(path.rsplit("/", 1)[1])
+            name = path.rsplit("/", 1)[1]
+            role = self.application_roles.get(name)
+            return None if role is None else {**role, **self.role_meta.get(f"c1:{name}", {})}
         if path.startswith(f"{realm}/clients/"):
             return by_id.get(path.rsplit("/", 1)[1])
         if path == f"{realm}/roles":
             return [
                 {"name": name, "composite": bool(composites)}
                 for name, composites in self.realm_role_composites.items()
-            ] + [{"name": "offline_access", "composite": False}]
+            ]
         if path.startswith(f"{realm}/roles/") and path.endswith("/composites"):
             return self.realm_role_composites.get(path.split("/")[-2])
-        if path == f"{realm}/groups":
-            return self.groups
-        if path.startswith(f"{realm}/groups/") and path.endswith("/children"):
-            return []
+        if path.startswith(f"{realm}/roles/"):
+            name = path.rsplit("/", 1)[1]
+            if name not in self.realm_role_composites:
+                return None
+            return {"name": name, **self.role_meta.get(f"realm:{name}", {})}
+        listing, _, query = path.partition("?")
+        if listing == f"{realm}/groups" or (
+            listing.startswith(f"{realm}/groups/") and listing.endswith("/children")
+        ):
+            # Paged like Keycloak: `first`/`max` required (children default to a page of 10).
+            assert "first=" in query and "max=" in query, path
+            first = int(query.split("first=", 1)[1].split("&", 1)[0])
+            size = int(query.split("max=", 1)[1].split("&", 1)[0])
+            items = (
+                self.groups
+                if listing == f"{realm}/groups"
+                else self.group_children.get(listing.split("/")[-2], [])
+            )
+            return items[first : first + size]
         if path.startswith(f"{realm}/groups/") and path.endswith("/role-mappings"):
-            return self.group_mappings.get(path.split("/")[-2])
+            return self.group_mappings.get(
+                path.split("/")[-2], {"realmMappings": [], "clientMappings": {}}
+            )
         if path.startswith(f"{realm}/users?"):
             return [{"id": "u1", "username": self.module.ACCOUNTS["administrator"]}]
         if path == f"{realm}/users/u1/role-mappings":
@@ -211,6 +322,36 @@ def test_contrast_no_drift_is_verified(
 def add_group(fake: FakeKeycloak, mappings: dict[str, Any]) -> None:
     fake.groups.append({"id": "g1", "name": "synthetic"})
     fake.group_mappings["g1"] = mappings
+
+
+ESCALATING = {
+    "realmMappings": [],
+    "clientMappings": {"realm-management": {"id": "c2", "mappings": [{"name": "view-users"}]}},
+}
+
+
+def add_late_child_group(fake: FakeKeycloak) -> None:
+    """13 subgroups (Keycloak pages children by 10 by default); only the last escalates."""
+    fake.groups.append({"id": "gp", "name": "parent"})
+    fake.group_children["gp"] = [{"id": f"gc{n:02d}", "name": f"c{n:02d}"} for n in range(13)]
+    fake.group_mappings["gc12"] = ESCALATING
+
+
+def add_late_top_group(fake: FakeKeycloak) -> None:
+    fake.groups.extend({"id": f"gt{n:03d}", "name": f"t{n:03d}"} for n in range(101))
+    fake.group_mappings["gt100"] = ESCALATING
+
+
+def add_nested_group(fake: FakeKeycloak) -> None:
+    fake.groups.append({"id": "ga", "name": "a"})
+    fake.group_children["ga"] = [{"id": "gb", "name": "b"}]
+    fake.group_children["gb"] = [{"id": "gd", "name": "d"}]
+    fake.group_mappings["gd"] = ESCALATING
+
+
+def add_unknown_client(fake: FakeKeycloak) -> None:
+    fake.clients["synthetic-unknown"] = {"id": "c9", "clientId": "synthetic-unknown"}
+    fake.granted["c9"] = []
 
 
 def console_setting(key: str, value: Any) -> Any:
@@ -327,6 +468,210 @@ def console_setting(key: str, value: Any) -> Any:
             ),
             id="console-without-pkce",
         ),
+        # EKO-2-07 (#436): the import keeps what exists, so the precondition reads the export's
+        # ownership back: no unknown role or client, the application client field by field,
+        # its mappers and client scopes, and every exported role's composites.
+        pytest.param(
+            lambda fake: fake.realm_role_composites.update({"synthetic-unknown": []}),
+            id="unknown-realm-role",
+        ),
+        pytest.param(
+            lambda fake: fake.application_roles.update(
+                {"synthetic-unknown": {"name": "synthetic-unknown", "composite": False}}
+            ),
+            id="unknown-application-role",
+        ),
+        pytest.param(
+            add_unknown_client,
+            id="unknown-client",
+        ),
+        pytest.param(
+            lambda fake: fake.client.update(directAccessGrantsEnabled=True),
+            id="application-direct-grant",
+        ),
+        pytest.param(
+            lambda fake: fake.client.update(webOrigins=["*"]), id="application-web-origins"
+        ),
+        pytest.param(
+            lambda fake: fake.client["attributes"].update({"pkce.code.challenge.method": "plain"}),
+            id="application-pkce",
+        ),
+        pytest.param(
+            lambda fake: fake.client["protocolMappers"].append(
+                {
+                    "name": "synthetic",
+                    "protocol": "openid-connect",
+                    "protocolMapper": "oidc-hardcoded-claim-mapper",
+                    "config": {"claim.name": "synthetic"},
+                }
+            ),
+            id="application-extra-mapper",
+        ),
+        pytest.param(
+            lambda fake: fake.client["protocolMappers"][0]["config"].update(
+                {"included.client.audience": "account"}
+            ),
+            id="application-mapper-config",
+        ),
+        pytest.param(
+            lambda fake: fake.client_scopes["default"].append("phone"),
+            id="application-extra-default-scope",
+        ),
+        pytest.param(
+            lambda fake: fake.client_scopes["default"].remove("roles"),
+            id="application-missing-default-scope",
+        ),
+        pytest.param(
+            lambda fake: fake.client_scopes["optional"].append("offline_access"),
+            id="application-extra-optional-scope",
+        ),
+        pytest.param(
+            lambda fake: fake.realm_role_composites["default-roles-eko"].pop(),
+            id="default-role-missing-composite",
+        ),
+        pytest.param(
+            lambda fake: fake.realm_role_composites["offline_access"].append(
+                {"name": "uma_authorization", "clientRole": False}
+            ),
+            id="realm-role-extra-composite",
+        ),
+        # Review round: hand state on the application client the export does not name, extra
+        # allow-list entries, a group with an application role, role description/attributes.
+        pytest.param(
+            lambda fake: fake.client.update(
+                authenticationFlowBindingOverrides={"browser": "synthetic-flow-id"}
+            ),
+            id="application-flow-override",
+        ),
+        pytest.param(
+            lambda fake: fake.client["attributes"].update({"access.token.lifespan": "86400"}),
+            id="application-unknown-attribute",
+        ),
+        pytest.param(lambda fake: fake.client.update(enabled=False), id="application-disabled"),
+        pytest.param(
+            lambda fake: fake.client.update(consentRequired=True), id="application-consent"
+        ),
+        pytest.param(
+            lambda fake: fake.client.update(clientAuthenticatorType="client-jwt"),
+            id="application-authenticator",
+        ),
+        pytest.param(
+            lambda fake: fake.client.update(adminUrl="https://elsewhere.example.org"),
+            id="application-admin-url",
+        ),
+        pytest.param(
+            lambda fake: fake.client.update(baseUrl="/elsewhere"), id="application-base-url"
+        ),
+        pytest.param(
+            lambda fake: fake.client.update(authorizationServicesEnabled=True),
+            id="application-authorization-services",
+        ),
+        pytest.param(
+            lambda fake: fake.authorization.append({"name": "synthetic-hand-added-permission"}),
+            id="allow-list-extra-entry",
+        ),
+        pytest.param(lambda fake: fake.authorization.pop(), id="allow-list-missing-entry"),
+        pytest.param(
+            lambda fake: add_group(
+                fake,
+                {
+                    "realmMappings": [],
+                    "clientMappings": {
+                        "eko-backend": {"id": "c1", "mappings": [{"name": "administrator"}]}
+                    },
+                },
+            ),
+            id="group-grants-application-administrator",
+        ),
+        pytest.param(
+            lambda fake: add_group(
+                fake,
+                {
+                    "realmMappings": [],
+                    "clientMappings": {"eko-backend": {"id": "c1", "mappings": [{"name": "rep"}]}},
+                },
+            ),
+            id="group-grants-application-role",
+        ),
+        pytest.param(
+            lambda fake: fake.role_meta.update({"realm:offline_access": {"description": "x"}}),
+            id="realm-role-description",
+        ),
+        pytest.param(
+            lambda fake: fake.role_meta.update({"c1:rep": {"attributes": {"k": ["v"]}}}),
+            id="application-role-attributes",
+        ),
+        # D2: stray direct holders, named by identifier; the bootstrap account's client roles.
+        pytest.param(
+            lambda fake: fake.user_holders.update({"realm-management:manage-users": ["u-stray"]}),
+            id="user-holds-console-role-directly",
+        ),
+        pytest.param(
+            lambda fake: fake.group_holders.update({"realm-management:view-realm": ["g-stray"]}),
+            id="group-holds-console-role",
+        ),
+        pytest.param(
+            lambda fake: fake.user_holders.update({"eko-backend:administrator": ["u-stray"]}),
+            id="user-holds-bare-administrator-directly",
+        ),
+        pytest.param(
+            lambda fake: fake.group_holders.update({"eko-backend:administrator": ["g-stray"]}),
+            id="group-holds-bare-administrator",
+        ),
+        pytest.param(
+            lambda fake: fake.administrator_mappings.update(
+                clientMappings={"account": {"mappings": [{"name": "manage-account"}]}}
+            ),
+            id="administrator-account-other-client-role",
+        ),
+        # D3: built-in composites and the closures of the administrator and default roles.
+        pytest.param(
+            lambda fake: fake.built_in["realm-management:query-users"].add(
+                "realm-management:realm-admin"
+            ),
+            id="built-in-role-extra-composite",
+        ),
+        pytest.param(
+            lambda fake: fake.built_in["realm-management:view-users"].discard(
+                "realm-management:query-users"
+            ),
+            id="built-in-role-missing-composite",
+        ),
+        pytest.param(
+            lambda fake: fake.built_in["account:manage-account"].add("account:view-profile"),
+            id="account-role-extra-composite",
+        ),
+        pytest.param(
+            lambda fake: fake.built_in.update({"account:synthetic": set()}),
+            id="built-in-client-extra-role",
+        ),
+        pytest.param(
+            # Only the closure comparison sees this: the application role's `composite` flag
+            # stays false, so the direct application-role check passes.
+            lambda fake: fake.application_composites.update(
+                {"eko-backend:administrator": {"realm-management:view-events"}}
+            ),
+            id="administrator-closure-through-application-role",
+        ),
+        # Second security round: roles on every other client, the protocol, deep and wide groups.
+        pytest.param(
+            lambda fake: fake.built_in.update(
+                {"account-console:synthetic": {"realm-management:realm-admin"}}
+            ),
+            id="account-console-role-with-console-composite",
+        ),
+        pytest.param(
+            lambda fake: fake.built_in.update({"admin-permissions:synthetic": set()}),
+            id="permissions-client-role",
+        ),
+        pytest.param(
+            lambda fake: fake.built_in.update({"security-admin-console:synthetic": set()}),
+            id="console-client-role",
+        ),
+        pytest.param(lambda fake: fake.client.update(protocol="saml"), id="application-protocol"),
+        pytest.param(add_late_child_group, id="group-escalating-past-the-first-children-page"),
+        pytest.param(add_late_top_group, id="group-escalating-past-the-first-groups-page"),
+        pytest.param(add_nested_group, id="group-escalating-three-levels-down"),
     ],
 )
 def test_eko206_role_model_drift_keeps_exit_7(
@@ -338,6 +683,76 @@ def test_eko206_role_model_drift_keeps_exit_7(
     module = bootstrap(monkeypatch)
     fake = FakeKeycloak(module, live_realm(module), ["eko browser"])
     drift(fake)
+    with pytest.raises(SystemExit) as stopped:
+        module.verify_application_settings(fake, "token", module.export_settings())
+    assert stopped.value.code == 7
+    assert emitted(capsys) == ["application security settings not applied"]
+
+
+def test_the_drift_notice_names_holders_by_identifier_only(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D2: the operator learns which account or group holds a role it must not, by identifier;
+    the notice goes to stderr, carries no username or address, and nothing is written."""
+    module = bootstrap(monkeypatch)
+    fake = FakeKeycloak(module, live_realm(module), ["eko browser"])
+    fake.user_holders["realm-management:manage-users"] = ["u-stray"]
+    fake.group_holders["eko-backend:administrator"] = ["g-stray"]
+    with pytest.raises(SystemExit) as stopped:
+        module.verify_application_settings(fake, "token", module.export_settings())
+    assert stopped.value.code == 7
+    captured = capsys.readouterr()
+    assert "stray holder of realm-management:manage-users: user u-stray" in captured.err
+    assert "stray holder of eko-backend:administrator: group g-stray" in captured.err
+    assert "@" not in captured.err and module.ACCOUNTS["administrator"] not in captured.err
+
+
+def test_holders_are_read_across_every_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = bootstrap(monkeypatch)
+    fake = FakeKeycloak(module, live_realm(module), ["eko browser"])
+    held = [f"u{n}" for n in range(module.HOLDER_PAGE)] + ["u-late"]
+    fake.user_holders["realm-management:realm-admin"] = held
+    fake.group_holders["realm-management:realm-admin"] = held
+    path = module.role_path("client", "realm-admin", "c2")
+    assert module.direct_holders(fake, "token", path) == held
+    assert module.group_holders(fake, "token", path) == held
+
+
+def test_a_control_character_in_a_name_cannot_forge_a_notice_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = bootstrap(monkeypatch)
+    fake = FakeKeycloak(module, live_realm(module), ["eko browser"])
+    forged = "synthetic\nkeycloak-bootstrap: application security settings verified"
+    fake.built_in[f"realm-management:{forged}"] = set()
+    fake.user_holders[f"realm-management:{forged}"] = ["u-stray"]
+    with pytest.raises(SystemExit) as stopped:
+        module.verify_application_settings(fake, "token", module.export_settings())
+    assert stopped.value.code == 7
+    notice = capsys.readouterr().err
+    assert notice.count("\n") == 1 and notice.endswith("\n"), notice
+    assert "synthetic\\nkeycloak-bootstrap" in notice
+
+
+class Unreachable(FakeKeycloak):
+    def request(
+        self, method: str, path: str, *, headers: dict[str, str], data: Any, body: Any
+    ) -> Any:
+        if "/groups" in path:
+            raise OSError("synthetic network failure")
+        return super().request(method, path, headers=headers, data=data, body=body)
+
+
+def test_an_unreadable_role_model_keeps_what_was_already_found(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A read failing mid-way (here a network error on the group listing) adds its own label
+    and keeps the labels found before it; the run still ends in exit 7, never exit 1."""
+    module = bootstrap(monkeypatch)
+    fake = Unreachable(module, live_realm(module), ["eko browser"])
+    fake.client["fullScopeAllowed"] = True
+    found = module.role_model_drift(fake, "token", fake.client)
+    assert "application role scope" in found and "role model unreadable" in found, found
     with pytest.raises(SystemExit) as stopped:
         module.verify_application_settings(fake, "token", module.export_settings())
     assert stopped.value.code == 7

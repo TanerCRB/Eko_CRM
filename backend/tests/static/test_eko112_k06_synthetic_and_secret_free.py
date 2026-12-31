@@ -103,12 +103,13 @@ ASSIGNMENT_TAIL = re.compile(
 # (`PASSWORD=password` regressed from firing on base to holding). The hold is now the
 # narrowest statement that describes a Python kwarg passing a variable into itself:
 # the value equals the name and the kwarg comma terminates it. `PASSWORD=password`,
-# `key=KEY` and `TOKEN=token` fire again. In scripts/keycloak-bootstrap.py 47 lines
+# `key=KEY` and `TOKEN=token` fire again. In scripts/keycloak-bootstrap.py 81 lines
 # pass `token` by self-reference (29 before EKO-2-01 added three admin-API calls, 32
-# before EKO-2-06 added its role-model reads): 20 carry the comma (17 hold through this
-# rule at line start, 3 mid-line call sites hold because no assignment context reaches
-# them) and 27 carry none (19 `token=token)` and 8 bare at line end, all mid-line, same
-# reason); none fires — the dev-3 G-03 census correction, pinned by
+# before EKO-2-06 added its role-model reads, 47 before EKO-2-07 added its reconcile
+# step): 34 carry the comma (25 hold through this rule at line start, 9 mid-line call
+# sites hold because no assignment context reaches them) and 47 carry none (33
+# `token=token)` and 14 bare at line end, all mid-line, same reason); none fires — the
+# dev-3 G-03 census correction, pinned by
 # test_eko129_c3_keycloak_bootstrap_self_reference_census_holds.
 _SECRET_KEYWORDS = ("password", "secret", "token", "credential", "key")
 SECRET_SCAN_PREFIXES = ("identity/", "proxy/", "docs/evidence/EKO-1-12/", "scripts/keycloak-")
@@ -605,23 +606,25 @@ def test_eko129_c2_real_newline_cut_owns_the_diff_form_line() -> None:
 
 
 def test_eko129_c3_keycloak_bootstrap_self_reference_census_holds() -> None:
-    # G-03 count correction, pinned; recounted for EKO-2-01 (29 -> 32) and for EKO-2-06,
-    # whose role-model, console and allow-list reads add 15 (32 -> 47).
-    # scripts/keycloak-bootstrap.py carries 47 lines with `token=token`:
-    # - 20 with the comma form `token=token,`: 17 lead their line (kwargs on their own line)
-    #   and hold through the self-reference rule; 3 sit mid-line and hold because no
+    # G-03 count correction, pinned; recounted for EKO-2-01 (29 -> 32), for EKO-2-06,
+    # whose role-model, console and allow-list reads add 15 (32 -> 47), and for EKO-2-07,
+    # whose reconcile step, export-ownership, allow-list, stray-holder and built-in composite
+    # reads, registration-token reissue and retired-permission deletion add 34 (47 -> 81).
+    # scripts/keycloak-bootstrap.py carries 81 lines with `token=token`:
+    # - 34 with the comma form `token=token,`: 25 lead their line (kwargs on their own line)
+    #   and hold through the self-reference rule; 9 sit mid-line and hold because no
     #   assignment context reaches a mid-line Python kwarg;
-    # - 19 `token=token)` and 8 bare at line end: all mid-line, held for the same reason.
+    # - 33 `token=token)` and 14 bare at line end: all mid-line, held for the same reason.
     # None fires (the last assertion below is the check itself).
     relative = "scripts/keycloak-bootstrap.py"
     text = read_text(relative)
     assert text is not None
     lines = text.split("\n")
-    assert sum(1 for line in lines if "token=token," in line) == 20
-    assert sum(1 for line in lines if line.lstrip().startswith("token=token,")) == 17
-    assert sum(1 for line in lines if "token=token)" in line) == 19
-    assert sum(1 for line in lines if line.rstrip().endswith("token=token")) == 8
-    assert sum(1 for line in lines if "token=token" in line) == 47
+    assert sum(1 for line in lines if "token=token," in line) == 34
+    assert sum(1 for line in lines if line.lstrip().startswith("token=token,")) == 25
+    assert sum(1 for line in lines if "token=token)" in line) == 33
+    assert sum(1 for line in lines if line.rstrip().endswith("token=token")) == 14
+    assert sum(1 for line in lines if "token=token" in line) == 81
     assert find_literal_secret_assignment_lines(relative, text) == []
 
 
