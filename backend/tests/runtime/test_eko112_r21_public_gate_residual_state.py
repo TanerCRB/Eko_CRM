@@ -22,6 +22,7 @@ the record assertion; removing the `if` guard around the re-close restart (a swa
 `|| true`) is the failure direction the record's "proxy re-close failed" branch exists for.
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,15 @@ def test_r21_failed_public_gate_records_the_surviving_admin_open_state(
     assert "public listener did not become reachable" in result.stderr, (
         f"the bootstrap did not fail at the public gate verification:\n{result.stderr[-2000:]}"
     )
+    # #435: the failure names the probe's own error, the configuration the proxy ran and why its
+    # upstream failed. The proxy answered some 200 probes by then; no request line is printed.
+    assert "public gate probe: wget: server returned error: HTTP/1.1 502" in result.stderr, (
+        result.stderr[-10000:]
+    )
+    assert "proxy process: caddy run --config /etc/caddy/Caddyfile " in result.stderr
+    assert "serving initial configuration" in result.stderr
+    assert re.search(rf"^upstream error: .*{BROKEN_UPSTREAM}", result.stderr, re.MULTILINE)
+    assert '"request":' not in result.stderr
 
     events = [line for line in evidence.read_text(encoding="utf-8").splitlines() if line]
     assert any("custom provider selected" in line for line in events), (

@@ -71,6 +71,7 @@ from tests.runtime.keycloak_client import (
     run_bootstrap,
     write_gate_marker,
 )
+from tests.runtime.test_adr0005_no_secret_in_logs import secret_problems, secret_values
 
 pytestmark = pytest.mark.runtime
 
@@ -255,6 +256,15 @@ def test_qa_open_gate_verification_stops_the_bootstrap_before_the_next_gate(
     assert "did not become reachable" in result.stderr, (
         f"the bootstrap did not fail at the gate verification:\n{result.stderr[-2000:]}"
     )
+    # #435: the failed gate says what it found, here a proxy that never stays up on the broken
+    # file, and what it prints holds no secret. The parse error itself is not there to print:
+    # `caddy run` (2.11.7) exits 1 without it, only `caddy validate` names the directive.
+    assert "keycloak-bootstrap: admin gate probe: " in result.stderr, result.stderr[-10000:]
+    assert "admin gate proxy process: not running" in result.stderr, result.stderr[-10000:]
+    assert '"file":"/etc/caddy/Caddyfile.admin"' in result.stderr, result.stderr[-10000:]
+    secrets = secret_values(composition)
+    assert secrets
+    assert secret_problems({"bootstrap": result.stdout + result.stderr}, secrets) == []
     events = [line for line in evidence.read_text(encoding="utf-8").splitlines() if line]
     assert any("custom provider selected" in line for line in events), (
         "the pre-listener provider verification did not run: the contrast scenario is broken"

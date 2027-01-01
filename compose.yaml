@@ -34,6 +34,13 @@ services:
       COMPANY_NETWORK_CIDRS: ${COMPANY_NETWORK_CIDRS:?COMPANY_NETWORK_CIDRS is required}
       # The host port of the HTTPS listener, named in the HTTP-to-HTTPS redirect.
       PROXY_HTTPS_PORT: ${PROXY_HTTPS_PORT:?PROXY_HTTPS_PORT is required}
+    # The development auth hosts (scripts/dev-env.sh), for the bootstrap's gate probe, which runs
+    # inside this container (#435). Without them the question goes to the host's DNS server, and
+    # one that does not answer for `*.localhost` keeps every gate closed. Fixed names, never
+    # ${AUTH_HOST}: a deployment's own host names stay with its DNS.
+    extra_hosts:
+      - "auth.localhost=127.0.0.1"
+      - "auth-admin.localhost=127.0.0.1"
     ports:
       - name: http
         target: 80

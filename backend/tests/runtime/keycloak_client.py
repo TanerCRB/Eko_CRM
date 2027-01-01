@@ -85,7 +85,8 @@ def run_bootstrap(
         logs = (log_result.stdout + log_result.stderr)[-8000:]
     assert result.returncode == expected, (
         f"bootstrap exited {result.returncode}, expected {expected}\n"
-        f"{result.stdout[-2000:]}\n{result.stderr[-2000:]}\n{logs}"
+        # stderr whole enough to keep the gate diagnostics, which come before the re-close (#435).
+        f"{result.stdout[-2000:]}\n{result.stderr[-10000:]}\n{logs}"
     )
     assert_running_keycloak_is_the_built_one(composition)
     return result
