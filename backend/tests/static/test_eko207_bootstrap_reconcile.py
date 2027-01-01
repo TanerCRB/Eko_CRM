@@ -114,15 +114,48 @@ class RecordingKeycloak:
             return f"{owner}:{match.group(2)}"
         return None
 
+    def authorization_entry(self, name: str, entry: dict[str, Any]) -> dict[str, Any]:
+        body = entry["body"]
+        shown: dict[str, Any] = {
+            "id": entry["id"],
+            "name": name,
+            "type": entry["type"],
+            "logic": body.get("logic", "POSITIVE"),
+            "decisionStrategy": body.get("decisionStrategy", "UNANIMOUS"),
+        }
+        if entry["type"] == "role":
+            roles = [{"id": item["id"], "required": False} for item in body.get("roles", [])]
+            shown["config"] = {"roles": json.dumps(roles)}
+        else:
+            shown["resourceType"] = body.get("resourceType")
+        return shown
+
     def authorization_answer(self, method: str, path: str, body: Any) -> tuple[int, Any]:
         rest = path.removeprefix("/admin/realms/eko/clients/c8/authz/resource-server/")
         listing = {"policy": None, "permission": None, "permission/scope": "scope"}
         if method == "GET" and rest in listing:
             kind = listing[rest]
             return 200, [
-                {"id": entry["id"], "name": name, "type": entry["type"]}
+                self.authorization_entry(name, entry)
                 for name, entry in self.authorization.items()
                 if kind is None or entry["type"] == kind
+            ]
+        sub = re.fullmatch(r"policy/([^/]+)/(scopes|resources|associatedPolicies)", rest)
+        if method == "GET" and sub:
+            # The shapes Keycloak 26.8.1 reads back (measured): "every user" is the one resource
+            # `Users`; a map-role permission's resource is its role's identifier.
+            body = next(e for e in self.authorization.values() if e["id"] == sub.group(1))["body"]
+            if sub.group(2) == "scopes":
+                return 200, [{"name": name} for name in body.get("scopes", [])]
+            if sub.group(2) == "resources":
+                resources = body.get("resources", [])
+                if body.get("resourceType") == "Users" and not resources:
+                    resources = ["Users"]
+                return 200, [{"name": name} for name in resources]
+            names = {e["id"]: n for n, e in self.authorization.items()}
+            return 200, [
+                {"name": names.get(policy, policy), "type": "role"}
+                for policy in body.get("policies", [])
             ]
         if method == "POST" and rest in ("policy/role", "permission/scope"):
             kind = "role" if rest == "policy/role" else "scope"
@@ -524,3 +557,106 @@ def test_a_fresh_registration_access_token_is_issued_and_discarded(
     assert [w[0] for w in issued] == ["POST"]
     assert "registrationAccessToken" not in fake.clients["c1"]
     assert fake.clients["c1"]["protocol"] == "openid-connect"
+
+
+USERS_PERMISSION = "eko112-manage-users"
+
+
+def test_the_users_permission_is_created_with_exactly_its_shape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#437: a realm without the Users permission (a fresh one, or one where it was deleted by
+    hand) gets it: view, manage and map-roles on every user, granted by the role policy."""
+    module = load(monkeypatch)
+    fake = RecordingKeycloak(module)
+    module.configure_mapping_allow_list(fake, "token")
+    created = fake.authorization[USERS_PERMISSION]
+    assert created["type"] == "scope"
+    assert created["body"] == {
+        "name": USERS_PERMISSION,
+        "resourceType": "Users",
+        "scopes": ["view", "manage", "map-roles"],
+        "resources": [],
+        "policies": [fake.authorization["eko112-application-administrator"]["id"]],
+        "decisionStrategy": "UNANIMOUS",
+    }
+    posts = [
+        w for w in fake.writes if w[0] == "POST" and (w[2] or {}).get("name") == USERS_PERMISSION
+    ]
+    assert len(posts) == 1
+
+
+def test_a_hand_widened_users_permission_is_reconciled_to_its_shape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An extra scope (impersonate), one user instead of all, or another policy are replaced:
+    a PUT replaces the scope and resource sets (measured on Keycloak 26.8.1)."""
+    module = load(monkeypatch)
+    fake = RecordingKeycloak(module)
+    fake.authorization[USERS_PERMISSION] = {
+        "id": "a-users",
+        "type": "scope",
+        "body": {
+            "name": USERS_PERMISSION,
+            "resourceType": "Users",
+            "scopes": ["view", "manage", "map-roles", "impersonate"],
+            "resources": ["u-synthetic"],
+            "policies": ["synthetic"],
+        },
+    }
+    module.configure_mapping_allow_list(fake, "token")
+    puts = [w for w in fake.writes if w[0] == "PUT" and w[1].endswith("/permission/scope/a-users")]
+    assert len(puts) == 1
+    body = fake.authorization[USERS_PERMISSION]["body"]
+    assert body["id"] == "a-users"
+    assert body["scopes"] == ["view", "manage", "map-roles"]
+    assert body["resources"] == []
+    assert body["policies"] == [fake.authorization["eko112-application-administrator"]["id"]]
+    assert body["resourceType"] == "Users"
+
+
+def test_a_reconciled_hand_change_is_named_on_stderr_by_identifier(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A hand change the allow-list step undoes is reported, identifiers only and escaped,
+    and the step still returns normally (the exit code is the run's, unchanged)."""
+    module = load(monkeypatch)
+    fake = RecordingKeycloak(module)
+    module.configure_mapping_allow_list(fake, "token")
+    assert capsys.readouterr().err == ""
+    entry = fake.authorization[USERS_PERMISSION]
+    entry["body"] = {**entry["body"], "scopes": ["view", "manage", "map-roles", "impersonate"]}
+    rep = fake.authorization["eko112-map-rep"]
+    rep["body"] = {**rep["body"], "logic": "NEGATIVE"}
+    fake.authorization["synthetic-foreign"] = {
+        "id": "a-synthetic\nkeycloak-bootstrap: forged",
+        "type": "scope",
+        "body": {"resourceType": "Groups", "scopes": ["manage"], "resources": []},
+    }
+    module.configure_mapping_allow_list(fake, "token")
+    err = capsys.readouterr().err
+    assert err == (
+        "keycloak-bootstrap: reconciled: map-role permission shape: a-eko112-map-rep; "
+        f"users permission shape: {entry['id']}\n"
+    ), err
+    assert fake.authorization[USERS_PERMISSION]["body"]["scopes"] == ["view", "manage", "map-roles"]
+    assert "synthetic-foreign" in fake.authorization
+
+
+def test_contrast_an_unchanged_allow_list_writes_no_notice(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = load(monkeypatch)
+    fake = RecordingKeycloak(module)
+    module.configure_mapping_allow_list(fake, "token")
+    module.configure_mapping_allow_list(fake, "token")
+    assert capsys.readouterr().err == ""
+
+
+def test_a_forged_label_is_escaped_in_the_reconciled_notice(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = load(monkeypatch)
+    module.write_notice("reconciled", ["users permission shape: a\nkeycloak-bootstrap: x"])
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "a\\nkeycloak-bootstrap: x" in err, err

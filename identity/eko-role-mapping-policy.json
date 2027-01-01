@@ -81,6 +81,29 @@
           "policies": [
             "0af865dc-4854-47cb-a1fd-106311e3cc37"
           ]
+        },
+        {
+          "id": "7f8cab1a-4a80-4867-b6ed-fbbeafd7e5c1",
+          "name": "eko112-manage-users",
+          "type": "scope",
+          "logic": "POSITIVE",
+          "decisionStrategy": "UNANIMOUS",
+          "resourceType": "Users",
+          "resourcesData": [],
+          "scopesData": [
+            {
+              "name": "view"
+            },
+            {
+              "name": "manage"
+            },
+            {
+              "name": "map-roles"
+            }
+          ],
+          "policies": [
+            "0af865dc-4854-47cb-a1fd-106311e3cc37"
+          ]
         }
       ]
     }

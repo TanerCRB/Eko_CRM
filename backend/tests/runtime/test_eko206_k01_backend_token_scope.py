@@ -8,10 +8,11 @@ API, including on the internal listener the backend reaches directly (`keycloak:
 Measured on Keycloak 26.8.1 while planning: `fullScopeAllowed` false alone does not help, because
 a client's role scope always includes its own roles and everything they are composed of.
 
-The role model is now: realm role `account-administrator` = the six console roles plus the
-application's own `administrator` role; the client role `administrator` carries nothing; the
-application client's role scope is its own roles. The administrator manages accounts through the
-application realm's own administration console client (`security-admin-console`).
+The role model is now: realm role `account-administrator` = the console roles (five since
+EKO-2-07, without `manage-users`) plus the application's own `administrator` role; the client
+role `administrator` carries nothing; the application client's role scope is its own roles.
+The administrator manages accounts through the application realm's own administration console
+client (`security-admin-console`).
 
 The carriers below log the bootstrap administrator in through both clients of the composed
 realm. The backend token must carry only application roles and be refused by admin REST, on
@@ -36,6 +37,10 @@ from tests.support import eko112_fixtures as fixtures
 pytestmark = pytest.mark.runtime
 
 ADMINISTRATOR_REALM_ROLE = "account-administrator"
+# The six console roles of the earlier realm shape (planted by the second carrier). EKO-2-07
+# (#437): the reconciled realm role carries them without `manage-users`, which let a holder map
+# any role outside realm-management; user management comes from the fine-grained Users
+# permission instead.
 CONSOLE_ROLES = {
     "manage-users",
     "view-users",
@@ -44,6 +49,7 @@ CONSOLE_ROLES = {
     "query-clients",
     "view-clients",
 }
+RECONCILED_CONSOLE_ROLES = CONSOLE_ROLES - {"manage-users"}
 RETIRED_PERMISSION = "eko112-map-administrator"
 
 # Admin REST on the internal listener, from inside the backend container: the exact network
@@ -179,7 +185,7 @@ def test_eko206_k01_backend_token_carries_no_console_authority(
     assert application_roles_only(refreshed) == [], claims(refreshed).get("resource_access")
 
     # Admin REST refuses the backend's token on the internal listener and through the proxy:
-    # reads of each kind the six console roles cover, and a role-mapping write.
+    # reads of each kind the console roles cover, and a role-mapping write.
     assert internal_admin_status(composition, access) == 403
     assert internal_admin_status(composition, refreshed) == 403
     assert internal_admin_status(composition, access, path="clients") == 403
@@ -432,7 +438,8 @@ def role_model_state(composition: Composition) -> dict[str, Any]:
 RECONCILED = {
     "full scope": False,
     "bare composite": False,
-    "realm role composites": {"client:administrator"} | {f"client:{n}" for n in CONSOLE_ROLES},
+    "realm role composites": {"client:administrator"}
+    | {f"client:{n}" for n in RECONCILED_CONSOLE_ROLES},
     "console redirect": ["/admin/eko/console/*"],
     "console pkce": "S256",
     "retired permission": False,

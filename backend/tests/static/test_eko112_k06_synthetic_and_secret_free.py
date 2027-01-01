@@ -609,22 +609,23 @@ def test_eko129_c3_keycloak_bootstrap_self_reference_census_holds() -> None:
     # G-03 count correction, pinned; recounted for EKO-2-01 (29 -> 32), for EKO-2-06,
     # whose role-model, console and allow-list reads add 15 (32 -> 47), and for EKO-2-07,
     # whose reconcile step, export-ownership, allow-list, stray-holder and built-in composite
-    # reads, registration-token reissue and retired-permission deletion add 34 (47 -> 81).
-    # scripts/keycloak-bootstrap.py carries 81 lines with `token=token`:
-    # - 34 with the comma form `token=token,`: 25 lead their line (kwargs on their own line)
+    # reads, registration-token reissue and retired-permission deletion add 34 (47 -> 81), and
+    # EKO-2-07 PR B, whose Users-permission writes and permission-shape reads add 9 (81 -> 90).
+    # scripts/keycloak-bootstrap.py carries 90 lines with `token=token`:
+    # - 36 with the comma form `token=token,`: 27 lead their line (kwargs on their own line)
     #   and hold through the self-reference rule; 9 sit mid-line and hold because no
     #   assignment context reaches a mid-line Python kwarg;
-    # - 33 `token=token)` and 14 bare at line end: all mid-line, held for the same reason.
+    # - 39 `token=token)` and 15 bare at line end: all mid-line, held for the same reason.
     # None fires (the last assertion below is the check itself).
     relative = "scripts/keycloak-bootstrap.py"
     text = read_text(relative)
     assert text is not None
     lines = text.split("\n")
-    assert sum(1 for line in lines if "token=token," in line) == 34
-    assert sum(1 for line in lines if line.lstrip().startswith("token=token,")) == 25
-    assert sum(1 for line in lines if "token=token)" in line) == 33
-    assert sum(1 for line in lines if line.rstrip().endswith("token=token")) == 14
-    assert sum(1 for line in lines if "token=token" in line) == 81
+    assert sum(1 for line in lines if "token=token," in line) == 36
+    assert sum(1 for line in lines if line.lstrip().startswith("token=token,")) == 27
+    assert sum(1 for line in lines if "token=token)" in line) == 39
+    assert sum(1 for line in lines if line.rstrip().endswith("token=token")) == 15
+    assert sum(1 for line in lines if "token=token" in line) == 90
     assert find_literal_secret_assignment_lines(relative, text) == []
 
 

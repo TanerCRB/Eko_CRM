@@ -23,17 +23,18 @@ STORED_LOGIN_TYPES = {
     "USER_DISABLED_BY_BRUTE_FORCE",
 }
 ADMIN_COMPOSITE = {
-    "manage-users",
     "view-users",
     "query-users",
     "query-groups",
     "query-clients",
     "view-clients",
 }
-# EKO-2-06 (#187): administrator status is a realm role. It carries the six console roles and
-# the application's own `administrator` role; the application client role carries nothing, and
-# the application client's role scope is its own roles, so no backend token carries a
-# realm-management role.
+# EKO-2-06 (#187): administrator status is a realm role. It carries the console roles and the
+# application's own `administrator` role; the application client role carries nothing, and the
+# application client's role scope is its own roles, so no backend token carries a
+# realm-management role. EKO-2-07 (#437): `manage-users` is no longer one of them (it let a
+# holder map any role outside realm-management); user management comes from the fine-grained
+# Users permission in identity/eko-role-mapping-policy.json.
 ADMINISTRATOR_REALM_ROLE = "account-administrator"
 ADMINISTRATOR_REALM_COMPOSITE = {
     "realm-management": ADMIN_COMPOSITE,
@@ -267,6 +268,36 @@ def test_k01_fine_grained_mapping_allow_list_is_exactly_three_application_roles(
             {"name": application_roles[role_name], "displayName": role_name}
         ]
         assert permission["policies"] == [role_policy["id"]]
+    # EKO-2-07 (#437): one Users permission, exactly view, manage and map-roles on every user,
+    # granted by the same role policy; no other permission of any other resource type.
+    users = [item for item in policies if item.get("resourceType") == "Users"]
+    assert len(users) == 1
+    assert users[0]["name"] == "eko112-manage-users"
+    assert users[0]["type"] == "scope"
+    assert users[0]["decisionStrategy"] == "UNANIMOUS"
+    assert users[0]["resourcesData"] == []
+    assert sorted(scope["name"] for scope in users[0]["scopesData"]) == [
+        "manage",
+        "map-roles",
+        "view",
+    ]
+    assert users[0]["policies"] == [role_policy["id"]]
+    assert {item["name"] for item in policies} == {
+        role_policy["name"],
+        users[0]["name"],
+        *(item["name"] for item in permissions),
+    }
+
+
+def test_k01_manage_users_back_in_the_administrator_composite_breaks_the_pin(
+    realm: dict[str, Any],
+) -> None:
+    mutated = copy.deepcopy(realm)
+    realm_role(mutated, ADMINISTRATOR_REALM_ROLE)["composites"]["client"][
+        "realm-management"
+    ].append("manage-users")
+    with pytest.raises(AssertionError):
+        test_k01_administrator_composite_is_exact_and_no_other_role_or_group_escalates(mutated)
 
 
 def test_k01_event_configuration_and_exact_retention(realm: dict[str, Any]) -> None:
