@@ -108,6 +108,9 @@ self_test() {
     fail "open_gate is exercised from this file's own text, not re-implemented" "no open_gate text in $self"
   fi
 
+  open_gate_src="$(awk '/^gate_diagnostics\(\) \{/,/^\}/' "$self")
+$open_gate_src"
+
   identity_case() {
     # identity_case <name> <identity> <reject|accept> — one open_gate run against stubs; the
     # marker file is the stub's recorded call argument, so nothing touches a real /data.
@@ -184,6 +187,8 @@ self_test() {
     status="$(
       FAKE_IDENTITY="123e4567-e89b-12d3-a456-426614174000"
       FAKE_RESTART_RC="$restart_rc"
+      FAKE_CLOCK_STEP="${5:-1000}"
+      sleep() { :; }
       RECLOSE_RESTART_SEEN=0
       # open_gate's marker-removal one-off names the project's volume; the `docker` stub
       # below never spawns it, but the expansion must be defined under `set -u`.
@@ -201,7 +206,19 @@ self_test() {
           exec)
             # The gate's wget verification fails on every check; the deadline stub below
             # leaves the loop before any retry, so one call is the worst case.
-            if [ "${4:-}" = wget ]; then return 1; fi
+            if [ "${4:-}" = wget ]; then
+              printf 'discovery document on stdout\n'
+              printf "wget: bad address 'auth.localhost:443'\n" >&2
+              return 1
+            fi
+            if [ "${5:-}" = /proc/1/cmdline ]; then
+              printf 'caddy\0run\0--config\0/etc/caddy/Caddyfile.admin\0'
+            fi
+            ;;
+          logs)
+            printf '%s\n' '{"level":"info","msg":"handled request","request":{"client_ip":"198.51.100.7","uri":"/secret-path"}}' \
+              '{"level":"error","ts":1.5,"logger":"http.log.error.log0","msg":"dial tcp 198.51.100.9:8080: refused","request":{"client_ip":"198.51.100.7","uri":"/secret-path"}}' \
+              '{"level":"error","logger":"tls","msg":"at 12:34:56 with 198.51.100.8:4711, [2001:db8::9%eth0]:4712 and 2001:db8:1::7"}'
             ;;
           restart)
             RECLOSE_RESTART_SEEN=$((RECLOSE_RESTART_SEEN + 1))
@@ -224,7 +241,7 @@ self_test() {
         local step
         step=$(( $(cat "$dir/tick") + 1 ))
         printf '%s\n' "$step" > "$dir/tick"
-        printf '%s\n' "$((step * 1000))"
+        printf '%s\n' "$((step * FAKE_CLOCK_STEP))"
       }
       eval "$open_gate_src"
       rc=0
@@ -259,6 +276,25 @@ self_test() {
   reclose_case "re-close: active hook skips the restart and records the refusal" \
     fail 0 \
     "rc=1 restarts=1 event=public verification failed; marker removed; proxy re-close failed; listeners not confirmed closed"
+  # #435: a failed gate says why. The clock step of 300 lets the probe run once before the
+  # deadline, so its error text is the stub's; the last case's files are read here.
+  reclose_case "gate diagnostics: the shipped failure path is unchanged after a real probe" \
+    __unset__ 0 \
+    "rc=1 restarts=2 event=public verification failed; marker removed; admin listener remains open" 300
+  out="$(cat "$root/reclose/gate.err")"
+  if printf '%s\n' "$out" | grep -qF "public gate probe: wget: bad address 'auth.localhost:443'" \
+    && printf '%s\n' "$out" | grep -qF "proxy process: caddy run --config /etc/caddy/Caddyfile.admin" \
+    && printf '%s\n' "$out" | grep -qF 'at 12:34:56 with <address>:4711, <address>:4712 and <address>"' \
+    && printf '%s\n' "$out" | grep -qxF 'upstream error: dial tcp <address>:8080: refused'; then
+    ok "gate diagnostics: the probe error, the proxy configuration and its log are named"
+  else
+    fail "gate diagnostics: the probe error, the proxy configuration and its log are named" "$out"
+  fi
+  if printf '%s\n' "$out" | grep -qE '198\.51\.100|2001:db8|secret-path|discovery document'; then
+    fail "gate diagnostics: no request line, address or response body is printed" "$out"
+  else
+    ok "gate diagnostics: no request line, address or response body is printed"
+  fi
 
   # (f) Release placement through the recording docker double (EKO-1-26 QA F-1): a bootstrap
   # whose environment exports the checked-image pairs must compose every keycloak start through
@@ -657,8 +693,31 @@ keycloak_boot_identity() {
   compose exec -T proxy sh /usr/local/bin/eko-keycloak-boot-identity.sh
 }
 
+gate_diagnostics() {
+  # What a gate that never served looked like (#435), on stderr: the probe's last error, the
+  # configuration the proxy runs and the proxy's own lines since before the gate's restart. A
+  # line about a request is left out, except the reason an upstream failed; addresses in the log
+  # are masked, so no client address reaches a terminal or a CI log (ADR-0005). The probe's own
+  # error is printed as it is: the only address it can name is the one the host resolved to.
+  # Read-only, and never the reason a run ends: the caller ignores its exit status.
+  local gate="$1" probe_error="$2" config
+  echo "keycloak-bootstrap: $gate gate probe: ${probe_error:-no error text}" >&2
+  config="$(compose exec -T proxy cat /proc/1/cmdline 2>/dev/null | tr '\0' ' ')" || config=""
+  echo "keycloak-bootstrap: $gate gate proxy process: ${config:-not running}" >&2
+  echo "keycloak-bootstrap: $gate gate proxy log (request lines left out):" >&2
+  # 15 min: longer than the 420 s deadline, so the restart's own lines are always in it.
+  compose logs --no-color --no-log-prefix --since 15m proxy 2>&1 \
+    | sed -E \
+      -e 's/^.*"logger":"http\.log\.error[^"]*","msg":"([^"]*)".*$/upstream error: \1/' \
+      -e '/"request":/d' \
+      -e 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/<address>/g' \
+      -e 's/\[[0-9a-fA-F]*:[^]]*\]/<address>/g' \
+      -e 's/([0-9a-fA-F]{0,4}:){3,}[0-9a-fA-F:.]*/<address>/g' \
+    | uniq | tail -n 20 | cut -c 1-400 >&2
+}
+
 open_gate() {
-  local gate="$1" host="$2" port="$3" realm="$4" identity deadline
+  local gate="$1" host="$2" port="$3" realm="$4" identity deadline probe_error=""
   identity="$(keycloak_boot_identity)" || {
     echo "keycloak-bootstrap: no Keycloak boot identity for the $gate gate; listeners stay closed" >&2
     return 1
@@ -681,14 +740,15 @@ open_gate() {
   # recorded closed state and the wire agree, and the record names the residual state.
   deadline=$(( $(date +%s) + 420 ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
-    if compose exec -T proxy wget --no-check-certificate \
+    if probe_error="$(compose exec -T proxy wget --no-check-certificate \
       --header="Host: $host" -qO- \
-      "https://$host:$port/realms/$realm/.well-known/openid-configuration" >/dev/null 2>&1; then
+      "https://$host:$port/realms/$realm/.well-known/openid-configuration" 2>&1 >/dev/null)"; then
       return 0
     fi
     sleep 2
   done
   echo "keycloak-bootstrap: $gate listener did not become reachable" >&2
+  gate_diagnostics "$gate" "$probe_error" || true
   # Residual state of this failed gate: the marker is removed and the proxy restarted onto
   # the closed configuration before the script exits non-zero. The removal runs through a
   # one-off mount of the markers' own volume — a failing proxy may be crash-looping, and

@@ -4,6 +4,7 @@ Each composition gets its own project name, a fresh synthetic environment file o
 repository and free host ports, and is removed with its volumes afterwards.
 """
 
+import contextlib
 import functools
 import json
 import os
@@ -232,8 +233,26 @@ class Started:
     up: subprocess.CompletedProcess[str]
 
 
+@contextlib.contextmanager
+def failed_bring_up_ends_the_session(session: pytest.Session, label: str) -> Iterator[None]:
+    """#435: a shared composition that cannot be bootstrapped fails its first test and ends the run.
+
+    What broke those bootstraps was the host's DNS, so every later one failed the same way, 420 s
+    each, for hours. `shouldfail` is what `--maxfail` sets: the failing test keeps its full report,
+    the fixtures are torn down and the exit status is a failure. Only the two shared bring-ups use
+    this; a test that breaks its own composition on purpose never ends the session.
+    """
+    try:
+        yield
+    except Exception:
+        session.shouldfail = f"the shared {label} composition could not be bootstrapped (#435)"
+        raise
+
+
 @pytest.fixture(scope="session")
-def running(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Started]:
+def running(
+    tmp_path_factory: pytest.TempPathFactory, request: pytest.FixtureRequest
+) -> Iterator[Started]:
     """The development profile, brought up the accepted two-step way from no volumes.
 
     EKO-1-12 (ADR-0004 addendum of 2026-11-02): `compose up` alone leaves both proxy listeners
@@ -253,23 +272,27 @@ def running(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Started]:
     composition = new_composition(tmp_path_factory, "dev")
     try:
         prepare(composition)
-        result = run_bootstrap(composition)
-        assert listener_open(composition, "admin"), "admin listener closed after bootstrap"
-        assert listener_open(composition, "auth"), "public listener closed after bootstrap"
+        with failed_bring_up_ends_the_session(request.session, "dev"):
+            result = run_bootstrap(composition)
+            assert listener_open(composition, "admin"), "admin listener closed after bootstrap"
+            assert listener_open(composition, "auth"), "public listener closed after bootstrap"
         yield Started(composition, result)
     finally:
         composition.down()
 
 
 @pytest.fixture(scope="session")
-def keycloak_running(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Started]:
+def keycloak_running(
+    tmp_path_factory: pytest.TempPathFactory, request: pytest.FixtureRequest
+) -> Iterator[Started]:
     """EKO-1-12: the development profile after the live, ordered Keycloak bootstrap."""
     from tests.runtime.keycloak_client import prepare, run_bootstrap
 
     composition = new_composition(tmp_path_factory, "keycloak")
     try:
         prepare(composition)
-        result = run_bootstrap(composition)
+        with failed_bring_up_ends_the_session(request.session, "keycloak"):
+            result = run_bootstrap(composition)
         yield Started(composition, result)
     finally:
         composition.down()
