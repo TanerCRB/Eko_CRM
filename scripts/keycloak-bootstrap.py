@@ -469,6 +469,18 @@ def configure_mapping_allow_list(client: ApiClient, token: str) -> None:
     existing_policy = next(
         (item for item in existing_policies if item.get("name") == policy_name), None
     )
+    # EKO-2-07 (#437): what the writes below are about to put back, read before them. A hand
+    # change to an existing permission or to the role policy is undone silently otherwise; the
+    # operator gets an identifiers-only notice (the exit code is unchanged). A foreign permission
+    # is not written here (the live read refuses it), and a policy or permission still to be
+    # created is no reconciliation.
+    application = management_client(client, token, "eko", APPLICATION_CLIENT)
+    reconciled = [
+        label
+        for label in permission_shape_drift(client, token, base, application["id"])
+        if not label.startswith("foreign permission")
+        and (existing_policy is not None or label != "allow-list role policy")
+    ]
     policy_body = {
         "name": policy_name,
         "logic": "POSITIVE",
@@ -541,6 +553,43 @@ def configure_mapping_allow_list(client: ApiClient, token: str) -> None:
                 expected=(200, 201, 204),
             )
 
+    # EKO-2-07 (#437): the administrator realm role no longer carries `manage-users`, which let
+    # its holders map any role outside realm-management. User management comes from one
+    # fine-grained Users permission instead (view, manage, map-roles on every user, granted to
+    # the same role policy), so a grant needs both this permission and the role's own map-role
+    # permission. Created, or reconciled back to exactly the document's shape on every run
+    # (a PUT replaces the scope and resource sets, measured on Keycloak 26.8.1).
+    for spec in user_permission_specs(document):
+        user_body = {
+            "name": spec["name"],
+            "resourceType": "Users",
+            "scopes": [scope["name"] for scope in spec["scopesData"]],
+            "resources": [],
+            "policies": [policy_id],
+            "decisionStrategy": "UNANIMOUS",
+        }
+        existing = next(
+            (item for item in existing_permissions if item.get("name") == spec["name"]), None
+        )
+        if existing is None:
+            request(
+                client,
+                "POST",
+                f"{base}/permission/scope",
+                token=token,
+                body=user_body,
+                expected=(201,),
+            )
+        else:
+            request(
+                client,
+                "PUT",
+                f"{base}/permission/scope/{existing['id']}",
+                token=token,
+                body={"id": existing["id"], **user_body},
+                expected=(200, 201, 204),
+            )
+
     # A permission of the earlier role model (the bare client role `administrator`) would keep
     # granting what this allow-list no longer names. Under the earlier OVERWRITE import Keycloak
     # dropped it with the re-created role (EKO-2-06); the import now keeps existing roles
@@ -566,8 +615,29 @@ def configure_mapping_allow_list(client: ApiClient, token: str) -> None:
             raise RuntimeError(
                 f"map-role permission for {role_name} is absent after reconciliation"
             )
+    for spec in user_permission_specs(document):
+        if spec["name"] not in live_permissions:
+            raise RuntimeError(f"{spec['name']} permission is absent after reconciliation")
     if retired & (live_policies | live_permissions):
         raise RuntimeError("a retired map-role permission is still present after reconciliation")
+    if reconciled:
+        write_notice("reconciled", reconciled)
+
+
+def write_notice(kind: str, labels: list[str]) -> None:
+    """One stderr line naming what was found, identifiers only; control characters escaped so a
+    role, group or permission name cannot forge a line."""
+    escaped = (label.encode("unicode_escape").decode("ascii") for label in sorted(set(labels)))
+    sys.stderr.write(f"keycloak-bootstrap: {kind}: " + "; ".join(escaped) + "\n")
+
+
+def user_permission_specs(document: dict[str, Any]) -> list[dict[str, Any]]:
+    """The policy document's Users permissions (EKO-2-07, #437)."""
+    return [
+        item
+        for item in document["adminPermissionsClient"]["authorizationSettings"]["policies"]
+        if item.get("resourceType") == "Users"
+    ]
 
 
 def remove_direct_application_administrator(
@@ -1202,6 +1272,82 @@ def built_in_composite_drift(client: ApiClient, token: str) -> list[str]:
     return drift
 
 
+def permission_shape_drift(
+    client: ApiClient, token: str, authorization: str, application_id: str
+) -> list[str]:
+    """EKO-2-07 (#437): every fine-grained permission is one the policy document defines, in
+    exactly its shape. A map-role permission covers exactly its one listed role; the Users
+    permission carries exactly its scopes on every user (Keycloak shows "all users" as the one
+    resource `Users`, measured on 26.8.1); each is granted by exactly the administrator role
+    policy. Any other permission (on Users, Groups, Clients or Roles) is foreign. Permissions
+    are named by identifier."""
+    drift: list[str] = []
+    document = policy_document()
+    specs = document["adminPermissionsClient"]["authorizationSettings"]["policies"]
+    role_policy = next(item for item in specs if item["type"] == "role")
+    live_policies = request(client, "GET", f"{authorization}/policy", token=token).body
+    live_role_policy = next(
+        (item for item in live_policies if item.get("name") == role_policy["name"]), None
+    )
+    administrator_id = request(
+        client, "GET", role_path("realm", ADMINISTRATOR_REALM_ROLE, ""), token=token
+    ).body["id"]
+    if (
+        live_role_policy is None
+        or live_role_policy.get("type") != "role"
+        or live_role_policy.get("logic") != "POSITIVE"
+        or [
+            str(item.get("id"))
+            for item in json.loads((live_role_policy.get("config") or {}).get("roles", "[]"))
+        ]
+        != [administrator_id]
+    ):
+        drift.append("allow-list role policy")
+    expected: dict[str, tuple[str, set[str], set[str]]] = {}
+    for item in document["mappableRoles"]:
+        if item["container"] == "realm":
+            path = role_path("realm", item["name"], "")
+        else:
+            path = role_path(item["container"], item["name"], application_id)
+        role_id = str(request(client, "GET", path, token=token).body["id"])
+        expected[f"eko112-map-{item['name']}"] = ("Roles", {"map-role"}, {role_id})
+    for spec in user_permission_specs(document):
+        expected[spec["name"]] = (
+            "Users",
+            {scope["name"] for scope in spec["scopesData"]},
+            {"Users"},
+        )
+    for permission in request(client, "GET", f"{authorization}/permission", token=token).body:
+        name = str(permission.get("name"))
+        permission_id = str(permission.get("id"))
+        if name not in expected:
+            drift.append(f"foreign permission: {permission_id}")
+            continue
+        resource_type, scopes, resources = expected[name]
+        base = f"{authorization}/policy/{permission_id}"
+        live_scopes = {
+            str(item.get("name"))
+            for item in request(client, "GET", f"{base}/scopes", token=token).body or []
+        }
+        live_resources = {
+            str(item.get("name"))
+            for item in request(client, "GET", f"{base}/resources", token=token).body or []
+        }
+        associated = request(client, "GET", f"{base}/associatedPolicies", token=token).body
+        granted_by = [str(item.get("name")) for item in associated or []]
+        if (
+            permission.get("resourceType") != resource_type
+            or permission.get("decisionStrategy") != "UNANIMOUS"
+            or permission.get("logic") != "POSITIVE"
+            or live_scopes != scopes
+            or live_resources != resources
+            or granted_by != [role_policy["name"]]
+        ):
+            label = "users" if resource_type == "Users" else "map-role"
+            drift.append(f"{label} permission shape: {permission_id}")
+    return drift
+
+
 def role_model_reads(
     client: ApiClient, token: str, application: dict[str, Any], drift: list[str]
 ) -> None:
@@ -1256,6 +1402,14 @@ def role_model_reads(
         str(item["clientId"]): str(item["id"])
         for item in request(client, "GET", "/admin/realms/eko/clients", token=token).body
     }
+    # EKO-2-07 (#437): `manage-users` lets its holder map any role outside realm-management, so
+    # the administrator realm role must not reach it by any path; user management comes from the
+    # Users permission, bounded by the map-role allow-list.
+    administrator_closure = transitive(
+        client, token, {f"realm:{ADMINISTRATOR_REALM_ROLE}"}, live_clients
+    )
+    if "realm-management:manage-users" in administrator_closure:
+        drift.append("administrator realm role reaches manage-users")
     for role in request(client, "GET", "/admin/realms/eko/roles", token=token).body:
         if role.get("name") == ADMINISTRATOR_REALM_ROLE or not role.get("composite"):
             continue
@@ -1325,6 +1479,7 @@ def role_model_reads(
     expected_authorization = {str(item["name"]) for item in settings["policies"]}
     if live_authorization != expected_authorization:
         drift.append("allow-list authorization entries")
+    drift.extend(permission_shape_drift(client, token, authorization, application_id))
     console = management_client(client, token, "eko", CONSOLE_CLIENT)
     console_expected = export_client(CONSOLE_CLIENT)
     if any(console.get(key) != console_expected[key] for key in CONSOLE_SETTINGS) or any(
@@ -1380,9 +1535,7 @@ def verify_application_settings(client: ApiClient, token: str, expected: dict[st
     if drift:
         # What differs, for the operator: labels and identifiers only, never a name or address.
         # Control characters escaped: a role or group name cannot forge a line of its own.
-        labels = (label.encode("unicode_escape").decode("ascii") for label in sorted(set(drift)))
-        notice = "keycloak-bootstrap: drift: " + "; ".join(labels)
-        sys.stderr.write(notice + "\n")
+        write_notice("drift", drift)
         emit("application security settings not applied")
         raise SystemExit(7)
     emit("application security settings verified")

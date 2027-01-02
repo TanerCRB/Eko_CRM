@@ -1,12 +1,14 @@
 # EKO-2-07 — A bootstrap rerun keeps every user's role mappings; an administrator grants only the listed roles — ADR-0003 addendum draft — 2026-12-30
 
-**Status:** Draft — pending approval
+**Status:** Accepted 2026-12-31 (PR A part); PR B part accepted 2027-01-01
 <!-- Only a human changes this to "Accepted <YYYY-MM-DD>". Once accepted, the section of
 "Addendum text" is appended to ADR-0003 as a dated addendum; this file is never edited into the
 ADR's accepted text. -->
 
-This draft covers #436 (PR A). The part for #437 (PR B) is marked as such and is filled in by
-PR B before this draft is put to the human.
+Decisions 1–6, control ADR-0003-C65 and the first addendum text cover #436 (PR A, merged in
+#443) and were accepted on 2026-12-31. Decisions 7–9, controls ADR-0003-C66 and C67, the
+residual risks marked PR B and the second addendum text cover #437 (PR B) and were accepted on
+2027-01-01.
 
 ## Context
 
@@ -151,11 +153,105 @@ ignored. Keycloak itself writes the attributes `realm_client` and `client.secret
    entry, a group grant, a stray direct holder, a built-in composite) needs the operator to
    remove it first; the drift notice on the bootstrap's error output names what differs.
 
-**PR B (#437), placeholder.** An administrator may grant and unassign only
-`account-administrator`, `manager` and `rep`; the realm role stops carrying `manage-users`,
-whose holder may map every non-`realm-management` role, and user management comes from a
-fine-grained Users permission instead. Filled in by PR B with its evidence and controls
-ADR-0003-C66 and ADR-0003-C67.
+### PR B (#437): an administrator grants only the listed roles
+
+**Context.** ADR-0003's addenda of 2026-11-04 state that an administrator "may assign only" the
+roles of the allow-list (`identity/eko-role-mapping-policy.json`: `account-administrator`,
+`manager`, `rep`, one fine-grained map-role permission each). That was not true: the realm role
+`account-administrator` carried `realm-management:manage-users`, and with fine-grained admin
+permissions v2 `manage-users` lets its holder map every role that is not a `realm-management`
+role, whatever the map-role permissions say. Measured on a throwaway Keycloak 26.8.1 (realm
+created from the export, the allow-list built as the bootstrap builds it), on the token of an
+account holding only `account-administrator`; "before" is the realm role with `manage-users`,
+"after" is the realm role without it plus the Users permission of decision 8:
+
+| Operation | Before | After |
+|---|---|---|
+| list and read users, count, user profile | 200 | 200 |
+| create a user (it gets `default-roles-eko`) | 201 | 201 |
+| edit, disable, enable a user | 204 | 204 |
+| set a password | 204 | 204 |
+| read credentials | 200 | 200 |
+| end a user's sessions | 204 | 204 |
+| delete a user | 204 | 204 |
+| grant and remove a listed role (`rep`, `manager`, `account-administrator`), to another account | 204 / 204 | 204 / 204 |
+| grant `eko-backend:administrator` | **204** | 403 |
+| grant `default-roles-eko` or `offline_access` | **204** | 403 |
+| grant `account:manage-account` or `account:delete-account` | **204** | 403 |
+| grant `realm-management:manage-users` or `realm-admin` | 403 | 403 |
+| remove an unlisted role (`default-roles-eko`) | **204** | 403 |
+| grant `eko-backend:rep` to the own account | 204 | 204 |
+| grant `eko-backend:administrator` to the own account | **204** | 403 |
+| grant `realm-management:realm-admin` to the own account | 403 | 403 |
+| join a group holding `realm-admin` (another account or the own) | 403 | 403 |
+| join a group holding no role | 204 | 403 |
+| create a group | 201 | 403 |
+| impersonate | 403 | 403 |
+| change the realm or the application client | 403 | 403 |
+
+Measured after, in the same realm with a dummy OIDC identity provider added by the master
+administrator (not in the export), on the same token:
+
+| Operation (after only) | Status |
+|---|---|
+| link another account to the identity provider (`POST users/{id}/federated-identity/{alias}`) | 204 |
+| unlink it (`DELETE` on the same path) | 204 |
+| link and unlink the own account | 204 / 204 |
+| list identity providers | 403 |
+| create a user with a `groups` field naming a role-less group | 403 (no user created) |
+| read the application client's secret (`GET clients/{id}/client-secret`) | 403 |
+| read the application client: its `secret` field | masked (`**********`), not the secret |
+| change another account's email | 204 |
+| change another account's username | 400 (the realm does not allow username edits) |
+| set another account's required actions | 204 |
+| delete another account's credential (`DELETE users/{id}/credentials/{id}`, the path an OTP credential is removed by too) | 204 |
+
+The account's representation reads `access.manage`, `view`, `mapRoles` and `resetPassword` true
+in both states; `manageGroupMembership` true before and false after; `impersonate` and
+`delegate` false in both. The console's `whoami` for the realm lists `view-users`,
+`view-clients`, `query-clients`, `query-groups` and `query-users` after (no `manage-users`). In
+the 26.8.1 admin console bundle, "Add user" and "Delete user" show with `query-users`; the user
+page's edit and delete follow the user's `access.manage`. What the console still gates on
+`manage-users` are group membership ("Join groups"), group management and its "unlink" button
+for identity-provider links; the admin API itself still lets the administrator link and unlink
+an account (table above), so only the button is hidden. The Users resource type of the v2 schema offers `view`, `manage`,
+`map-roles`, `manage-group-membership`, `impersonate`, `reset-password` and `delegate`; a
+permission with exactly `view`, `manage` and `map-roles` on every user is accepted next to the
+map-role permissions, and of the others only `reset-password` follows from `manage`. A PUT of a
+permission replaces its scope and resource sets; "every user" reads back as the one resource
+`Users`, a single account as that account's identifier.
+
+7. **`account-administrator` carries no `manage-users`.** Its composites are `view-users`,
+   `query-users`, `query-groups`, `query-clients`, `view-clients` and the application's own
+   `administrator` role. The reconcile step (decision 2) applies this to an existing realm: the
+   composite is removed on the first rerun.
+8. **User management comes from one fine-grained Users permission.** The role-mapping policy
+   defines `eko112-manage-users`: resource type Users, scopes exactly `view`, `manage` and
+   `map-roles`, every user, granted by the existing role policy (holders of
+   `account-administrator`), decision strategy unanimous. The allow-list step creates it, or
+   reconciles it back to exactly that shape when it was changed by hand (an extra scope, one
+   account instead of all, another policy), on every run. Mapping a role needs both this
+   permission on the account and the role's own map-role permission, so an administrator grants
+   and removes exactly the listed roles and nothing else. Keycloak lets that include the own
+   account, but the bootstrap's own administrator account must hold `account-administrator` and
+   no client role (decision 5): a listed client role granted to that one account makes the next
+   bootstrap run exit 7 until it is removed (see Residual risk).
+9. **The live read covers the model** (exit 7, named by identifier, nothing deleted):
+   - the administrator realm role reaches `manage-users` through any composite path;
+   - a fine-grained permission the policy does not define, of any resource type (Users, Groups,
+     Clients, Roles), is foreign;
+   - the Users permission differs from decision 8 in resource type, scopes, resources, policy,
+     logic or decision strategy;
+   - a map-role permission covers another role than its own, carries another scope than
+     `map-role`, or is granted by another policy;
+   - the role policy is not a positive role policy naming exactly `account-administrator`.
+
+   A foreign permission keeps the public listener closed until an operator removes it; the
+   bootstrap does not delete it (it may be someone's deliberate grant). A difference the
+   allow-list step undoes itself (an existing Users or map-role permission, or the role policy,
+   changed by hand) is compared before the write and reported as one identifiers-only line on
+   the bootstrap's error output, `keycloak-bootstrap: reconciled: <labels>`, escaped like the
+   drift notice; it does not change the exit code.
 
 ## Controls
 
@@ -163,8 +259,8 @@ ADR-0003-C66 and ADR-0003-C67.
 |---|---|---|
 | ADR-0003-C65 | Against the running composition, after the bootstrap has run once: synthetic accounts granted `rep`, `manager` and `account-administrator` (each also holding `default-roles-eko`) and a group membership keep exactly those mappings and that membership through bootstrap reruns; the application client, the exported roles and the allow-list's policy and permissions keep their identifiers; drift planted before the rerun (a second redirect URI, a changed mapper, web origins and front-channel logout on the application client, a browser-flow override, a composite removed from the administrator realm role and from `default-roles-eko`, an extra default client scope; each checked as planted) is gone after it; an unknown realm role, an unnamed client attribute, a direct `realm-management` role on an account, a `realm-admin` composite on the built-in `account` role `manage-account`, and a role of its own on `account-console` composed of `realm-admin` and held by an account each fail a rerun closed on their own (exit 7; every mapping, the stray ones included, and the composites kept) and, once removed by hand, the next rerun succeeds; the deployment's client secret still authenticates the application client. Statically: the existing-realm import is `SKIP`; the reconcile step writes the export's client (defaulted fields, cleared overrides, the deployment's secret and root URL), client scopes (a move between the kinds included), role descriptions, attributes and composites, deletes only retired roles and clients, refuses to retire the export's own or built-ins, and writes no account's mappings; the bootstrap account's direct bare `administrator` mapping and the retired map-role permission are deleted; the live read fails closed on every difference of decision 5, stray holders are read across every page and named by identifier only | `backend/tests/runtime/test_eko207_k01_bootstrap_rerun.py`, `backend/tests/static/test_eko207_bootstrap_reconcile.py`, `backend/tests/static/test_eko201_bootstrap_preconditions.py` |
 | ADR-0003-C64 (unchanged statement) | The EKO-2-06 rerun carrier now proves the reconcile step instead of the OVERWRITE import: the planted composite on the bare client role, the planted full role scope, the deleted realm role (re-added by the import), the direct client-role mapping on the bootstrap administrator and the planted retired permission are each undone by the bootstrap's own writes | `backend/tests/runtime/test_eko206_k01_backend_token_scope.py` |
-| ADR-0003-C66 | PR B (#437) | PR B |
-| ADR-0003-C67 | PR B (#437) | PR B |
+| ADR-0003-C66 | Against the running composition, on the realm console token of the bootstrap administrator (holding only `account-administrator`): `whoami` lists `query-users` and no `manage-users`; the application client's secret endpoint is refused (403) and its representation shows the secret masked; the account creates, reads, edits, disables, enables, sets a password for and deletes an account; grants and removes `rep`, `manager` and `account-administrator` on another account and `rep` on its own; is refused (403) granting `eko-backend:administrator`, `default-roles-eko`, `offline_access`, `uma_authorization`, `account:manage-account`, `account:delete-account`, `realm-management:manage-users` and `realm-admin` to another account, `eko-backend:administrator` and `realm-admin` to its own, removing `default-roles-eko`, joining an account to a group and creating a group, and never succeeds impersonating (501 with the impersonation feature disabled, as the composition runs; 403 with it on, measured); afterwards the other account holds only `default-roles-eko` and its own account no client role. Statically: the export's realm role carries no `manage-users`, and the policy's Users permission has exactly its shape | `backend/tests/runtime/test_eko207_k02_role_grants.py`, `backend/tests/static/test_eko112_k01_realm_export.py` |
+| ADR-0003-C67 | On a fresh composition: a bootstrap rerun removes a `manage-users` composite added by hand to `account-administrator` and re-creates a deleted Users permission; a Users permission widened by hand (`impersonate` added, one account instead of every user) is reconciled in place to exactly its shape; a foreign Groups permission fails the rerun closed (exit 7) and is kept, and once removed by hand the next rerun succeeds. Statically: the allow-list step creates and reconciles the Users permission and names every hand change it undoes on stderr by identifier (escaped; no notice when nothing differs); the live read names each difference of decision 9 by its own label | `backend/tests/runtime/test_eko207_k02_role_grants.py`, `backend/tests/static/test_eko207_bootstrap_reconcile.py`, `backend/tests/static/test_eko201_bootstrap_preconditions.py` |
 
 ## Residual risk
 
@@ -172,7 +268,7 @@ ADR-0003-C66 and ADR-0003-C67.
   the bare client role `administrator` were wiped by accident; now they stay. The live read
   verifies that no account or group holds it, or any `realm-management` role, directly, and
   fails the run closed if one does; removing the mapping is an operator decision, never the
-  bootstrap's. PR B's allow-list refuses new grants of the bare role.
+  bootstrap's. The allow-list (decision 8) refuses new grants of the bare role.
 - **The group-closure comparison has no test of its own.** It is redundant with the direct
   checks today (decision 5), so no test can fail on its removal; it guards only against a
   future weakening of those checks, and such a change must keep it or replace it knowingly.
@@ -185,6 +281,30 @@ ADR-0003-C66 and ADR-0003-C67.
   that the reconcile step does not apply (a field outside the reconciled set, a built-in client
   other than the console) has no effect on an existing realm. The live read names the fields it
   compares; a change outside them needs the reconcile step and the read extended together.
+- **PR B: any administrator can take over any account of the application realm.** Every holder
+  of `account-administrator` can, for any account — reps, managers and other administrators
+  included — set its password, delete its credentials (a configured OTP credential too, so the
+  MFA requirement starts over at the next sign-in with a password the administrator chose), set
+  its required actions, change its email address, disable it, end its sessions and delete it,
+  and grant `account-administrator` to any account. None of this needs `impersonate`
+  (measured, table above; username changes are refused because the realm does not allow them).
+  Stored admin events are the only trace. This was already true with `manage-users` in the
+  role; PR B neither adds nor removes it. Limiting administrators over each other or over staff
+  would need per-account permissions this realm does not define.
+- **PR B: group membership is no longer administrable by an administrator; identity-provider
+  links still are.** Without `manage-users` the API refuses joining a group, creating a group
+  and creating a user with groups (403, measured), and the console hides them. Linking and
+  unlinking an account to an identity provider is still allowed through the API (204,
+  measured); the console only hides its unlink button. The export defines no group and no
+  identity provider, so nothing in use is lost; a future group needs its own decision and
+  permission, and any future identity-provider decision must cover who may link accounts to it,
+  since an administrator can then link any account, the own included.
+- **PR B: a client role granted to the bootstrap's own administrator account stops the next
+  run.** An administrator can grant a listed client role (`rep`, `manager`) to the bootstrap's
+  administrator account, the own one when signed in as it. The next bootstrap run then exits 7
+  ("administrator account roles") until the mapping is removed. Operator step: remove every
+  client-role mapping from that account (the drift notice names the account by identifier) and
+  rerun the bootstrap.
 - **Unknown roles or clients stop a rerun.** A role or client someone adds by hand keeps the
   public listener closed until it is removed or the export takes it over. This is the intended
   fail-closed behaviour; it is an operator action, not an automatic deletion.
@@ -210,3 +330,25 @@ client's fields, mappers and client scopes, and every exported role's composites
 Supersedes the statements of the 2026-12-29 addendum that rely on the OVERWRITE import
 (decisions 4 and 5 there). Measured on Keycloak 26.8.1: the earlier OVERWRITE import took every
 exported role away from every user, `default-roles-eko` included.
+
+### ADR-0003 — addendum 2026-12-31 (EKO-2-07 PR B): an administrator grants only the listed roles
+
+Corrects the 2026-11-04 addenda's statement that an administrator may assign only the
+allow-list's roles: with `manage-users` in `account-administrator`, fine-grained admin
+permissions v2 let its holder map every role outside `realm-management` (measured on Keycloak
+26.8.1: `eko-backend:administrator`, `default-roles-eko`, `offline_access` and the `account`
+client's roles were all grantable). `account-administrator` now carries `view-users`,
+`query-users`, `query-groups`, `query-clients`, `view-clients` and the application's
+`administrator` role, and no `manage-users`. User management comes from one fine-grained Users
+permission (`view`, `manage`, `map-roles` on every user, granted to holders of
+`account-administrator`), which the bootstrap creates and reconciles to that shape on every
+run. A grant then needs that permission and the role's own map-role permission, so an
+administrator grants and removes exactly `account-administrator`, `manager` and `rep`, keeps the
+whole account life cycle, and can no longer manage group membership (none is defined). Linking
+an account to an identity provider stays possible through the API, so any future
+identity-provider decision must cover linking. Any administrator can still take over any
+account (password, credentials including OTP, required actions, email) without impersonation,
+as before; stored admin events are the only trace. The live read fails the bootstrap closed
+when the administrator role reaches `manage-users`, when a permission the policy does not
+define exists, or when a permission or the role policy differs from the policy's shape; a hand
+change the bootstrap undoes is reported by identifier (ADR-0003-C66, ADR-0003-C67).

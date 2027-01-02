@@ -1,6 +1,6 @@
 # EKO-2-05 — Open login transactions per client address, refused login start, proxy body limit — ADR-0003, ADR-0004 and ADR-0005 addendum draft — 2026-12-23
 
-**Status:** Draft — pending approval
+**Status:** Accepted 2026-12-31
 <!-- Only a human changes this to "Accepted <YYYY-MM-DD>". Once accepted, each section of
 "Addendum text" is appended to its ADR as a dated addendum; this file is never edited into an
 ADR's accepted text. -->

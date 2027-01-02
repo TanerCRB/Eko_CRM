@@ -70,10 +70,41 @@ class FakeKeycloak:
             "authenticationFlowBindingOverrides": {},
         }
         policy = json.loads(POLICY.read_text(encoding="utf-8"))
-        self.authorization = [
-            {"name": item["name"]}
-            for item in policy["adminPermissionsClient"]["authorizationSettings"]["policies"]
-        ]
+        # EKO-2-07 (#437): the allow-list as the reconcile step leaves it, in the shapes Keycloak
+        # 26.8.1 reads back (measured): the role policy names the administrator realm role by
+        # live identifier; a map-role permission's one resource is its role's identifier; the
+        # Users permission's one resource is `Users` (every user).
+        specs = policy["adminPermissionsClient"]["authorizationSettings"]["policies"]
+        role_policy = next(item for item in specs if item["type"] == "role")
+        mappable = {item["name"]: item for item in policy["mappableRoles"]}
+        self.authorization: list[dict[str, Any]] = []
+        for item in specs:
+            entry: dict[str, Any] = {
+                "id": f"p-{item['name']}",
+                "name": item["name"],
+                "type": item["type"],
+                "logic": "POSITIVE",
+                "decisionStrategy": "UNANIMOUS",
+            }
+            if item["type"] == "role":
+                entry["config"] = {
+                    "roles": json.dumps([{"id": "rid-account-administrator", "required": False}])
+                }
+            else:
+                role_name = item["name"].removeprefix("eko112-map-")
+                if item["resourceType"] == "Users":
+                    resources = ["Users"]
+                elif mappable[role_name]["container"] == "realm":
+                    resources = [f"rid-{role_name}"]
+                else:
+                    resources = [f"rid-c1-{role_name}"]
+                entry.update(
+                    resourceType=item["resourceType"],
+                    scopes=[scope["name"] for scope in item["scopesData"]],
+                    resources=resources,
+                    policies=[role_policy["name"]],
+                )
+            self.authorization.append(entry)
         self.role_meta: dict[str, dict[str, Any]] = {}
         # D3: built-in client roles and their composites (`owner:name`), as Keycloak leaves them.
         self.built_in: dict[str, set[str]] = {
@@ -214,12 +245,34 @@ class FakeKeycloak:
         for kind, scopes in self.client_scopes.items():
             if path == f"{realm}/clients/c1/{kind}-client-scopes":
                 return [{"id": f"s-{name}", "name": name} for name in scopes]
-        if path == f"{realm}/clients/c8/authz/resource-server/policy":
-            return self.authorization
+        authorization = f"{realm}/clients/c8/authz/resource-server"
+        if path == f"{authorization}/policy":
+            return [
+                {key: value for key, value in item.items() if key not in ("scopes", "resources")}
+                for item in self.authorization
+            ]
+        if path == f"{authorization}/permission":
+            return [
+                {key: item[key] for key in ("id", "name", "type", "logic", "decisionStrategy")}
+                | {"resourceType": item.get("resourceType")}
+                for item in self.authorization
+                if item.get("type") == "scope"
+            ]
+        if path.startswith(f"{authorization}/policy/"):
+            permission_id, sub = path.removeprefix(f"{authorization}/policy/").split("/", 1)
+            item = next(entry for entry in self.authorization if entry.get("id") == permission_id)
+            if sub == "scopes":
+                return [{"name": name} for name in item["scopes"]]
+            if sub == "resources":
+                return [{"name": name} for name in item["resources"]]
+            if sub == "associatedPolicies":
+                return [{"name": name, "type": "role"} for name in item["policies"]]
         if path.startswith(f"{realm}/clients/c1/roles/"):
             name = path.rsplit("/", 1)[1]
             role = self.application_roles.get(name)
-            return None if role is None else {**role, **self.role_meta.get(f"c1:{name}", {})}
+            if role is None:
+                return None
+            return {"id": f"rid-c1-{name}", **role, **self.role_meta.get(f"c1:{name}", {})}
         if path.startswith(f"{realm}/clients/"):
             return by_id.get(path.rsplit("/", 1)[1])
         if path == f"{realm}/roles":
@@ -233,7 +286,7 @@ class FakeKeycloak:
             name = path.rsplit("/", 1)[1]
             if name not in self.realm_role_composites:
                 return None
-            return {"name": name, **self.role_meta.get(f"realm:{name}", {})}
+            return {"id": f"rid-{name}", "name": name, **self.role_meta.get(f"realm:{name}", {})}
         listing, _, query = path.partition("?")
         if listing == f"{realm}/groups" or (
             listing.startswith(f"{realm}/groups/") and listing.endswith("/children")
@@ -687,6 +740,152 @@ def test_eko206_role_model_drift_keeps_exit_7(
         module.verify_application_settings(fake, "token", module.export_settings())
     assert stopped.value.code == 7
     assert emitted(capsys) == ["application security settings not applied"]
+
+
+def entry(fake: FakeKeycloak, name: str) -> dict[str, Any]:
+    return next(item for item in fake.authorization if item["name"] == name)
+
+
+def add_foreign_permission(fake: FakeKeycloak, resource_type: str) -> None:
+    fake.authorization.append(
+        {
+            "id": "p-synthetic-foreign",
+            "name": "synthetic-foreign",
+            "type": "scope",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "resourceType": resource_type,
+            "scopes": ["manage"],
+            "resources": [resource_type],
+            "policies": ["eko112-application-administrator"],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("drift", "label"),
+    [
+        pytest.param(
+            lambda fake: fake.realm_role_composites["account-administrator"].append(
+                {"name": "manage-users", "clientRole": True, "containerId": "c2"}
+            ),
+            "administrator realm role reaches manage-users",
+            id="administrator-holds-manage-users",
+        ),
+        pytest.param(
+            # Only the closure sees it: the realm role's own composites stay the export's.
+            lambda fake: fake.built_in["realm-management:view-users"].add(
+                "realm-management:manage-users"
+            ),
+            "administrator realm role reaches manage-users",
+            id="administrator-reaches-manage-users-through-a-console-role",
+        ),
+        pytest.param(
+            lambda fake: entry(fake, "eko112-manage-users")["scopes"].append("impersonate"),
+            "users permission shape: p-eko112-manage-users",
+            id="users-permission-extra-scope",
+        ),
+        pytest.param(
+            lambda fake: entry(fake, "eko112-manage-users")["scopes"].remove("map-roles"),
+            "users permission shape: p-eko112-manage-users",
+            id="users-permission-missing-scope",
+        ),
+        pytest.param(
+            lambda fake: entry(fake, "eko112-manage-users").update(resources=["u-synthetic"]),
+            "users permission shape: p-eko112-manage-users",
+            id="users-permission-one-user",
+        ),
+        pytest.param(
+            lambda fake: entry(fake, "eko112-manage-users").update(policies=["synthetic"]),
+            "users permission shape: p-eko112-manage-users",
+            id="users-permission-other-policy",
+        ),
+        pytest.param(
+            lambda fake: entry(fake, "eko112-manage-users").update(resourceType="Groups"),
+            "users permission shape: p-eko112-manage-users",
+            id="users-permission-on-groups",
+        ),
+        pytest.param(
+            lambda fake: entry(fake, "eko112-manage-users").update(decisionStrategy="AFFIRMATIVE"),
+            "users permission shape: p-eko112-manage-users",
+            id="users-permission-affirmative",
+        ),
+        pytest.param(
+            lambda fake: entry(fake, "eko112-map-rep").update(resources=["rid-c1-administrator"]),
+            "map-role permission shape: p-eko112-map-rep",
+            id="map-role-permission-other-role",
+        ),
+        pytest.param(
+            lambda fake: entry(fake, "eko112-map-rep")["scopes"].append("map-role-composite"),
+            "map-role permission shape: p-eko112-map-rep",
+            id="map-role-permission-extra-scope",
+        ),
+        pytest.param(
+            lambda fake: add_foreign_permission(fake, "Users"),
+            "foreign permission: p-synthetic-foreign",
+            id="foreign-users-permission",
+        ),
+        pytest.param(
+            lambda fake: add_foreign_permission(fake, "Groups"),
+            "foreign permission: p-synthetic-foreign",
+            id="foreign-groups-permission",
+        ),
+        pytest.param(
+            lambda fake: add_foreign_permission(fake, "Clients"),
+            "foreign permission: p-synthetic-foreign",
+            id="foreign-clients-permission",
+        ),
+        pytest.param(
+            lambda fake: entry(fake, "eko112-application-administrator")["config"].update(
+                roles=json.dumps([{"id": "rid-default-roles-eko", "required": False}])
+            ),
+            "allow-list role policy",
+            id="role-policy-other-role",
+        ),
+        # Code review M1: each sub-check of the shape comparison has its own case.
+        pytest.param(
+            lambda fake: entry(fake, "eko112-manage-users").update(logic="NEGATIVE"),
+            "users permission shape: p-eko112-manage-users",
+            id="users-permission-negative",
+        ),
+        pytest.param(
+            lambda fake: entry(fake, "eko112-application-administrator").update(logic="NEGATIVE"),
+            "allow-list role policy",
+            id="role-policy-negative",
+        ),
+        pytest.param(
+            lambda fake: fake.authorization.remove(entry(fake, "eko112-application-administrator")),
+            "allow-list role policy",
+            id="role-policy-absent",
+        ),
+        pytest.param(
+            lambda fake: entry(fake, "eko112-application-administrator").update(type="user"),
+            "allow-list role policy",
+            id="role-policy-wrong-type",
+        ),
+        pytest.param(
+            lambda fake: entry(fake, "eko112-map-rep").update(policies=["synthetic-other"]),
+            "map-role permission shape: p-eko112-map-rep",
+            id="map-role-permission-other-policy",
+        ),
+    ],
+)
+def test_eko207_user_management_drift_is_named(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    drift: Any,
+    label: str,
+) -> None:
+    """EKO-2-07 (#437): each user-management check has its own label, so removing any one check
+    fails its case even while another check would still end the run in exit 7."""
+    module = bootstrap(monkeypatch)
+    fake = FakeKeycloak(module, live_realm(module), ["eko browser"])
+    assert module.role_model_drift(fake, "token", fake.client) == []
+    drift(fake)
+    assert label in module.role_model_drift(fake, "token", fake.client)
+    with pytest.raises(SystemExit) as stopped:
+        module.verify_application_settings(fake, "token", module.export_settings())
+    assert stopped.value.code == 7
 
 
 def test_the_drift_notice_names_holders_by_identifier_only(
