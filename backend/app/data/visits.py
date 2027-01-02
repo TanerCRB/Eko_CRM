@@ -17,9 +17,9 @@ the state is judged on the row that statement selects, in the transaction that w
 when it wrote nothing is the reason asked, under the same scope and condition, so a visit outside
 them is missing whatever its state.
 
-A reassignment (EKO-3-07) writes the owner of a customer's future visits and their transfer marks
-through the functions at the end, on the connection of the customer store's transaction; they never
-commit. A visit is selected by its customer, never by its previous owner.
+A reassignment (EKO-3-07) writes the owner of a customer's future visits through the function at
+the end, on the connection of the customer store's transaction; it never commits. A visit is
+selected by its customer, never by its previous owner.
 
 The one write that selects visits by their customer is the cancellation an archive makes
 (EKO-4-06, ADR-0003-C51): a statement that commits nothing, run in the archive's transaction by
@@ -82,14 +82,13 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy import DateTime as DateTimeType
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import aliased
 
 from app.data import calendar_events
 from app.data.calendar_events import CalendarQueue
 from app.data.database import Database
-from app.data.models import CustomerRow, VisitCalendarSyncRow, VisitCalendarTransferRow, VisitRow
+from app.data.models import CustomerRow, VisitCalendarSyncRow, VisitRow
 from app.data.sessions import StorageUnavailable
 from app.domain.calendar_events import JobKind
 from app.domain.customers import Address
@@ -696,12 +695,12 @@ def reassign_future_visits(
     customer_ids: Sequence[uuid.UUID],
     target: str,
     now: datetime,
-) -> list[tuple[uuid.UUID, str]]:
+) -> list[uuid.UUID]:
     """Every visit of the named customers that is not cancelled and ends after `now`, whoever owns
     it and whose owner is not `target`, owned by `target` from now on (G-1 A; the EKO-3-07
-    addendum, ADR-0003-C52); each written visit with the owner it had, from `RETURNING old.…`
-    (PostgreSQL 18). Selected by customer, never by previous owner; nothing but the owner is
-    written. On the reassignment's connection, before its customer statement; never commits."""
+    addendum, ADR-0003-C52); the visits written. Selected by customer, never by previous owner;
+    nothing but the owner is written. On the reassignment's connection, before its customer
+    statement; never commits."""
     if now.utcoffset() is None:
         raise ValueError("an instant needs its offset")
     rows = connection.execute(
@@ -714,29 +713,6 @@ def reassign_future_visits(
             exists().where(CustomerRow.id == VisitRow.customer_id, _customer_visible(scope)),
         )
         .values(owner_subject=target)
-        .returning(VisitRow.id, literal_column("old.owner_subject", Text))
-    ).all()
-    return [(visit_id, previous) for visit_id, previous in rows]
-
-
-def mark_for_transfer(
-    connection: Connection, moved: Sequence[tuple[uuid.UUID, str]], at: datetime
-) -> None:
-    """One transfer mark per visit a reassignment wrote, holding the owner it had and the
-    reassignment's instant; a visit already marked keeps its mark as first written, so after
-    A to B to A it stays (G-4 A and its refinement A; ADR-0006-C16, C27). The insert of the
-    reassignment's transaction, last; never commits."""
-    if at.utcoffset() is None:
-        raise ValueError("an instant needs its offset")
-    if not moved:
-        return
-    connection.execute(
-        postgresql.insert(VisitCalendarTransferRow)
-        .values(
-            [
-                {"visit_id": visit_id, "from_owner_subject": previous, "reassigned_at": at}
-                for visit_id, previous in moved
-            ]
-        )
-        .on_conflict_do_nothing(index_elements=[VisitCalendarTransferRow.visit_id])
-    )
+        .returning(VisitRow.id)
+    ).scalars()
+    return list(rows)

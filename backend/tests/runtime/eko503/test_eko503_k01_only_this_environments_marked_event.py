@@ -23,6 +23,7 @@ from tests.runtime.eko503.conftest import (
     awaiting,
     mirrored,
     naming,
+    plant,
     poll,
     stored_times,
     visit_row,
@@ -257,14 +258,10 @@ def test_eko503_k01_edge_a_marked_event_of_an_unknown_visit_is_left_alone(mirror
     assert visit_row(mirror, visit_id) == before
 
 
-def test_eko503_k01_edge_a_transfer_marked_visit_takes_no_google_change(mirror: Mirror) -> None:
+def test_eko503_k01_edge_an_event_due_for_removal_changes_no_visit(mirror: Mirror) -> None:
     rep = linked(mirror)
     visit_id, event_id = mirrored(mirror, rep)
-    mirror.pg.rows(
-        "INSERT INTO visit_calendar_transfer (visit_id, from_owner_subject, reassigned_at) "
-        "VALUES (%s, %s, %s) RETURNING visit_id",
-        (visit_id, REP_A, mirror.clock.now()),
-    )
+    plant(mirror, visit_id, "removal-only")
     mirror.calendar.edit(GRANT_A, event_id, start=MOVED_START, end=MOVED_END)
     before = visit_row(mirror, visit_id)
 
@@ -341,7 +338,14 @@ def test_eko503_k01_a_reassignment_between_the_read_and_the_write_takes_no_googl
         mirror.run(During(provider, "read_event", reassign))
 
     assert left, "the reassignment never ran"
-    assert left["rows"]["visit_calendar_transfer"], "no transfer mark"
-    assert rows_of(mirror, visit_id) == left["rows"]
+    assert left["rows"]["visit_calendar_transfer"] == [], "a mark is written no more (EKO-5-06)"
+    assert len(left["rows"]["calendar_event"]) > 1, "no event record for the new owner"
+    now = rows_of(mirror, visit_id)
+    if path == "job":
+        # The job pass goes on to the work the reassignment queued; the visit is untouched.
+        assert now["visit"] == left["rows"]["visit"]
+    else:
+        assert now == left["rows"]
     assert awaiting(mirror, visit_id) is False
-    assert mirror.calendar.writes() == []
+    # Nothing but the old event's own deletion may be sent: never a change of it.
+    assert [r for r in mirror.calendar.writes() if r.operation == "patch"] == []

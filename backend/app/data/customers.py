@@ -20,9 +20,9 @@ build (EKO-4-06, ADR-0003-C51).
 A reassignment (EKO-3-07; the addendum's ADR-0003-C52) is one transaction held here: the target is
 judged by the staff display-name copy in it, the named customers are locked under the caller's
 scope in ascending identifier order, then their future visits, their open actions and the
-customers themselves are written, and the transfer marks are inserted last. The visit and action
-statements come from their own modules and run on this connection; a failure of any statement
-leaves every row and mark as it was.
+customers themselves are written, and the moved visits' event records and jobs are last. The visit
+and action statements come from their own modules and run on this connection; a failure of any
+statement leaves every row and mark as it was.
 
 A taken NIP is decided by the database's unique constraint on `nip`, never by a read before the
 insert or the update (ADR-0002 *NIP uniqueness*; gate 1 of EKO-3-03; ADR-0003-C40): its
@@ -675,13 +675,16 @@ class CustomerStore:
         self, scope: VisibilityScope, reassignment: Reassignment, now: datetime
     ) -> NotReassigned | None:
         """The named customers, their future visits and their open actions owned by the target,
-        and each moved visit marked for calendar transfer, in one transaction; `None` when done.
+        and the calendar event of each moved visit queued to leave the previous owner's calendar
+        and appear in the target's (EKO-5-06), in one transaction; `None` when done.
         Judged in the order the addendum fixes, each refusal leaving everything as it was: the
         target's copy (`TARGET`), then every named customer under the scope (`MISSING`). A
         customer the target already owns is not written (G-3 A); an archived one is moved and
         stays archived (C-1 A)."""
         if now.utcoffset() is None:
             raise ValueError("an instant needs its offset")
+        if self._calendar is None:
+            raise ValueError("a reassignment moves calendar events and needs the calendar queue")
         target = reassignment.target
         with self._connection() as connection:
             if not accepts_target(connection, target):
@@ -706,7 +709,7 @@ class CustomerStore:
                 .where(CustomerRow.id.in_(moving), _visible(scope))
                 .values(owner_subject=target)
             )
-            visits.mark_for_transfer(connection, moved_visits, now)
+            calendar_events.move_events(connection, self._calendar, moved_visits, target, now)
             connection.commit()
         return None
 

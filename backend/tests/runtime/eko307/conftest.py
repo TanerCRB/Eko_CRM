@@ -56,6 +56,8 @@ SNAPSHOT_TABLES = (
     "action_status_change",
     "staff_display_name",
     "visit_calendar_transfer",
+    "calendar_event",
+    "background_job",
 )
 # The visits planted on a customer, by what they are at the injected instant (G-1 A). `future`
 # ones move with their customer; the others stay. `by_c` is owned by rep C, whoever owns the
@@ -135,6 +137,41 @@ def marks(pg: Postgres) -> dict[str, tuple[str, datetime]]:
             "SELECT visit_id::text, from_owner_subject, reassigned_at FROM visit_calendar_transfer"
         )
     }
+
+
+def queued(pg: Postgres) -> dict[str, tuple[str, datetime]]:
+    """What a reassignment queued for the calendars (EKO-5-06), by visit: the owner a create waits
+    for and the instant it was queued."""
+    rows = pg.rows(
+        "SELECT e.visit_id::text, e.owner_subject, j.created_at FROM background_job j "
+        "JOIN calendar_event e ON e.id = j.record_id WHERE j.kind = 'create_event'"
+    )
+    found = {visit_id: (owner, at) for visit_id, owner, at in rows}
+    assert len(found) == len(rows), "a visit has two creates waiting"
+    return found
+
+
+def removals(pg: Postgres) -> dict[str, str]:
+    """The deletions queued, by visit: the owner whose calendar holds the event."""
+    return {
+        visit_id: owner
+        for visit_id, owner in pg.rows(
+            "SELECT e.visit_id::text, e.owner_subject FROM background_job j "
+            "JOIN calendar_event e ON e.id = j.record_id WHERE j.kind = 'delete_event'"
+        )
+    }
+
+
+def plant_record(pg: Postgres, visit_id: str, owner: str) -> str:
+    """The record of an event the provider confirmed in `owner`'s calendar."""
+    record_id = str(uuid.uuid4())
+    pg.rows(
+        "INSERT INTO calendar_event (id, visit_id, owner_subject, event_id, state, "
+        "create_sent_at, confirmed_at, created_at) "
+        "VALUES (%s, %s, %s, %s, 'confirmed', %s, %s, %s) RETURNING id",
+        (record_id, visit_id, owner, uuid.uuid4().hex, NOW, NOW, NOW),
+    )
+    return record_id
 
 
 def plant_customer(

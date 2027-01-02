@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 
 from tests.runtime.eko201.conftest import Browser
-from tests.runtime.eko301.conftest import REP_A, REP_B
+from tests.runtime.eko301.conftest import REP_B
 from tests.runtime.eko502 import conftest as eko502
 from tests.runtime.eko502.conftest import ENVIRONMENT, Mirror, make_customer, plan, record
 from tests.support import google_double as gd
@@ -146,11 +146,13 @@ def plant(mirror: Mirror, visit_id: str, planted: str) -> None:
         mirror.pg.rows(
             "UPDATE visit SET owner_subject = %s WHERE id = %s RETURNING id", (REP_B, visit_id)
         )
-    elif planted == "mark-only":
+    elif planted == "removal-only":
         mirror.pg.rows(
-            "INSERT INTO visit_calendar_transfer (visit_id, from_owner_subject, reassigned_at)"
-            " VALUES (%s, %s, %s) RETURNING visit_id",
-            (visit_id, REP_A, mirror.clock.now()),
+            "INSERT INTO background_job (id, kind, record_id, attempts, due_at, created_at, "
+            "position) SELECT gen_random_uuid(), 'delete_event', e.id, 0, %s, %s, "
+            "coalesce((SELECT max(j.position) FROM background_job j WHERE j.record_id = e.id), 0) "
+            "+ 1 FROM calendar_event e WHERE e.visit_id = %s RETURNING id",
+            (mirror.clock.now(), mirror.clock.now(), visit_id),
         )
 
 

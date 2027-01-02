@@ -5,17 +5,20 @@ Unsynchronised visits*; the EKO-5-02 addendum draft, sections 2 to 9; C-1 A, C-2
 A pass, at one instant:
 
 - once per process, queues a create for every open visit planned before this release (Q-A9 A);
-- ends, unsent, the jobs of a transfer-marked visit or of one whose owner is not its record's
-  (Q-A8 A), and flags every visit whose owner has no working link or whose change is not confirmed
-  within 1 minute (Q-A3 A); those owners' jobs stay queued, suspended, never discarded;
+- once per process, moves the events of visits reassigned before EKO-5-06 (`move_marked_visits`);
+- ends, unsent, the jobs of an event record whose owner is not its visit's, unless the event is
+  due for removal (Q-A8 A): then its deletion alone is sent (EKO-5-06); and flags every visit whose
+  owner has no working link or whose change is not confirmed within 1 minute (Q-A3 A); those
+  owners' jobs stay queued, suspended, never discarded;
 - ends, unsent, a create whose customer is archived or not the visit owner's, the visit flagged
   (#393);
-- runs every due job whose owner's link works and whose visit has no earlier job left, one job of a
-  visit at a time, in queue order. A job reads the visit when it runs and sends its current values:
-  a create under the identifier chosen before the first attempt; an update read first and written
-  conditional on the version read; a deletion. A failure waits on the ADR-0006 cadence, at least
-  as long as the provider asked; an answer that cannot succeed ends the job, the visit flagged; a
-  refused deletion is recorded as not carried out and retried every 24 hours.
+- runs every due job whose owner's link works and whose event has no earlier job left, one job of an
+  event at a time, in queue order: a moved visit's deletion and create may run together. A job reads
+  the visit when it runs and sends its current values: a create under the identifier chosen before
+  the first attempt; an update read first and written conditional on the version read; a deletion. A
+  failure waits on the ADR-0006 cadence, at least as long as the provider asked; an answer that
+  cannot succeed ends the job, the visit flagged; a refused deletion is recorded as not carried out
+  and retried every 24 hours.
 
 Since EKO-5-03 the interim answers of C-2 A are lifted for a visit Planned when its job runs (the
 EKO-5-03 addendum draft, section 7; G-2 A): a time change made in the calendar is taken when it is
@@ -104,6 +107,7 @@ class VisitJobs:
         self._provider = provider
         self._sealer = sealer
         self._environment = environment
+        self._moved_marked = False
         self._queued_unmirrored = False
 
     # Passes ------------------------------------------------------------------------------------
@@ -180,6 +184,11 @@ class VisitJobs:
             logger.error("visit job %s failed", job.id, exc_info=True)
 
     def _prepare(self, now: datetime) -> None:
+        if not self._moved_marked:
+            moved = self._store.move_marked_visits(now)
+            self._moved_marked = True
+            if moved:
+                logger.info("moved the events of %d visits reassigned earlier", moved)
         if not self._queued_unmirrored:
             queued = self._store.queue_unmirrored_visits(now)
             self._queued_unmirrored = True
@@ -187,7 +196,7 @@ class VisitJobs:
                 logger.info("queued %d visits planned before calendar mirroring", queued)
         stopped = self._store.end_stopped_jobs()
         if stopped:
-            logger.info("ended %d visit jobs of transferred visits unsent", stopped)
+            logger.info("ended %d visit jobs of another owner's visits unsent", stopped)
         self._store.flag_waiting(now)
 
     def _wait(self, now: datetime) -> float:
@@ -205,10 +214,16 @@ class VisitJobs:
             self._store.done(job, now)
             return
         record, visit = found
-        if visit.transfer_marked or record.owner_subject != visit.owner_subject:
-            logger.info("visit job %s ended unsent: the visit moved to another owner", job.id)
-            self._store.ended(job, now)
-            return
+        if job.kind is not JobKind.DELETE:
+            if visit.retired:
+                # The record's deletion is queued behind this job: nothing else is sent for it.
+                logger.info("visit job %s not sent: its event is due for removal", job.id)
+                self._store.done(job, now)
+                return
+            if record.owner_subject != visit.owner_subject:
+                logger.info("visit job %s ended unsent: the visit has another owner", job.id)
+                self._store.ended(job, now)
+                return
         try:
             credential = open_credential(self._sealer, job.owner_subject, job.credential)
         except SealBroken:

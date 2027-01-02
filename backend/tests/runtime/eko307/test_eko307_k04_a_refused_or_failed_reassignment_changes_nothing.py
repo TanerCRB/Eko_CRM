@@ -4,11 +4,11 @@ single or bulk, and the staff display-name copy's `rep` item alone decides wheth
 accepted.
 
 Every request here is a manager's. The answers come in the draft's order: the body (422, repeating
-no submitted value), the target (409, one fixed detail for every refused target), the customers
-(the missing-customer answer). A database error is planted with a trigger on the second customer's
-row, on any visit write and on the first mark insert; the same request sent again once the trigger
-is gone applies each effect once. Runtime, on real PostgreSQL and the OIDC stub; every value is
-synthetic.
+no submitted value), the target (409, one fixed detail for every refused target), the customers (the
+missing-customer answer). A database error is planted with a trigger on the second customer's row,
+on any visit write and on the first event-record insert; the same request sent again once the
+trigger is gone applies each effect once. Runtime, on real PostgreSQL and the OIDC stub; every value
+is synthetic.
 """
 
 import uuid
@@ -37,10 +37,10 @@ from tests.runtime.eko307.conftest import (
     REP_D,
     TARGET_REFUSED,
     answer,
-    marks,
     moved,
     owners,
     plant_holdings,
+    queued,
     reassign,
     reassign_raw,
     snapshot,
@@ -212,7 +212,7 @@ def planted_failure(pg: Postgres, table: str, timing: str, condition: str) -> It
 
 @pytest.mark.parametrize(
     "where",
-    ["the second customer's write", "the first visit write", "the first mark insert"],
+    ["the second customer's write", "the first visit write", "the first event-record insert"],
 )
 def test_k04_a_failure_part_way_changes_nothing_and_a_retry_applies_each_effect_once(
     scene: Scene, where: str
@@ -222,7 +222,7 @@ def test_k04_a_failure_part_way_changes_nothing_and_a_retry_applies_each_effect_
     plants = {
         "the second customer's write": ("customer", "BEFORE UPDATE", f"NEW.id = '{second}'"),
         "the first visit write": ("visit", "BEFORE UPDATE", "true"),
-        "the first mark insert": ("visit_calendar_transfer", "BEFORE INSERT", "true"),
+        "the first event-record insert": ("calendar_event", "BEFORE INSERT", "true"),
     }
     before = snapshot(pg)
     with planted_failure(pg, *plants[where]):
@@ -231,9 +231,9 @@ def test_k04_a_failure_part_way_changes_nothing_and_a_retry_applies_each_effect_
     assert snapshot(pg) == before
     moved(reassign(scene.manager, scene.both, REP_B))
     after_retry = snapshot(pg)
-    expected_marks = scene.x.future | scene.y.future
-    assert set(marks(pg)) == expected_marks
-    assert len(after_retry["visit_calendar_transfer"]) == len(expected_marks)
+    expected = scene.x.future | scene.y.future
+    assert set(queued(pg)) == expected
+    assert len(after_retry["calendar_event"]) - len(before["calendar_event"]) == len(expected)
     customers = owners(pg, "customer")
     assert (customers[scene.x.customer], customers[scene.y.customer]) == (REP_B, REP_B)
     moved(reassign(scene.manager, scene.both, REP_B))

@@ -399,8 +399,8 @@ export const messages = {
     // EKO-3-10 G-2 A: no count and no name of an archived customer.
     noActiveTitle: "Brak aktywnych klientów",
     noActiveExplanation: "Zarchiwizowanych klientów zobaczysz po wybraniu filtru Archiwum lub Wszyscy.",
-    // EKO-3-07: the manager's reassignment. The calendar sentence says only that future visits are
-    // marked for transfer (G-4 A); nothing moves a calendar event yet (EKO-5-06).
+    // EKO-3-07: the manager's reassignment. The calendar sentence says what happens to the events of
+    // future visits (EKO-5-06): the worker moves them, the create waiting until a calendar is linked.
     select: (name: string) => `Zaznacz: ${name}`,
     selectAll: "Zaznacz wszystkich na liście",
     reassignTitle: "Przekazać klientów innemu handlowcowi?",
@@ -414,8 +414,8 @@ export const messages = {
       `Klienci: ${names}. Nowy opiekun: ${target}. ` +
       "Przejdą do niego ci klienci, ich przyszłe wizyty i otwarte zadania. " +
       "Wizyty, które już minęły, i notatki zostają przy dotychczasowym opiekunie i ich autorach. " +
-      "Przyszłe wizyty zostaną oznaczone do przeniesienia do kalendarza nowego opiekuna; " +
-      "żaden kalendarz nie został jeszcze zmieniony.",
+      "Wydarzenia przyszłych wizyt znikną z kalendarza dotychczasowego opiekuna " +
+      "i pojawią się w kalendarzu nowego, jeśli go podłączył.",
     reassigned: (count: number) => `Przekazano klientów: ${String(count)}.`,
     reassignTargetRefused:
       "Nie przekazano klientów: wybrany handlowiec nie może ich przejąć. Nic nie zostało zmienione.",

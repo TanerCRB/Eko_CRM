@@ -212,11 +212,11 @@ class VisitRow(Base):
 
 
 class VisitCalendarTransferRow(Base):
-    """A visit a reassignment moved to a new owner, due for the move of its calendar event
-    (ADR-0006 *Reassignment (CUS-10)*, the EKO-3-07 addendum's ADR-0006-C27; G-4 A). Revision 0014.
-    Not an owned table: written only inside a reassignment's scoped transaction, read by no
-    operation until EKO-5-06. One row per visit, kept as first written: the owner whose calendar
-    would hold the event. The new owner is the visit's current `owner_subject`, never stored here.
+    """A visit a reassignment before EKO-5-06 moved to a new owner without moving its calendar
+    event (ADR-0006, the addendum of 2026-12-03). Revision 0014. Not an owned table. Nothing writes
+    it any more: a reassignment queues the move itself, and the worker carries out each row left
+    once and deletes it (`move_marked_visits`). One row per visit: the owner whose calendar held
+    the event. The new owner is the visit's current `owner_subject`, never stored here.
     No column holds a customer value; no column has a default the database evaluates.
     """
 

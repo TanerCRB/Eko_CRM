@@ -1,11 +1,11 @@
-"""EKO-3-07 K-03 (ADR-0006 *Reassignment (CUS-10)*; the accepted draft's section 4, ADR-0006-C27,
-G-4 A and its refinement A; ADR-0005 *What may appear in logs*, ADR-0002-C13): each moved visit,
-and only a moved visit, is stored once as due for calendar transfer with its previous owner and
-the reassignment's instant; the new owner is the visit's current owner. Nothing leaves the
-system: no outbound connection, no row but the owners and the marks, no customer text and no
-previous owner in a log line, error body or URL.
+"""EKO-3-07 K-03, as EKO-5-06 restates it (ADR-0006 *Reassignment (CUS-10)*, ADR-0006-C27
+replaced; ADR-0005 *What may appear in logs*, ADR-0002-C13): for each moved visit, and only for a
+moved visit, the deletion of the previous owner's event and a create for the new owner are queued
+at the reassignment's instant, and no transfer mark is written. Nothing leaves the system in the
+request: no outbound connection, no row but the owners, event records and jobs, no customer text
+and no previous owner in a log line, error body or URL.
 
-The injected clock is fixed to an instant other than the wall clock, so a mark stamped from the
+The injected clock is fixed to an instant other than the wall clock, so a job stamped from the
 database's or the host's time is seen. Runtime, on real PostgreSQL and the OIDC stub; every value
 is synthetic.
 """
@@ -33,8 +33,11 @@ from tests.runtime.eko307.conftest import (
     moved,
     owners,
     plant_holdings,
+    plant_record,
+    queued,
     reassign,
     reassign_raw,
+    removals,
     snapshot,
 )
 from tests.runtime.eko401.test_eko401_k07_writes_only_the_visit_no_call_no_value_in_logs import (
@@ -92,30 +95,31 @@ def scene(crm: Crm, clock: FakeClock) -> Scene:
     return Scene(crm, clock)
 
 
-def mark_rows(pg: Postgres) -> list[str]:
-    return [row for (row,) in pg.rows("SELECT to_jsonb(m)::text FROM visit_calendar_transfer m")]
-
-
-def test_k03_each_moved_visit_is_marked_once_with_its_previous_owner_and_the_instant(
+def test_k03_each_moved_visits_event_leaves_its_previous_owner_for_the_new_one(
     scene: Scene,
 ) -> None:
     assert NOW.date() != datetime.now(UTC).date(), "the instant must differ from the wall clock"
     visit_owners = owners(scene.crm.pg, "visit")
+    for visit_id, owner in visit_owners.items():
+        plant_record(scene.crm.pg, visit_id, owner)
     moved(reassign(scene.manager, [scene.x.customer, scene.y.customer, scene.v.customer], REP_B))
     expected = {
-        visit_id: (visit_owners[visit_id], NOW)
-        for held in (scene.x, scene.y)
-        for visit_id in held.future
+        visit_id: visit_owners[visit_id] for held in (scene.x, scene.y) for visit_id in held.future
     }
-    assert marks(scene.crm.pg) == expected
-    assert expected[scene.x.visits["by_c"]] == (REP_C, NOW)
+    assert removals(scene.crm.pg) == expected
+    assert queued(scene.crm.pg) == {visit_id: (REP_B, NOW) for visit_id in expected}
+    assert marks(scene.crm.pg) == {}
+    assert expected[scene.x.visits["by_c"]] == REP_C
     after = owners(scene.crm.pg, "visit")
     assert {after[visit_id] for visit_id in expected} == {REP_B}
 
 
-def test_k03_contrast_no_mark_for_a_visit_that_did_not_move(scene: Scene) -> None:
+def test_k03_contrast_nothing_queued_for_a_visit_that_did_not_move(scene: Scene) -> None:
+    for visit_id, owner in owners(scene.crm.pg, "visit").items():
+        plant_record(scene.crm.pg, visit_id, owner)
     moved(reassign(scene.manager, [scene.x.customer, scene.v.customer], REP_B))
-    marked = set(marks(scene.crm.pg))
+    marked = set(queued(scene.crm.pg))
+    assert set(removals(scene.crm.pg)) == marked
     assert marked == scene.x.future
     unmoved = scene.x.past | scene.y.future | scene.y.past | scene.v.future | scene.v.past
     assert not marked & unmoved
@@ -137,20 +141,28 @@ def test_k03_the_transfer_storage_holds_no_customer_value_and_never_cascades(
 
 
 @pytest.mark.parametrize("second", [REP_C, REP_A], ids=["a-b-c", "a-b-a"])
-def test_k03_a_second_reassignment_leaves_the_mark_as_it_was(scene: Scene, second: str) -> None:
+def test_k03_a_second_reassignment_queues_for_the_last_owner_alone(
+    scene: Scene, second: str
+) -> None:
     moved(reassign(scene.manager, [scene.x.customer], REP_B))
-    first = mark_rows(scene.crm.pg)
-    assert len(first) == len(scene.x.future)
-    # Ten minutes later: a rewritten instant would show; "ends_after" has ended by then.
-    scene.crm.app.state.clock = FakeClock(datetime(2026, 11, 12, 8, 10, tzinfo=UTC))
+    assert queued(scene.crm.pg) == {visit_id: (REP_B, NOW) for visit_id in scene.x.future}
+    # Ten minutes later: the second instant shows; "ends_after" has ended by then and stays B's.
+    later = datetime(2026, 11, 12, 8, 10, tzinfo=UTC)
+    scene.crm.app.state.clock = FakeClock(later)
     moved(reassign(scene.manager, [scene.x.customer], second))
-    assert sorted(mark_rows(scene.crm.pg)) == sorted(first)
+    ended = scene.x.visits["ends_after"]
+    assert queued(scene.crm.pg) == {
+        visit_id: (REP_B, NOW) if visit_id == ended else (second, later)
+        for visit_id in scene.x.future
+    }
+    # B's creates were never sent, so nothing is due for removal.
+    assert removals(scene.crm.pg) == {}
     after = owners(scene.crm.pg, "visit")
     still_future = scene.x.future - {scene.x.visits["ends_after"]}
     assert {after[visit_id] for visit_id in still_future} == {second}
 
 
-def test_k03_an_archived_customers_surviving_future_visit_is_marked(scene: Scene) -> None:
+def test_k03_an_archived_customers_surviving_future_visit_is_queued(scene: Scene) -> None:
     archived = plant_holdings(
         scene.crm.pg,
         REP_A,
@@ -159,7 +171,7 @@ def test_k03_an_archived_customers_surviving_future_visit_is_marked(scene: Scene
         archived_at=datetime(2026, 11, 1, tzinfo=UTC),
     )
     moved(reassign(scene.manager, [archived.customer], REP_B))
-    assert set(marks(scene.crm.pg)) == archived.future
+    assert set(queued(scene.crm.pg)) == archived.future
 
 
 def test_k03_no_outbound_connection_is_opened(outbound: Outbound, scene: Scene) -> None:
@@ -171,13 +183,13 @@ def test_k03_no_outbound_connection_is_opened(outbound: Outbound, scene: Scene) 
     assert outbound.addresses == []
 
 
-def every_row_but_owners_and_marks(pg: Postgres) -> dict[str, list[str]]:
+def every_row_but_owners_and_calendar_work(pg: Postgres) -> dict[str, list[str]]:
     """Every row of every application table, the owner column of customers, visits and actions
-    left out and the transfer storage skipped."""
+    left out and the event records and jobs skipped."""
     rows = {}
     with pg.connect() as connection:
         for table in application_tables(pg):
-            if table == "visit_calendar_transfer":
+            if table in ("calendar_event", "background_job"):
                 continue
             row = "to_jsonb(t) - 'owner_subject'" if table in OWNER_COLUMNS else "to_jsonb(t)"
             query = sql.SQL("SELECT ({})::text FROM {} t ORDER BY 1").format(
@@ -187,12 +199,13 @@ def every_row_but_owners_and_marks(pg: Postgres) -> dict[str, list[str]]:
     return rows
 
 
-def test_k03_no_row_is_added_but_the_marks(scene: Scene) -> None:
-    before = every_row_but_owners_and_marks(scene.crm.pg)
+def test_k03_no_row_is_added_but_the_event_records_and_their_jobs(scene: Scene) -> None:
+    before = every_row_but_owners_and_calendar_work(scene.crm.pg)
     assert "app_session" in before and before["visit"]
+    assert before["visit_calendar_transfer"] == []
     moved(reassign(scene.manager, [scene.x.customer, scene.y.customer], REP_B))
-    assert every_row_but_owners_and_marks(scene.crm.pg) == before
-    assert len(marks(scene.crm.pg)) == len(scene.x.future) + len(scene.y.future)
+    assert every_row_but_owners_and_calendar_work(scene.crm.pg) == before
+    assert len(queued(scene.crm.pg)) == len(scene.x.future) + len(scene.y.future)
 
 
 def test_k03_no_customer_text_or_previous_owner_in_a_log_line_error_body_or_url(
@@ -230,8 +243,8 @@ def test_k03_no_customer_text_or_previous_owner_in_a_log_line_error_body_or_url(
     assert ll.leaks(logged_text(caplog.records), *markers) == [NAME_MARKER]
 
 
-def test_k03_reassigning_to_the_current_owner_marks_nothing(scene: Scene) -> None:
+def test_k03_reassigning_to_the_current_owner_queues_nothing(scene: Scene) -> None:
     before = snapshot(scene.crm.pg)
     moved(reassign(scene.manager, [scene.v.customer], REP_B))
     assert snapshot(scene.crm.pg) == before
-    assert marks(scene.crm.pg) == {}
+    assert queued(scene.crm.pg) == {}

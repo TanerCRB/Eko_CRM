@@ -3,9 +3,10 @@ write judges under the visit's row lock, isolated. R-01: the update job's own re
 after it marks an update in flight, is what its next read compares against. R-03: the rewrite is
 skipped only for a change that took the visit out of Planned.
 
-A reassignment through the API always writes the new owner and the transfer mark together, so
-neither half can be removed alone and observed through it: with the owner moved (A to B) both
-halves refuse, and with the owner moved back (A to B to A) only the mark does. These cases plant
+A reassignment through the API always writes the new owner and queues the old event's deletion
+together (EKO-5-06), so neither half can be removed alone and observed through it: with the owner
+moved (A to B) both halves refuse, and with the owner moved back (A to B to A) only the queued
+deletion does. These cases plant
 one half at a time, between the poll's or the job's read and the write, in the window the
 reassignment would use; the third case plants nothing and is the contrast, in which the same
 calendar change is taken. Runtime, on real PostgreSQL 18, the OIDC stub and the Google test
@@ -54,14 +55,14 @@ def rows_of(mirror: Mirror, visit_id: str) -> dict[str, list[str]]:
     }
 
 
-@pytest.mark.parametrize("planted", ["owner-only", "mark-only", "nothing"])
+@pytest.mark.parametrize("planted", ["owner-only", "removal-only", "nothing"])
 @pytest.mark.parametrize("change", ["move", "delete"])
 @pytest.mark.parametrize("path", ["poll", "job"])
 def test_eko503_qa_s01_each_half_of_the_locked_condition_alone_refuses_a_google_change(
     mirror: Mirror, path: str, change: str, planted: str
 ) -> None:
-    """After the poll or the update job has read the visit as its record owner's and unmarked,
-    the visit's owner alone changes (no mark), or a transfer mark alone appears (owner unchanged).
+    """After the poll or the update job has read the visit as its record owner's, the visit's
+    owner alone changes, or the deletion of its event alone is queued (owner unchanged).
     Either one alone keeps A's calendar change from reaching the visit: its rows are byte-equal to
     what the plant left and nothing is written to the calendar. Contrast, nothing planted: the
     same change is taken (the visit moves, or goes into Awaiting decision)."""
@@ -97,9 +98,14 @@ def test_eko503_qa_s01_each_half_of_the_locked_condition_alone_refuses_a_google_
         else:
             assert awaiting(mirror, visit_id) is True
         return
-    assert rows_of(mirror, visit_id) == left["rows"]
+    if planted == "removal-only" and path == "job":
+        # The job pass goes on to the queued deletion, which ends the record.
+        assert rows_of(mirror, visit_id)["visit"] == left["rows"]["visit"]
+    else:
+        assert rows_of(mirror, visit_id) == left["rows"]
     assert awaiting(mirror, visit_id) is False
-    assert mirror.calendar.writes() == []
+    # Nothing but the old event's own deletion may be sent: never a change of it.
+    assert [r for r in mirror.calendar.writes() if r.operation == "patch"] == []
 
 
 @pytest.mark.parametrize("meanwhile", ["google-moves-it", "google-touches-it"])

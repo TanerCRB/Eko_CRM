@@ -31,6 +31,8 @@ CALENDAR_SYNC_READS = frozenset(
         "backend/app/data/calendar_events.py:record_awaiting_decision",
         # EKO-4-11 (#393).
         "backend/app/data/calendar_events.py:create_sent",
+        # EKO-5-06 (#380).
+        "backend/app/data/calendar_events.py:move_marked_visits",
     }
 )
 WORKER_JOB_CODE = (
@@ -198,14 +200,16 @@ THREE = frozenset(
 )
 
 
-def test_c35_d16_the_check_pins_exactly_the_seven_functions() -> None:
+def test_c35_d16_the_check_pins_exactly_the_eight_functions() -> None:
     assert oc.CALENDAR_SYNC_NAMES == {
         "read_sync_visit", "end_stopped_jobs", "queue_unmirrored_visits",
         "read_owner_events", "apply_provider_times", "record_awaiting_decision",
-        "create_sent",
+        "create_sent", "move_marked_visits",
     }  # fmt: skip
     assert {entry.partition(":")[2] for entry in oc.CALENDAR_SYNC_READS} == oc.CALENDAR_SYNC_NAMES
-    assert oc.WHOLE_TABLE_READS == {"end_stopped_jobs", "queue_unmirrored_visits"}
+    assert oc.WHOLE_TABLE_READS == {
+        "end_stopped_jobs", "queue_unmirrored_visits", "move_marked_visits",
+    }  # fmt: skip
 
 
 JUDGEMENT_OK = """
@@ -261,7 +265,7 @@ def sweep_every_visit(self) -> int:
     )
     found = oc.calendar_sync_problems(one_listed(source), THREE | {f"{LISTED}:sweep_every_visit"})
     assert f"{LISTED}:sweep_every_visit: reads without a by-one-visit filter" in found
-    assert any("not one of the seven functions" in problem for problem in found), found
+    assert any("not one of the eight functions" in problem for problem in found), found
 
 
 @pytest.mark.parametrize(

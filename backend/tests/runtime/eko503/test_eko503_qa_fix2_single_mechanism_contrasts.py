@@ -5,7 +5,8 @@ hidden by the other. Each test observes the one copy before the other can act. M
 
 - M-EKO-5-03-05: `read_owner_events` stops requiring the visit's owner to be the record's owner
   (`TrackedEvent.takes_changes`, the read-time copy).
-- M-EKO-5-03-90: the same read stops requiring that the visit carries no transfer mark.
+- M-EKO-5-03-90: the same read stops leaving out a record whose removal is queued (EKO-5-06; until
+  then, a visit that carries a transfer mark).
 - M-EKO-5-03-29: `read_owner_events` stops requiring the record to be "confirmed", so a record the
   application already deleted (or whose removal was not carried out) is compared by the poll.
 - M-EKO-5-03-38: `queue_jobs` stops filtering an update to a live record, so the edit of a visit
@@ -15,7 +16,7 @@ hidden by the other. Each test observes the one copy before the other can act. M
 - M-EKO-5-03-59: the poll no longer requires the visit to be Planned, so it queues the write-back
   of a time a Held visit cannot hold (the job's own guard would end it unsent).
 
-The lock-time copies of the owner and mark conditions refuse the same writes, so the first two
+The lock-time copies of the owner and removal conditions refuse the same writes, so the first two
 are observed before any lock: through a direct read of an absent event, and a queued job. The
 reference pattern is `test_eko503_qa_fix1_contrasts`; its plant helper is copied here. Runtime, on
 real PostgreSQL 18, the OIDC stub and the Google test double; every value is synthetic.
@@ -75,7 +76,7 @@ def record_row(mirror: Mirror, visit_id: str) -> list[str]:
     )
 
 
-# M-EKO-5-03-05 and M-EKO-5-03-90: the read-time owner and mark conditions ----------------------
+# M-EKO-5-03-05 and M-EKO-5-03-90: the read-time owner and removal conditions -------------------
 
 
 def google_change(mirror: Mirror, event_id: str, case: str) -> None:
@@ -90,25 +91,26 @@ def google_change(mirror: Mirror, event_id: str, case: str) -> None:
 
 
 @pytest.mark.parametrize("case", ["deleted", "all-day"])
-@pytest.mark.parametrize("planted", ["owner-only", "mark-only"])
-def test_eko503_qa_fix2_read_time_owner_and_mark_filters_keep_the_poll_from_acting(
+@pytest.mark.parametrize("planted", ["owner-only", "removal-only"])
+def test_eko503_qa_fix2_read_time_owner_and_removal_filters_keep_the_poll_from_acting(
     mirror: Mirror, planted: str, case: str
 ) -> None:
-    """With the owner moved without a mark, or a mark written without moving the owner, the poll
-    of the record's owner does not touch the visit at all: no direct read of an event Google no
-    longer lists, and no write-back queued for an all-day time, before any row lock is taken
-    (kills M-EKO-5-03-05 on owner-only and M-EKO-5-03-90 on mark-only)."""
+    """With the owner moved and no removal queued, or a removal queued without moving the owner,
+    the poll of the record's owner does not touch the visit at all: no direct read of an event
+    Google no longer lists, and no write-back queued for an all-day time, before any row lock is
+    taken (kills M-EKO-5-03-05 on owner-only and M-EKO-5-03-90 on removal-only)."""
     rep = linked_pair(mirror)
     visit_id, event_id = mirrored(mirror, rep)
     plant(mirror, visit_id, planted)
     before = visit_row(mirror, visit_id)
+    queue_before = queue_rows(mirror)
     google_change(mirror, event_id, case)
 
     poll(mirror)
 
     assert mirror.calendar.direct_reads() == []
     assert awaiting(mirror, visit_id) is False
-    assert jobs_of(mirror.pg, visit_id) == []
+    assert queue_rows(mirror) == queue_before
     assert visit_row(mirror, visit_id) == before
 
 
