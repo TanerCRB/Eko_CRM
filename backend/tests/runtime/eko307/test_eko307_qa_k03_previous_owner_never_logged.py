@@ -20,7 +20,14 @@ from tests.runtime.eko304.test_eko304_k06_literal_input_no_echo import (
     backend_records,
     logged_text,
 )
-from tests.runtime.eko307.conftest import NOW, marks, moved, plant_holdings, reassign
+from tests.runtime.eko307.conftest import (
+    NOW,
+    moved,
+    plant_holdings,
+    plant_record,
+    reassign,
+    removals,
+)
 
 pytestmark = pytest.mark.runtime
 
@@ -33,9 +40,11 @@ def test_k03_qa_a_reassignment_back_to_the_previous_owner_logs_no_previous_owner
     crm.login(REP_B, ["rep"])
     manager = crm.login(MANAGER, ["manager"])
     x = plant_holdings(crm.pg, REP_A, "Gospodarstwo QA K03 Log", NOW)
+    for visit_id in x.future:
+        plant_record(crm.pg, visit_id, REP_A)
     every_logger_at_debug(caplog)
     moved(reassign(manager, [x.customer], REP_B))
-    assert REP_A in {previous for previous, _ in marks(crm.pg).values()}
+    assert REP_A in removals(crm.pg).values()
     moved(reassign(manager, [x.customer], REP_A))
     assert backend_records(caplog.records), "no backend record: the capture would be vacuous"
     assert REP_A not in logged_text(caplog.records)

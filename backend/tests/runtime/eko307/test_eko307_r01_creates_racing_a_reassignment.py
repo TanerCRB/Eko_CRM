@@ -4,16 +4,16 @@ on the customer or note on a future visit, racing a reassignment of that custome
 is judged on the customer's owner after the reassignment commits. It is refused as for a customer
 the rep cannot see, and nothing is stored; no visit stays behind with the previous owner.
 
-The race is made deterministic on the real reassignment: a test-only trigger on the transfer
-storage makes the reassignment wait on an advisory lock the test holds, after it has locked and
-written the customer, its visits and its actions and before its mark insert. The create is started
-only once the reassignment waits there, and the reassignment is released only once the create
-waits on a row lock. With the customer row read without a lock the create passes on the previous
-owner and stores its row; the creates lock that row (`FOR KEY SHARE`), which the reassignment's
-`FOR UPDATE` conflicts with, so they wait and are judged again. The visit-create case also fails
-when the reassignment's own `FOR UPDATE` is removed: its `UPDATE` then takes a lock `FOR KEY SHARE`
-does not wait on, and the create never blocks. Runtime, on real PostgreSQL and the OIDC stub; every
-value is synthetic.
+The race is made deterministic on the real reassignment: a test-only trigger on the event records
+makes the reassignment wait on an advisory lock the test holds, after it has locked and written the
+customer, its visits and its actions and before its event-record insert. The create is started only
+once the reassignment waits there, and the reassignment is released only once the create waits on a
+row lock. With the customer row read without a lock the create passes on the previous owner and
+stores its row; the creates lock that row (`FOR KEY SHARE`), which the reassignment's `FOR UPDATE`
+conflicts with, so they wait and are judged again. The visit-create case also fails when the
+reassignment's own `FOR UPDATE` is removed: its `UPDATE` then takes a lock `FOR KEY SHARE` does not
+wait on, and the create never blocks. Runtime, on real PostgreSQL and the OIDC stub; every value is
+synthetic.
 """
 
 import time
@@ -108,7 +108,7 @@ def waiting(pg: Postgres, events: tuple[str, ...]) -> None:
 
 @contextmanager
 def gate(pg: Postgres) -> Iterator[Callable[[], None]]:
-    """The reassignment's mark insert held on an advisory lock until the yielded release."""
+    """The reassignment's event-record insert held on an advisory lock until the yielded release."""
     holder = pg.connect()
     holder.execute("SELECT pg_advisory_lock(%s)", (GATE_KEY,))
     with pg.connect() as connection:
@@ -118,7 +118,7 @@ def gate(pg: Postgres) -> Iterator[Callable[[], None]]:
             f"PERFORM pg_advisory_unlock_shared({GATE_KEY}); RETURN NEW; END $$"
         )
         connection.execute(
-            "CREATE TRIGGER eko307_r01_gate BEFORE INSERT ON visit_calendar_transfer "
+            "CREATE TRIGGER eko307_r01_gate BEFORE INSERT ON calendar_event "
             "FOR EACH ROW EXECUTE FUNCTION eko307_r01_gate()"
         )
     released = False
@@ -135,7 +135,7 @@ def gate(pg: Postgres) -> Iterator[Callable[[], None]]:
         release()
         holder.close()
         with pg.connect() as connection:
-            connection.execute("DROP TRIGGER IF EXISTS eko307_r01_gate ON visit_calendar_transfer")
+            connection.execute("DROP TRIGGER IF EXISTS eko307_r01_gate ON calendar_event")
             connection.execute("DROP FUNCTION IF EXISTS eko307_r01_gate()")
 
 

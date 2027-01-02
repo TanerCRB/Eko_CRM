@@ -250,11 +250,11 @@ def test_eko504_k02_an_archived_customer_is_refused_restore_it_first(mirror: Mir
     assert mirror.calendar.writes() == []
 
 
-def test_eko504_c44_a_transfer_marked_visits_create_is_stopped_and_flagged(
+def test_eko504_c44_a_reassigned_visits_create_reaches_the_new_owners_calendar(
     mirror: Mirror,
 ) -> None:
-    """The EKO-5-04 addendum, ADR-0006-C44: the transfer-mark stop applies to the new record's
-    jobs as to any (until EKO-5-06)."""
+    """The EKO-5-04 addendum, ADR-0006-C44, as EKO-5-06 ends its transfer-mark stop: the new
+    owner's reschedule decision creates the event in the new owner's calendar, and only there."""
     rep_a = linked(mirror, REP_A, ["rep"], GRANT)
     rep_b = linked(mirror, REP_B, ["rep"], GRANT_B)
     customer_id = make_customer(rep_a)
@@ -271,5 +271,5 @@ def test_eko504_c44_a_transfer_marked_visits_create_is_stopped_and_flagged(
     drain(mirror)
 
     assert response.status_code == 200, response.text[:300]
-    assert mirror.calendar.writes() == []
-    assert read(rep_b, visit_id)["unsynchronised"] is True
+    assert [(r.operation, r.grant) for r in mirror.calendar.writes()] == [("insert", GRANT_B)]
+    assert read(rep_b, visit_id)["unsynchronised"] is False

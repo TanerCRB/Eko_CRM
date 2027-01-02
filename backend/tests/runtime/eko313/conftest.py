@@ -3,13 +3,13 @@ OIDC stub, a real session per synthetic staff member, the application's clock th
 here by name, the scene every criterion starts from, and the two pause points of a reassignment.
 
 A reassignment is held on an advisory lock the test owns by a test-only trigger, at one of two
-points (ADR-0003-C54's control): `AFTER_WRITES`, a `BEFORE INSERT` trigger on the transfer
-storage, holds it after it has locked and written the customer, its visits and its actions and
-before its mark insert (the EKO-3-07 R-01 pattern); `BEFORE_ACTIONS`, a `BEFORE UPDATE` trigger
+points (ADR-0003-C54's control): `AFTER_WRITES`, a `BEFORE INSERT` trigger on the event records,
+holds it after it has locked and written the customer, its visits and its actions and before its
+first event-record insert (the EKO-3-07 R-01 pattern); `BEFORE_ACTIONS`, a `BEFORE UPDATE` trigger
 on `visit`, holds it after it has locked the customer and before its action statement. A write is
 started only once the reassignment waits there, and the reassignment is released once the write
-waits on a row lock or has already answered: a write that never waits fails on the final state,
-not on a timeout. Every value is synthetic (ADR-0005).
+waits on a row lock or has already answered: a write that never waits fails on the final state, not
+on a timeout. Every value is synthetic (ADR-0005).
 """
 
 import time
@@ -26,7 +26,14 @@ import pytest
 from tests.runtime.eko201.conftest import Browser, FakeClock
 from tests.runtime.eko301.conftest import MANAGER, REP_A, REP_B, Crm
 from tests.runtime.eko307 import conftest as eko307
-from tests.runtime.eko307.conftest import NOW, marks, plant_customer, plant_visit, reassign
+from tests.runtime.eko307.conftest import (
+    NOW,
+    marks,
+    plant_customer,
+    plant_visit,
+    queued,
+    reassign,
+)
 from tests.runtime.eko401 import (
     test_eko401_k07_writes_only_the_visit_no_call_no_value_in_logs as eko401_k07,
 )
@@ -74,7 +81,7 @@ class Pause:
     key: int
 
 
-AFTER_WRITES = Pause("eko313_after_writes", "visit_calendar_transfer", "INSERT", 313_313)
+AFTER_WRITES = Pause("eko313_after_writes", "calendar_event", "INSERT", 313_313)
 BEFORE_ACTIONS = Pause("eko313_before_actions", "visit", "UPDATE", 313_314)
 
 
@@ -237,10 +244,11 @@ def open_owned_by(pg: Postgres, customer_id: str, owner: str) -> list[str]:
 
 
 def nothing_sent_but_the_moves(scene: Scene, recorder: Outbound, moved_visits: set[str]) -> None:
-    """K-07: no outbound connection since the recorder was cleared, and the transfer storage holds
-    exactly one mark per visit the reassignment moved, with its previous owner and the instant;
-    none added by a status change or an edit. The marks being there is the contrast that the
+    """K-07: no outbound connection since the recorder was cleared, and exactly one create is queued
+    per visit the reassignment moved, for its new owner and at the instant (EKO-5-06); none added by
+    a status change or an edit, and no mark. The creates being there is the contrast that the
     observation is not blind."""
     assert recorder.addresses == []
     assert moved_visits, "a scene whose reassignment moves no visit would observe nothing"
-    assert marks(scene.pg) == {visit: (REP_A, NOW) for visit in moved_visits}
+    assert marks(scene.pg) == {}
+    assert queued(scene.pg) == {visit: (REP_B, NOW) for visit in moved_visits}

@@ -100,6 +100,22 @@ class CalendarQueue:
         return new_event_id(self.environment, visit_id)
 
 
+# A deletion job, beside the job or the record a statement is about.
+_Removal = aliased(BackgroundJobRow)
+
+
+def _retired(record_id: SQLColumnExpression[uuid.UUID]) -> Exists:
+    """A deletion of the record's event is queued: its visit was cancelled, or moved to another
+    owner (EKO-5-06). Nothing else is sent for it, and a change of it in the calendar counts
+    nowhere. The owner alone cannot tell: after A to B to A the old event's owner is the visit's."""
+    return exists().where(
+        _Removal.record_id == record_id,
+        _Removal.kind == JobKind.DELETE.value,
+        # Every visit job has one; named so that the partial index on the record serves this.
+        _Removal.position.is_not(None),
+    )
+
+
 def _working_link(owner: SQLColumnExpression[str]) -> Exists:
     """A link of `owner` the worker may use: "linked", with its token."""
     return exists().where(
@@ -117,27 +133,44 @@ def record_create(
 ) -> None:
     """The event record of a new visit and its create job, before the first attempt (ADR-0006
     *The event record comes first*). Never commits."""
-    record_id = uuid.uuid4()
+    _record_creates(connection, [(visit_id, event_id)], owner, now)
+
+
+def _record_creates(
+    connection: Connection, events: Sequence[tuple[uuid.UUID, str]], owner: str, now: datetime
+) -> None:
+    """One event record and create job per visit and its new event identifier."""
+    if not events:
+        return
+    records = [(uuid.uuid4(), visit_id, event_id) for visit_id, event_id in events]
     connection.execute(
-        insert(CalendarEventRow).values(
-            id=record_id,
-            visit_id=visit_id,
-            owner_subject=owner,
-            event_id=event_id,
-            state=EventState.PENDING.value,
-            created_at=now,
-        )
+        insert(CalendarEventRow),
+        [
+            {
+                "id": record_id,
+                "visit_id": visit_id,
+                "owner_subject": owner,
+                "event_id": event_id,
+                "state": EventState.PENDING.value,
+                "created_at": now,
+            }
+            for record_id, visit_id, event_id in records
+        ],
     )
     connection.execute(
-        insert(BackgroundJobRow).values(
-            id=uuid.uuid4(),
-            kind=JobKind.CREATE.value,
-            record_id=record_id,
-            attempts=0,
-            due_at=now,
-            created_at=now,
-            position=1,
-        )
+        insert(BackgroundJobRow),
+        [
+            {
+                "id": uuid.uuid4(),
+                "kind": JobKind.CREATE.value,
+                "record_id": record_id,
+                "attempts": 0,
+                "due_at": now,
+                "created_at": now,
+                "position": 1,
+            }
+            for record_id, _, _ in records
+        ],
     )
 
 
@@ -188,7 +221,107 @@ def queue_jobs(
             .with_for_update()
         ).scalars()
     )
-    _append(connection, records, kind, now, now)
+    retired = _retired_among(connection, records)
+    _append(connection, [r for r in records if r not in retired], kind, now, now)
+
+
+def _retired_among(connection: Connection, record_ids: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+    """Which of these records have a deletion queued. A statement of its own, after the records
+    are locked, so it sees what a transaction it waited for committed."""
+    if not record_ids:
+        return set()
+    return set(
+        connection.execute(
+            select(BackgroundJobRow.record_id).where(
+                BackgroundJobRow.record_id.in_(record_ids),
+                BackgroundJobRow.kind == JobKind.DELETE.value,
+                BackgroundJobRow.position.is_not(None),
+            )
+        ).scalars()
+    )
+
+
+def move_events(
+    connection: Connection,
+    calendar: CalendarQueue,
+    visit_ids: Sequence[uuid.UUID],
+    owner: str,
+    now: datetime,
+    *,
+    cancelled: bool = False,
+    ended: bool = False,
+) -> None:
+    """The events of visits now owned by `owner` (EKO-5-06; CUS-10, ADR-0006 *Reassignment*): an
+    event recorded for anyone else is retired, and the visit gets a new record and create for
+    `owner` under an identifier not used before. A visit whose last event was deleted in the
+    calendar awaits its owner's decision and gets none; one never recorded gets its first.
+
+    `cancelled` and `ended` are for the marks of earlier reassignments only: no create is queued,
+    and a cancelled visit's own event is retired too. There a visit may be back with the owner
+    whose calendar still holds its event; that event is brought up to date. Never commits."""
+    if not visit_ids:
+        return
+    records = connection.execute(
+        select(
+            CalendarEventRow.id,
+            CalendarEventRow.visit_id,
+            CalendarEventRow.owner_subject,
+            CalendarEventRow.state,
+            CalendarEventRow.create_sent_at,
+        )
+        .where(CalendarEventRow.visit_id.in_(visit_ids))
+        .order_by(CalendarEventRow.id)
+        .with_for_update()
+    ).all()
+    retired = _retired_among(connection, [r.id for r in records])
+    current = [r for r in records if r.state in _REMOVABLE and r.id not in retired]
+    never_sent = {
+        r.id
+        for r in current
+        if r.state == EventState.PENDING.value and r.create_sent_at is None
+    }  # fmt: skip
+    kept = [
+        r
+        for r in current
+        if r.owner_subject == owner and not cancelled and not (ended and r.id in never_sent)
+    ]
+    stays = {r.id for r in kept}
+    leaving = [r for r in current if r.id not in stays]
+
+    # A create never handed to the provider left nothing to delete: its jobs go with it, so the
+    # visit does not wait for a calendar that never held its event.
+    unsent = never_sent - stays
+    if unsent:
+        # Locked in identifier order, as every other writer of a record's jobs.
+        jobs = list(
+            connection.execute(
+                select(BackgroundJobRow.id)
+                .where(BackgroundJobRow.record_id.in_(unsent))
+                .order_by(BackgroundJobRow.id)
+                .with_for_update()
+            ).scalars()
+        )
+        connection.execute(delete(BackgroundJobRow).where(BackgroundJobRow.id.in_(jobs)))
+        connection.execute(
+            update(CalendarEventRow)
+            .where(CalendarEventRow.id.in_(unsent))
+            .values(state=EventState.DELETED.value)
+        )
+    _append(connection, [r.id for r in leaving if r.id not in unsent], JobKind.DELETE, now, now)
+    _append(connection, [r.id for r in kept], JobKind.UPDATE, now, now)
+    if cancelled or ended:
+        # No job may be left to clear a flag the visit already has.
+        for visit_id in sorted(visit_ids):
+            _clear_flag(connection, visit_id)
+        return
+    recorded = {r.visit_id for r in records}
+    left = {r.visit_id for r in leaving} - {r.visit_id for r in kept}
+    _record_creates(
+        connection,
+        [(v, calendar.new_event_id(v)) for v in visit_ids if v in left or v not in recorded],
+        owner,
+        now,
+    )
 
 
 # The worker (no request) -----------------------------------------------------------------------
@@ -227,7 +360,8 @@ class SyncVisit:
     town: str | None
     country: str
     primary_phone: str | None
-    transfer_marked: bool
+    # A deletion of the record's event is queued (EKO-5-06).
+    retired: bool
 
 
 @dataclass(frozen=True)
@@ -276,7 +410,7 @@ class TrackedEvent:
     cancelled: bool
     moved: bool
     awaiting_decision: bool
-    # The visit is still owned by the record's owner and carries no transfer mark.
+    # The visit is still owned by the record's owner and the event is not due for removal.
     takes_changes: bool
 
     @property
@@ -328,7 +462,7 @@ class CalendarEventStore:
     def read_sync_visit(self, record_id: uuid.UUID) -> tuple[EventRecord, SyncVisit] | None:
         """The event record and, by the visit it names, the visit's owner, times, own address and
         cancelled state, its customer's archived state, name, address and primary phone, and
-        whether a transfer mark exists. Reads only; None when the record is gone."""
+        whether the event is due for removal. Reads only; None when the record is gone."""
         statement = (
             select(
                 CalendarEventRow.id,
@@ -354,7 +488,7 @@ class CalendarEventStore:
                 CustomerRow.town,
                 CustomerRow.country,
                 _PrimaryPhone.value,
-                exists().where(VisitCalendarTransferRow.visit_id == VisitRow.id),
+                _retired(CalendarEventRow.id),
             )
             .join(VisitRow, VisitRow.id == CalendarEventRow.visit_id)
             .join(CustomerRow, CustomerRow.id == VisitRow.customer_id)
@@ -389,17 +523,17 @@ class CalendarEventStore:
         return record, SyncVisit(*row[11:])
 
     def end_stopped_jobs(self) -> int:
-        """Ends, unsent, every visit job whose visit carries a transfer mark or is owned by
-        another subject than its event record names, and flags those visits (Q-A8 A,
-        ADR-0006-C38). The transfer table is only read. The count of jobs ended."""
+        """Ends, unsent, every job of an event record whose visit is owned by another subject and
+        whose deletion is not queued, and flags those visits (Q-A8 A, ADR-0006-C38). A
+        reassignment leaves no such record since EKO-5-06: this is a guard. A record due for
+        removal is left to its queue, so a deletion never overtakes a create in flight. The count
+        of jobs ended."""
         stopped = (
             select(CalendarEventRow.id)
             .join(VisitRow, VisitRow.id == CalendarEventRow.visit_id)
             .where(
-                or_(
-                    VisitRow.owner_subject != CalendarEventRow.owner_subject,
-                    exists().where(VisitCalendarTransferRow.visit_id == VisitRow.id),
-                )
+                VisitRow.owner_subject != CalendarEventRow.owner_subject,
+                not_(_retired(CalendarEventRow.id)),
             )
         )
         with self._connection() as connection:
@@ -437,6 +571,39 @@ class CalendarEventStore:
             connection.commit()
         return len(ended)
 
+    def move_marked_visits(self, now: datetime) -> int:
+        """The events of the visits reassigned before EKO-5-06, marked and never moved (gate 1,
+        decision 2 A): each as a reassignment moves them now, judged on the visit as it is, and
+        its mark removed, in one transaction per visit. Idempotent: no mark is written any more.
+        The count moved."""
+        with self._connection() as connection:
+            marked = list(
+                connection.execute(
+                    select(VisitCalendarTransferRow.visit_id).order_by(
+                        VisitCalendarTransferRow.visit_id
+                    )
+                ).scalars()
+            )
+            connection.commit()
+        for visit_id in marked:
+            with self._connection() as connection:
+                owner, cancelled, ends_at = connection.execute(
+                    select(VisitRow.owner_subject, VisitRow.cancelled, VisitRow.ends_at)
+                    .where(VisitRow.id == visit_id)
+                    .with_for_update()
+                ).one()
+                move_events(
+                    connection, self._queue, [visit_id], owner, now,
+                    cancelled=cancelled, ended=ends_at <= now,
+                )  # fmt: skip
+                connection.execute(
+                    delete(VisitCalendarTransferRow).where(
+                        VisitCalendarTransferRow.visit_id == visit_id
+                    )
+                )
+                connection.commit()
+        return len(marked)
+
     def queue_unmirrored_visits(self, now: datetime) -> int:
         """The one-off queueing of the visits planned before this release (Q-3 A, Q-A9 A): a
         create, record and job in one transaction, for each visit not cancelled, not ended at
@@ -460,9 +627,9 @@ class CalendarEventStore:
 
     def read_owner_events(self, owner_subject: str) -> list[TrackedEvent]:
         """Every confirmed event record of the owner, with its visit's times, cancelled, Moved and
-        Awaiting-decision state, and whether the visit is still that owner's with no transfer
-        mark: what a poll compares (the EKO-5-03 addendum draft, section 9). No customer value.
-        Reads only; in record order."""
+        Awaiting-decision state, and whether the visit is still that owner's and the event not
+        due for removal: what a poll compares (the EKO-5-03 addendum draft, section 9). No customer
+        value. Reads only; in record order."""
         statement = (
             select(
                 CalendarEventRow.id,
@@ -480,7 +647,7 @@ class CalendarEventStore:
                 VisitRow.awaiting_decision,
                 and_(
                     VisitRow.owner_subject == CalendarEventRow.owner_subject,
-                    not_(exists().where(VisitCalendarTransferRow.visit_id == VisitRow.id)),
+                    not_(_retired(CalendarEventRow.id)),
                 ),
             )
             .join(VisitRow, VisitRow.id == CalendarEventRow.visit_id)
@@ -530,10 +697,12 @@ class CalendarEventStore:
         Planned at `now`, the record is confirmed and still holds `seen`, and no update of the
         record was committed at or after the provider's instant (ADR-0006 *Conflict rule*: the
         later change wins, the application a tie). The visit must still be the record's owner's
-        and carry no transfer mark, judged under that lock, not when the poll or job read it."""
+        and the event not due for removal, judged under that lock, not when the poll or job read
+        it."""
         with self._connection() as connection:
-            # Owner and transfer mark judged under this lock, not when the poll or job read them:
-            # a reassignment writes both on this row in one transaction (S-01).
+            # The owner judged under this lock, not when the poll or job read it: a reassignment
+            # writes it on this row (S-01). Whether the event is due for removal is judged below,
+            # by a statement started after the wait.
             planned = connection.execute(
                 select(VisitRow.id)
                 .where(
@@ -545,7 +714,6 @@ class CalendarEventStore:
                     == select(CalendarEventRow.owner_subject)
                     .where(CalendarEventRow.id == record_id)
                     .scalar_subquery(),
-                    not_(exists().where(VisitCalendarTransferRow.visit_id == VisitRow.id)),
                 )
                 .with_for_update()
             ).scalar_one_or_none()
@@ -561,6 +729,7 @@ class CalendarEventStore:
                     CalendarEventRow.id == record_id,
                     CalendarEventRow.visit_id == visit_id,
                     CalendarEventRow.state == EventState.CONFIRMED.value,
+                    not_(_retired(CalendarEventRow.id)),
                 )
                 .with_for_update()
             ).one_or_none()
@@ -602,12 +771,13 @@ class CalendarEventStore:
         """A deletion in the provider, confirmed by a read answered "deleted or absent": the visit
         Awaiting decision and its record "deleted", so it is neither compared nor read again, in
         one transaction under the visit's row lock, and only while the visit is Planned at `now`
-        and the record pending or confirmed, and while the visit is still the record's owner's with
-        no transfer mark (the EKO-5-03 addendum draft, sections 1, 2 and 8). Whether it was
-        recorded."""
+        and the record pending or confirmed, and while the visit is still the record's owner's and
+        the event not due for removal (the EKO-5-03 addendum draft, sections 1, 2 and 8). Whether
+        it was recorded."""
         with self._connection() as connection:
-            # Owner and transfer mark judged under this lock, not when the poll or job read them:
-            # a reassignment writes both on this row in one transaction (S-01).
+            # The owner judged under this lock, not when the poll or job read it: a reassignment
+            # writes it on this row (S-01). Whether the event is due for removal is judged below,
+            # by a statement started after the wait.
             planned = connection.execute(
                 select(VisitRow.id)
                 .where(
@@ -619,7 +789,6 @@ class CalendarEventStore:
                     == select(CalendarEventRow.owner_subject)
                     .where(CalendarEventRow.id == record_id)
                     .scalar_subquery(),
-                    not_(exists().where(VisitCalendarTransferRow.visit_id == VisitRow.id)),
                 )
                 .with_for_update()
             ).scalar_one_or_none()
@@ -629,6 +798,7 @@ class CalendarEventStore:
                     CalendarEventRow.id == record_id,
                     CalendarEventRow.visit_id == visit_id,
                     CalendarEventRow.state.in_(_LIVE),
+                    not_(_retired(CalendarEventRow.id)),
                 )
                 .with_for_update()
             ).scalar_one_or_none()
@@ -803,11 +973,21 @@ class CalendarEventStore:
             ).scalar_one_or_none()
             if not allowed:
                 return False
-            connection.execute(
+            # Judged again by a statement of its own, after the wait: a record retired meanwhile is
+            # never sent, also when the customer is back with its owner (A to B to A).
+            marked = connection.execute(
                 update(CalendarEventRow)
-                .where(CalendarEventRow.id == record_id)
+                .where(
+                    CalendarEventRow.id == record_id,
+                    CalendarEventRow.state == EventState.PENDING.value,
+                    not_(_retired(CalendarEventRow.id)),
+                )
                 .values(create_sent_at=now)
-            )
+                .returning(CalendarEventRow.id)
+            ).scalar_one_or_none()
+            if marked is None:
+                connection.rollback()
+                return False
             connection.commit()
         return True
 
@@ -916,8 +1096,9 @@ class CalendarEventStore:
         """A job ended unconfirmed: nothing more is sent for it, the visit stays flagged, and its
         later jobs are not held back."""
         with self._connection() as connection:
-            _end_job(connection, job, now)
-            _set_flag(connection, [job.visit_id], True)
+            # A reassignment that took the job away left the visit to its new owner's jobs.
+            if _end_job(connection, job, now):
+                _set_flag(connection, [job.visit_id], True)
             connection.commit()
 
     def retry(self, job: ClaimedJob, attempts: int, due_at: datetime) -> None:
@@ -952,34 +1133,65 @@ class CalendarEventStore:
 
 
 def _done(connection: Connection, job: ClaimedJob, now: datetime) -> None:
-    """The job confirmed; the flag cleared only when no later job of its visit is left."""
+    """The job confirmed; the flag cleared only when nothing of its visit is left to carry out."""
     _end_job(connection, job, now)
+    _clear_flag(connection, job.visit_id, job.record_id)
+
+
+def _clear_flag(
+    connection: Connection, visit_id: uuid.UUID, confirmed: uuid.UUID | None = None
+) -> None:
+    """The visit's flag cleared, unless a job of it is left or a write of an event of it other than
+    `confirmed` was refused for good: a create never confirmed, or an update sent and not recorded
+    as written (EKO-5-06: the old event's deletion says nothing about the new event). The flag's
+    row is locked first and the rest judged by a statement after the wait: a visit's deletion and
+    create may end at once, and the later of the two must see that the other is done."""
+    connection.execute(
+        select(VisitCalendarSyncRow.visit_id)
+        .where(VisitCalendarSyncRow.visit_id == visit_id)
+        .with_for_update()
+    )
     left = connection.execute(
         select(
-            exists().where(
-                BackgroundJobRow.record_id == CalendarEventRow.id,
-                CalendarEventRow.visit_id == job.visit_id,
-                BackgroundJobRow.kind.in_(VISIT_JOBS),
+            or_(
+                exists().where(
+                    BackgroundJobRow.record_id == CalendarEventRow.id,
+                    CalendarEventRow.visit_id == visit_id,
+                    BackgroundJobRow.kind.in_(VISIT_JOBS),
+                ),
+                exists().where(
+                    CalendarEventRow.visit_id == visit_id,
+                    CalendarEventRow.id.is_distinct_from(confirmed),
+                    or_(
+                        CalendarEventRow.state == EventState.PENDING.value,
+                        and_(
+                            CalendarEventRow.state == EventState.CONFIRMED.value,
+                            CalendarEventRow.sending_starts_at.is_not(None),
+                        ),
+                    ),
+                ),
             )
         )
     ).scalar_one()
     if not left:
-        _set_flag(connection, [job.visit_id], False)
+        _set_flag(connection, [visit_id], False)
 
 
-def _end_job(connection: Connection, job: ClaimedJob, now: datetime) -> None:
+def _end_job(connection: Connection, job: ClaimedJob, now: datetime) -> bool:
     """The job removed, and its record's next job, held behind it, due no earlier than `now`
     (ADR-0006-C40, G-B A), so it is not taken ahead of newer changes as overdue; its place in the
     queue and whether it is due are unchanged. The record's jobs are locked in identifier order
     first, as `resume_owner_jobs` locks an owner's, so the two never wait on each other in a
-    cycle."""
+    cycle. Whether the job was still there."""
     connection.execute(
         select(BackgroundJobRow.id)
         .where(BackgroundJobRow.record_id == job.record_id)
         .order_by(BackgroundJobRow.id)
         .with_for_update()
     )
-    connection.execute(delete(BackgroundJobRow).where(BackgroundJobRow.id == job.id))
+    removed = connection.execute(
+        delete(BackgroundJobRow).where(BackgroundJobRow.id == job.id).returning(BackgroundJobRow.id)
+    ).scalar_one_or_none()
     next_job = connection.execute(
         select(BackgroundJobRow.id, BackgroundJobRow.due_at)
         .where(BackgroundJobRow.record_id == job.record_id, BackgroundJobRow.kind.in_(VISIT_JOBS))
@@ -990,6 +1202,7 @@ def _end_job(connection: Connection, job: ClaimedJob, now: datetime) -> None:
         connection.execute(
             update(BackgroundJobRow).where(BackgroundJobRow.id == next_job[0]).values(due_at=now)
         )
+    return removed is not None
 
 
 def _set_flag(

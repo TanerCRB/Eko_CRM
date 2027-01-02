@@ -61,6 +61,8 @@ CALENDAR_SYNC_READS = frozenset(
         # EKO-4-11 (#393): the customer's archived state and owner, judged under a customer lock by
         # one visit's identifier before a create is sent; it writes no owned row.
         "backend/app/data/calendar_events.py:create_sent",
+        # EKO-5-06 (#380): the visits earlier reassignments marked; it writes no owned row.
+        "backend/app/data/calendar_events.py:move_marked_visits",
     }
 )
 # The owned columns a calendar-sync function may name: the visit's owner, times, own address and
@@ -86,16 +88,16 @@ CUSTOMER_JUDGEMENTS: dict[str, frozenset[str]] = {
         }
     ),
 }  # fmt: skip
-# D-16 on #329: the list is exactly these three functions. Only the two worker sweeps may read
-# without a by-one-visit filter, and they return a count or identifiers, never a row.
+# D-16 on #329, as later addenda extend it: the list is exactly these functions. Only the worker
+# sweeps may read without a by-one-visit filter; they return a count or identifiers, never a row.
 CALENDAR_SYNC_NAMES = frozenset(
     {
         "read_sync_visit", "end_stopped_jobs", "queue_unmirrored_visits",
         "read_owner_events", "apply_provider_times", "record_awaiting_decision",
-        "create_sent",
+        "create_sent", "move_marked_visits",
     }
 )  # fmt: skip
-WHOLE_TABLE_READS = frozenset({"end_stopped_jobs", "queue_unmirrored_visits"})
+WHOLE_TABLE_READS = frozenset({"end_stopped_jobs", "queue_unmirrored_visits", "move_marked_visits"})
 # EKO-5-03 (Q-A7 A): the by-owner read filters on one owner's subject and names no customer column:
 # only these visit columns.
 BY_OWNER_READS: dict[str, frozenset[str]] = {
@@ -636,7 +638,8 @@ def calendar_sync_problems(
                 problems.append(f"{entry}: reads without a by-one-visit filter")
         if name not in CALENDAR_SYNC_NAMES:
             problems.append(
-                f"{entry}: not one of the seven functions the list holds (D-16, EKO-5-03, EKO-4-11)"
+                f"{entry}: not one of the eight functions the list holds "
+                "(D-16, EKO-5-03, EKO-4-11, EKO-5-06)"
             )
         for holder in sorted(request_reached):
             if holder != path and _names_function(trees[holder], name):

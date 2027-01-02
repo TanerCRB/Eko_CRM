@@ -151,41 +151,32 @@ def test_eko502_k06_unmarked_and_twin_events_untouched(mirror: Mirror) -> None:
     assert not mirror.calendar.of(GRANT_A)[event_id_of(mirror.pg, visit_id)].live
 
 
-def plant_transfer(mirror: Mirror, visit_id: str) -> None:
-    mirror.pg.rows(
-        "INSERT INTO visit_calendar_transfer (visit_id, from_owner_subject, reassigned_at) "
-        "VALUES (%s, %s, '2026-11-12T08:00:00Z') RETURNING visit_id",
-        (visit_id, REP_B),
-    )
-
-
-def test_eko502_k06_a_transfer_marked_visit_sends_nothing(mirror: Mirror) -> None:
-    """Q-4 A, Q-A8 A (ADR-0006-C38): a visit with a transfer mark, and one whose event record names
-    another owner than the visit's, get nothing sent from any visit job and are flagged; the
-    transfer table is byte-equal."""
+def test_eko502_k06_a_visit_of_another_owner_than_its_record_sends_nothing(mirror: Mirror) -> None:
+    """Q-A8 A (ADR-0006-C38, as EKO-5-06 restates it): a visit whose event record names another
+    owner than the visit's, its deletion not queued, gets nothing sent from any visit job and is
+    flagged. No reassignment leaves such a record; the stop is a guard. Contrast, one element
+    changed: the same edit of a visit whose record names its owner is sent."""
     rep = mirror.login(REP_A, ["rep"])
     mirror.link(rep, GRANT_A)
     customer_id = make_customer(rep)
-    marked = plan(rep, customer_id)
+    own = plan(rep, customer_id)
     moved_away = plan(rep, customer_id, start=("2026-12-01", "10:00"), end=("2026-12-01", "11:00"))
     mirror.run()
-    plant_transfer(mirror, marked)
     mirror.pg.rows(
         "UPDATE calendar_event SET owner_subject = %s WHERE visit_id = %s RETURNING id",
         (REP_B, moved_away),
     )
-    marks = mirror.pg.rows("SELECT to_jsonb(t)::text FROM visit_calendar_transfer t ORDER BY 1")
     mirror.calendar.forget()
     mirror.double.forget()
 
-    edit(rep, marked, start=("2026-11-30", "12:00"), end=("2026-11-30", "13:00"))
     edit(rep, moved_away, start=("2026-12-01", "12:00"), end=("2026-12-01", "13:00"))
     mirror.run()
 
     assert mirror.calendar.all() == []
-    assert (flag(rep, marked), flag(rep, moved_away)) == (True, True)
-    assert jobs_of(mirror.pg, marked) == [] and jobs_of(mirror.pg, moved_away) == []
-    assert (
-        mirror.pg.rows("SELECT to_jsonb(t)::text FROM visit_calendar_transfer t ORDER BY 1")
-        == marks
-    )
+    assert flag(rep, moved_away) is True
+    assert jobs_of(mirror.pg, moved_away) == []
+
+    edit(rep, own, start=("2026-11-30", "12:00"), end=("2026-11-30", "13:00"))
+    mirror.run()
+    assert [r.operation for r in mirror.calendar.writes()] == ["patch"]
+    assert flag(rep, own) is False

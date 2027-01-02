@@ -33,8 +33,8 @@ const CONSEQUENCE = (names: string, target: string) =>
   `Klienci: ${names}. Nowy opiekun: ${target}. ` +
   "Przejdą do niego ci klienci, ich przyszłe wizyty i otwarte zadania. " +
   "Wizyty, które już minęły, i notatki zostają przy dotychczasowym opiekunie i ich autorach. " +
-  "Przyszłe wizyty zostaną oznaczone do przeniesienia do kalendarza nowego opiekuna; " +
-  "żaden kalendarz nie został jeszcze zmieniony.";
+  "Wydarzenia przyszłych wizyt znikną z kalendarza dotychczasowego opiekuna " +
+  "i pojawią się w kalendarzu nowego, jeśli go podłączył.";
 const REASSIGNED = (count: number) => `Przekazano klientów: ${String(count)}.`;
 const TARGET_REFUSED =
   "Nie przekazano klientów: wybrany handlowiec nie może ich przejąć. Nic nie zostało zmienione.";

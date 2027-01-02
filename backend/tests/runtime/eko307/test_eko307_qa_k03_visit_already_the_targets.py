@@ -1,10 +1,11 @@
 """EKO-3-07 K-03, QA contrast (the accepted draft's section 2: a visit "whose owner is not the
-target" moves; section 4: each moved visit, and only a moved visit, is marked): a future visit on
-a reassigned customer that the target already owns does not move, so it gets no transfer mark.
+target" moves; section 4: each moved visit, and only a moved visit, is queued for the
+calendars, as EKO-5-06 restates it): a future visit on a reassigned customer that the target
+already owns does not move, so nothing is queued for it.
 
 The K-03 tests never reassign a customer to a rep that already owns one of its future visits, so a
-reassignment that rewrote such a visit to the same owner and marked it with the target as its own
-previous owner passed them. Here rep A's customer X holds rep C's future visit; the same request
+reassignment that rewrote such a visit to the same owner and queued a new event for it passed
+them. Here rep A's customer X holds rep C's future visit; the same request
 names C or B as the target, and only that differs. Runtime, on real PostgreSQL and the OIDC stub;
 every value is synthetic.
 """
@@ -17,10 +18,10 @@ from tests.runtime.eko307.conftest import (
     NOW,
     REP_C,
     Holdings,
-    marks,
     moved,
     owners,
     plant_holdings,
+    queued,
     reassign,
 )
 
@@ -46,20 +47,20 @@ def scene(crm: Crm, clock: FakeClock) -> Scene:
     return Scene(crm, clock)
 
 
-def test_k03_qa_a_future_visit_the_target_already_owns_is_not_marked(scene: Scene) -> None:
+def test_k03_qa_a_future_visit_the_target_already_owns_is_not_queued(scene: Scene) -> None:
     by_c = scene.x.visits["by_c"]
     moved(reassign(scene.manager, [scene.x.customer], REP_C))
     after = owners(scene.crm.pg, "visit")
     assert {after[visit_id] for visit_id in scene.x.future} == {REP_C}
     others = scene.x.future - {by_c}
-    assert marks(scene.crm.pg) == {visit_id: (REP_A, NOW) for visit_id in others}
-    assert by_c not in marks(scene.crm.pg)
+    assert queued(scene.crm.pg) == {visit_id: (REP_C, NOW) for visit_id in others}
+    assert by_c not in queued(scene.crm.pg)
 
 
-def test_k03_qa_contrast_the_same_visit_is_marked_when_another_rep_is_the_target(
+def test_k03_qa_contrast_the_same_visit_is_queued_when_another_rep_is_the_target(
     scene: Scene,
 ) -> None:
     by_c = scene.x.visits["by_c"]
     moved(reassign(scene.manager, [scene.x.customer], REP_B))
-    assert marks(scene.crm.pg)[by_c] == (REP_C, NOW)
+    assert queued(scene.crm.pg)[by_c] == (REP_B, NOW)
     assert owners(scene.crm.pg, "visit")[by_c] == REP_B

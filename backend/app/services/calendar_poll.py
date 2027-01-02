@@ -257,7 +257,7 @@ class CalendarPolls:
         return complete
 
     def _takes_changes(self, event: TrackedEvent, now: datetime) -> bool:
-        """A Planned visit, still its record's owner's and carrying no transfer mark."""
+        """A Planned visit, still its record's owner's and its event not due for removal."""
         state = state_at(event.ends_at, now, event.cancelled, event.awaiting_decision)
         return event.takes_changes and state is VisitState.PLANNED
 

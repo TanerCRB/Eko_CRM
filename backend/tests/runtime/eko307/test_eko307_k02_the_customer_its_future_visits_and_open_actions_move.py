@@ -22,12 +22,12 @@ from tests.runtime.eko307.conftest import (
     NOW,
     REP_C,
     Holdings,
-    marks,
     moved,
     owners,
     plant_customer,
     plant_holdings,
     plant_visit,
+    queued,
     reassign,
     snapshot,
     without_owner,
@@ -219,7 +219,7 @@ def test_k02_edge_reassigning_to_the_current_owner_changes_nothing(scene: Scene)
     before = snapshot(scene.crm.pg)
     moved(reassign(scene.manager, [scene.v.customer], REP_B))
     assert snapshot(scene.crm.pg) == before
-    assert marks(scene.crm.pg) == {}
+    assert queued(scene.crm.pg) == {}
 
 
 def test_k02_edge_a_customer_archived_through_the_endpoint_moves_what_the_archive_left(
@@ -228,7 +228,7 @@ def test_k02_edge_a_customer_archived_through_the_endpoint_moves_what_the_archiv
     """C-1 A with EKO-4-06 merged first (the EKO-3-07 addendum, "#317 first"): the archive endpoint
     cancels X's future visits and open actions; reassigning X then moves the customer and only a
     future visit and open action that still exist afterwards. What the archive cancelled stays with
-    the old owner, byte-equal, with no transfer mark."""
+    the old owner, byte-equal, with nothing queued for the calendars."""
     pg, x = scene.crm.pg, scene.x
     archived = archive(scene.rep_a, x.customer)
     assert archived.status_code == 200, archived.text[:300]
@@ -250,7 +250,7 @@ def test_k02_edge_a_customer_archived_through_the_endpoint_moves_what_the_archiv
     assert {table: owners(pg, table) for table in OWNER_TABLES} == expected
     for table in OWNER_TABLES:
         assert without_owner(pg, table) == before.rows[table], table
-    assert set(marks(pg)) == {survivor}
+    assert set(queued(pg)) == {survivor}
     [(still_archived,)] = pg.rows("SELECT archived_at IS NOT NULL FROM customer WHERE id = %s",
                                   (x.customer,))  # fmt: skip
     assert still_archived
